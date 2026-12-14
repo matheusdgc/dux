@@ -835,7 +835,7 @@ def cli_instalar(clone):
 # ---------- verificar e atualizar ----------
 
 SEM_CLONE = 'Instalado sem o repositório: rode instalar.ps1 a partir de um clone para ativar as atualizações.'
-SELF_TESTS = ('herdr-delegate', 'herdr-role', 'herdr-runs', 'herdr-watch', 'herdr-ctos', 'herdr-models', 'herdr-uso', 'herdr-statusline', 'herdr-pergunta', 'herdr-atualizar')
+SELF_TESTS = ('herdr-delegate', 'herdr-role', 'herdr-runs', 'herdr-watch', 'herdr-ctos', 'herdr-models', 'herdr-uso', 'herdr-statusline', 'herdr-pergunta', 'herdr-retomar', 'herdr-atualizar')
 
 
 def _cmd(var, padrao):

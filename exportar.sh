@@ -11,7 +11,7 @@ core="$(cygpath -u "$APPDATA")/herdr-core"
 rm -rf "$repo/bin" "$repo/herdr-core" "$repo/herdr-app"
 mkdir -p "$repo/bin" "$repo/herdr-core" "$repo/herdr-app/mods" "$repo/herdr-app/layouts"
 
-cp "$HOME"/.local/bin/herdr-{delegate,role,runs,watch,preflight,ctos,models,uso,atualizar,statusline,pergunta,notify.ps1,telas.ps1} "$HOME/.local/bin/codex" "$repo/bin/"
+cp "$HOME"/.local/bin/herdr-{delegate,role,runs,watch,preflight,ctos,models,uso,atualizar,statusline,pergunta,retomar,notify.ps1,telas.ps1} "$HOME/.local/bin/codex" "$repo/bin/"
 cp -r "$core/templates" "$core/roles" "$core/prompts" "$core/config.toml" "$repo/herdr-core/"
 # Fora: os templates que o herdr-models gera em cada máquina (cada uma gera os seus no sync).
 { grep -lZ 'herdr-models: gerado' "$repo/herdr-core/templates/"*.md || true; } | xargs -0 -r rm --

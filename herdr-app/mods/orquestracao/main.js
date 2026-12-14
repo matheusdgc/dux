@@ -259,6 +259,9 @@ const changes = (n) => `${n} ${n === 1 ? "mudança" : "mudanças"}`;
 export default class Orquestracao extends View {
   init(_props, cx) {
     this.role = props()?.role ?? "panel";
+    // After the PC was turned off, the leaders come back as bare shells: herdr-retomar runs them
+    // again on the same conversation (once per core start, whichever view loads first).
+    if (!checking()) cx.spawn(async () => { try { await exec("python", [`${home()}/.local/bin/herdr-retomar`], { timeout: 90000 }); } catch { /* best effort */ } });
     if (this.role === "toggle" && !checking())
       cx.timer.every(3000, (cx) => cx.spawn(async (cx) => { const n = STUCK.size + ON_DIALOG.size * 1000; await pollStuck(); if (STUCK.size + ON_DIALOG.size * 1000 !== n) cx.notify(); }));
     if (this.role === "toggle" && props()?.side === "left" && !checking()) {

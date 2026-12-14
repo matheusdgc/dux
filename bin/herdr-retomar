@@ -1,0 +1,154 @@
+#!/usr/bin/env python
+"""herdr-retomar: brings the leaders (CTO, CMO) back after the PC is turned off.
+
+hc brings a lost terminal back only as an empty shell, because Claude Code does not tell hc how
+to resume it: the leader would lose its conversation and its role instructions. So:
+
+  herdr-retomar gravar <cto|cmo>   Claude Code SessionStart hook of the leaders (cto/cmo-settings.json):
+                                   labels its terminal with herdr.leader and herdr.session (the conversation).
+  herdr-retomar                    once per core start (the panel calls it when Herdr opens): every leader
+                                   terminal back as a bare shell runs its template again on the same
+                                   conversation (--resume <session>, or --continue without a label).
+  herdr-retomar agora <t>...       the same, now, on these terminals (for a leader already running plain claude: /exit first).
+  herdr-retomar --self-test
+"""
+import json, os, re, subprocess, sys, tempfile, time
+from pathlib import Path
+
+LEADERS = ('cto', 'cmo')
+FRESH_MS = 10 * 60 * 1000      # a core older than this was not just started: its terminals were never lost
+SETTLE_MS = 15 * 1000          # give hc time to bring the shells back
+CORE = Path(os.environ.get('APPDATA', str(Path.home()))) / 'herdr-core'
+
+
+def hc(*args, timeout=30):
+    return subprocess.run(['hc', *args], capture_output=True, text=True, encoding='utf-8', timeout=timeout)
+
+
+def kind_of(t):
+    """cto/cmo for a leader terminal, else None. The label survives a restart; the template does not."""
+    k = (t.get('labels') or {}).get('herdr.leader')
+    if k in LEADERS:
+        return k
+    if t.get('template') in LEADERS:
+        return t['template']
+    m = re.match(r'(cto|cmo)-', t.get('name') or '')
+    return m.group(1) if m and not t.get('parent') else None
+
+
+def to_resume(terminals):
+    """[(address, kind, session)] of the live leaders where no agent runs (status None: a bare shell)."""
+    out = []
+    for t in terminals:
+        k = kind_of(t)
+        if k and t.get('state') == 'live' and not t.get('status'):
+            out.append((t['address'], k, (t.get('labels') or {}).get('herdr.session')))
+    return out
+
+
+def template_command(kind, core=CORE):
+    text = (Path(core) / 'templates' / f'{kind}.md').read_text(encoding='utf-8')
+    cmd = re.search(r'^command:\s*(.+)$', text, re.M).group(1).strip()
+    for var in ('APPDATA', 'HOME'):   # the shell may be bash or PowerShell: send plain paths
+        val = os.environ.get(var) or (str(Path.home()) if var == 'HOME' else '')
+        cmd = cmd.replace('$' + var, val.replace('\\', '/'))
+    return cmd
+
+
+def resume_command(kind, session, core=CORE):
+    return template_command(kind, core) + (f' --resume {session}' if session else ' --continue')
+
+
+def claim(core_pid, uptime_ms, now_ms, folder):
+    """True once per core start (several panels open at once: only one acts)."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    mark = folder / f'{core_pid}-{(now_ms - uptime_ms) // 600000}'
+    try:
+        os.close(os.open(mark, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return False
+    for old in folder.iterdir():
+        if old != mark:
+            old.unlink(missing_ok=True)
+    return True
+
+
+def resume(targets):
+    for addr, kind, session in targets:
+        hc('send', addr, resume_command(kind, session))
+    if targets and '"live"' not in hc('get', '--json', 'herdr-watch').stdout:   # toasts for a leader that waits
+        hc('rm', 'herdr-watch')
+        hc('run', '--bg', '--no-parent', '--name', 'herdr-watch', 'sh', '-c', 'herdr-watch')
+
+
+def live_terminals():
+    """hc ls leaves the labels out: hc get each live terminal."""
+    ls = json.loads(hc('ls', '--json').stdout or '{}').get('terminals', [])
+    return [json.loads(hc('get', '--json', t['address']).stdout) for t in ls if t.get('state') == 'live']
+
+
+def gravar(kind):
+    tid = os.environ.get('HC_TERMINAL_ID')
+    try:
+        sid = json.load(sys.stdin).get('session_id')
+    except Exception:
+        sid = None
+    if tid and sid and kind in LEADERS:
+        hc('label', tid, f'herdr.leader={kind}', f'herdr.session={sid}', timeout=10)
+
+
+def main():
+    st = json.loads(hc('server', 'status', '--json').stdout or '{}')
+    if not st.get('pid') or not claim(st['pid'], st['uptime_ms'], int(time.time() * 1000), CORE / 'retomar'):
+        return
+    if st['uptime_ms'] > FRESH_MS:
+        return
+    time.sleep(max(0, SETTLE_MS - st['uptime_ms']) / 1000)
+    resume(to_resume(live_terminals()))
+
+
+def self_test():
+    ok = True
+    def check(cond, msg):
+        nonlocal ok
+        if not cond:
+            print('FALHOU', msg); ok = False
+    shell = {'address': 't1', 'state': 'live', 'status': None, 'parent': None, 'template': None}
+    check(kind_of({**shell, 'labels': {'herdr.leader': 'cmo'}}) == 'cmo', 'rótulo herdr.leader manda')
+    check(kind_of({**shell, 'name': 'cto-loja'}) == 'cto', 'nome cto- sem pai é líder')
+    check(kind_of({**shell, 'name': 'cto-fix-front-claude', 'parent': 't9'}) is None, 'terminal com pai não é líder')
+    check(kind_of({**shell, 'name': 'x-redator-claude'}) is None, 'papel não é líder')
+    ts = [{**shell, 'address': 'ta', 'name': 'cto-a', 'labels': {'herdr.session': 'S1'}},
+          {**shell, 'address': 'tb', 'name': 'cmo-b'},
+          {**shell, 'address': 'tc', 'name': 'cto-c', 'status': {'app': 'claude-code', 'state': 'idle'}},
+          {**shell, 'address': 'td', 'name': 'cto-d', 'state': 'finished'},
+          {**shell, 'address': 'te', 'name': None}]
+    check(to_resume(ts) == [('ta', 'cto', 'S1'), ('tb', 'cmo', None)], f'só líderes vivos sem agente: {to_resume(ts)}')
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / 'templates').mkdir()
+        (Path(d) / 'templates' / 'cto.md').write_text('---\nname: cto\ncommand: claude --settings "$APPDATA/x.json"\n---\n', encoding='utf-8')
+        os.environ['APPDATA'] = 'C:\\Users\\U\\AppData\\Roaming'
+        check(resume_command('cto', 'S1', d) == 'claude --settings "C:/Users/U/AppData/Roaming/x.json" --resume S1', resume_command('cto', 'S1', d))
+        check(resume_command('cto', None, d).endswith(' --continue'), 'sem sessão: --continue')
+        f = Path(d) / 'marks'
+        check(claim(100, 5000, 10**9, f), 'primeira vez neste core: age')
+        check(not claim(100, 6000, 10**9 + 1000, f), 'mesmo core: não age de novo')
+        check(claim(200, 1000, 10**9 + 10**8, f) and len(list(f.iterdir())) == 1, 'core novo: age e limpa a marca velha')
+    print('self-test ok' if ok else 'self-test FALHOU')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if a[:1] == ['--self-test']:
+        sys.exit(self_test())
+    if a[:1] == ['gravar']:
+        gravar(a[1] if len(a) > 1 else '')
+    elif a[:1] == ['agora']:
+        ts = live_terminals()
+        # The caller made sure no agent runs there: hc keeps the old status after an /exit back to the shell.
+        resume([(t['address'], kind_of(t), (t.get('labels') or {}).get('herdr.session'))
+                for t in ts if t['address'] in a[1:] and kind_of(t)])
+    else:
+        main()

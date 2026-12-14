@@ -9,6 +9,16 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.local/bin/herdr-retomar\" gravar cmo"
+          }
+        ]
+      }
     ]
   },
   "permissions": {
