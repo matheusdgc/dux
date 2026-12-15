@@ -21,12 +21,12 @@ def leaders(ts):
     return [t for t in ts if t.get('state') == 'live' and lead(t)]
 
 
-def kind(t):
+def kind(t, front=None):
     # After Herdr restarts a leader comes back without its template: its name (cto-..., cmo-...) still says.
-    # A free front's leader is called by its front (herdr.frente label).
+    # A free front's leader is called by its front: the herdr.frente label, else frente: in its team.md.
     k = t.get('template') if t.get('template') in LEADERS else (t.get('name') or '').split('-')[0]
     if k == 'lider':
-        return (t.get('labels') or {}).get('herdr.frente') or LEADERS['lider']
+        return (t.get('labels') or {}).get('herdr.frente') or front or LEADERS['lider']
     return LEADERS.get(k, 'líder')
 
 
@@ -69,11 +69,12 @@ def describe(cto, runs, me):
                     and (r.get('cto') or {}).get('address') == cto['address']), None)
     project = labels.get('herdr.project') or (current or {}).get('project') or runs.project_of(cto.get('cwd', ''))
     state = (cto.get('status') or {}).get('state', '?') if isinstance(cto.get('status'), dict) else cto.get('status', '?')
-    out = [f"## {cto.get('name') or cto['address']} ({cto['address']}) · {kind(cto)}{' — você' if cto['address'] == me else ''}",
+    team = Path(project) / '.herdr/team.md'
+    front = getattr(runs, 'frente', lambda t: None)(team)
+    out = [f"## {cto.get('name') or cto['address']} ({cto['address']}) · {kind(cto, front)}{' — você' if cto['address'] == me else ''}",
            f"- Projeto: {project}",
            f"- Pasta de trabalho agora: {cto.get('cwd')}",
            f"- Estado: {state}" + (f"; orquestração atual: {labels['herdr.run']}" if labels.get('herdr.run') else '')]
-    team = Path(project) / '.herdr/team.md'
     if team.exists():
         out.append(f"- Time e contexto do projeto: {team}")
         out += [f"  > {l}" for l in summary(team)]
@@ -124,6 +125,9 @@ def self_test():
     assert describe(dict(cto, template='cmo', name='cmo-x'), FakeRuns, '').startswith('## cmo-x (t9) · CMO')
     assert describe(dict(cto, template='lider', name='lider-x', labels={'herdr.frente': 'Vendas'}), FakeRuns, '').startswith('## lider-x (t9) · Vendas')
     assert describe(dict(cto, template=None, name='lider-x', labels={}), FakeRuns, '').startswith('## lider-x (t9) · Líder')
+    class ComFrente(FakeRuns):
+        frente = staticmethod(lambda team: 'Vendas: B2B')
+    assert describe(dict(cto, template='lider', name='lider-x', labels={}), ComFrente, '').startswith('## lider-x (t9) · Vendas: B2B')   # sem rótulo: o team.md diz
     assert [t['name'] for t in leaders([{'name': 'cto-loja1', 'state': 'live'}, {'name': 'cmo-marca', 'state': 'live'},
             {'name': 'cto-front-claude', 'parent': 't1', 'state': 'live'}])] == ['cto-loja1', 'cmo-marca']   # voltaram sem template
     print('self-test ok')

@@ -29,7 +29,10 @@ project_of() {
 # The folder's front: area: in the frontmatter of <project>/.herdr/team.md (marketing...); without it, dev.
 area_of() {
   local t a; t="$(project_of "$1")/.herdr/team.md"
-  [ "$(head -1 "$t" 2>/dev/null | tr -d '\r')" = --- ] && a=$(front "$t" area | tr -d '\r')
+  if [ "$(head -1 "$t" 2>/dev/null | tr -d '\r' | sed 's/^\xef\xbb\xbf//')" = --- ]; then   # a BOM from Windows editors
+    a=$(front "$t" area | tr -d '\r')
+    [ -n "$(front "$t" frente)" ] && a=frente   # a free front never takes dev's or marketing's global roles
+  fi
   echo "${a:-dev}"
 }
 # A role's file: the project's own first, then the global one.
@@ -78,6 +81,10 @@ if [ "$1" = "--self-test" ]; then
   printf -- '---\nlabel: Prospector\nchain: claude-dev\nphase: Prospecção\n---\nx\n' > "$T/proj/.herdr/roles/prospector.md"
   tem prospector sim "frente livre mostra o papel dela"; tem front nao "frente livre esconde os papéis de dev"
   tem redator nao "frente livre esconde os papéis de marketing"
+  printf -- '\xef\xbb\xbf---\r\narea: marketing\r\n---\r\n# Marca\r\n' > "$T/proj/.herdr/team.md"
+  tem redator sim "team.md com BOM continua sendo de marketing"
+  printf -- '---\nfrente: Marketing\narea: marketing\n---\n# Frente\n' > "$T/proj/.herdr/team.md"
+  tem redator nao "frente livre chamada Marketing não pega os papéis do CMO"
   rm -rf "$T"
   [ $ok = 1 ] && echo "self-test ok" && exit 0; echo "self-test FALHOU"; exit 1
 fi

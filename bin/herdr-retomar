@@ -148,12 +148,12 @@ def live_terminals():
 def front_of(folder):
     """The free front's name: "frente:" in the frontmatter of <folder>/.herdr/team.md, else None."""
     try:
-        text = (Path(folder) / '.herdr' / 'team.md').read_text(encoding='utf-8')
+        text = (Path(folder) / '.herdr' / 'team.md').read_text(encoding='utf-8-sig')
     except OSError:
         return None
     m = re.match(r'---\r?\n(.*?)\r?\n---', text, re.S)
     f = m and re.search(r'^frente:\s*(.+?)\s*$', m.group(1), re.M)
-    return f.group(1) if f else None
+    return re.sub(r'^(["\'])(.*)\1$', r'\2', f.group(1)) if f else None
 
 
 def gravar(kind):
@@ -238,6 +238,8 @@ def self_test():
         check(front_of(d) is None, 'team.md sem frontmatter: sem frente')
         (Path(d) / '.herdr' / 'team.md').write_text('---\r\nfrente: Jurídico e Contratos\r\narea: juridico\r\n---\r\n', encoding='utf-8')
         check(front_of(d) == 'Jurídico e Contratos', f'frente do team.md: {front_of(d)}')
+        (Path(d) / '.herdr' / 'team.md').write_text('\ufeff---\nfrente: "Vendas: B2B"\n---\n', encoding='utf-8')
+        check(front_of(d) == 'Vendas: B2B', f'BOM e aspas: {front_of(d)}')
     print('self-test ok' if ok else 'self-test FALHOU')
     return 0 if ok else 1
 

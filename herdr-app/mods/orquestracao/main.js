@@ -1390,6 +1390,16 @@ export default class Orquestracao extends View {
     });
   }
 
+  // Read the folder's team.md at the click, not from the list loaded when the dialog opened: a fast click
+  // or a space added since would otherwise open the wrong leader.
+  startIn(folder, spaceId, cx) {
+    cx.spawn(async (cx) => {
+      const go = this.leaderFor(await this.folderFront(folder));
+      if (go.label) this.startLeader(go.kind, folder, spaceId, cx, go.front);
+      else { this.msg = "Escreva o nome da frente antes de escolher a pasta."; cx.notify(); }
+    });
+  }
+
   async folderFront(folder) {
     try { return frontOfTeam(await readTextFile(`${folder}/.herdr/team.md`)); } catch { return null; }
   }
@@ -1491,15 +1501,12 @@ export default class Orquestracao extends View {
           if (cto) return row(`p-${s.id}`, s.name, `${s.folder} · ${leaderKind(cto)}: ${cto.name ?? cto.address}`, `abrir ${leaderKind(cto)}`, () => { run("agent.focus", { terminal: cto.address }); closeOverlay(props().overlay); });
           const go = this.leaderFor(this.fronts[s.folder.toLowerCase()]);
           return go.label
-            ? row(`p-${s.id}`, s.name, s.folder, go.label, (_e, cx) => this.startLeader(go.kind, s.folder, s.id, cx, go.front))
+            ? row(`p-${s.id}`, s.name, s.folder, go.label, (_e, cx) => this.startIn(s.folder, s.id, cx))
             : waiting(`p-${s.id}`, s.name, s.folder);
         }))
         .child(row("other", "Outra pasta…", "abre um espaço novo para ela", "escolher", (_e, cx) => cx.spawn(async (cx) => {
           const folder = await pickFolder({ prompt: "Usar esta pasta" });
-          if (!folder) return;
-          const go = this.leaderFor(await this.folderFront(folder));
-          if (go.label) this.startLeader(go.kind, folder, null, cx, go.front);
-          else { this.msg = "Escreva o nome da frente antes de escolher a pasta."; cx.notify(); }
+          if (folder) this.startIn(folder, null, cx);
         }))))
       .children(this.msg ? [div().px(14).py(8).border_t(1).border_color(t.border).text_size(12).text_color(t.muted).child(this.msg)] : []);
   }
@@ -1557,7 +1564,7 @@ export default class Orquestracao extends View {
       .child((p.buttons === "text" ? v_flex().gap(4) : h_flex().items_center().justify_between()).px(12).pt(10).pb(6)
         .child(this.summary(t, p, all))
         .child(h_flex().gap(1).items_center().flex_wrap().when(p.buttons === "text", (el) => el.ml(-6))
-          .child(this.iconButton(t, p, "newcto", "user-plus", "Novo líder", () => openNewCto(), "Novo líder (CTO ou CMO)"))
+          .child(this.iconButton(t, p, "newcto", "user-plus", "Novo líder", () => openNewCto(), "Novo líder (CTO, CMO ou outra frente)"))
           .child(this.iconButton(t, p, "canvas", "workflow", "Abrir o canvas", () => openCanvas(run, p), "Canvas"))
           .child(this.iconButton(t, p, "split", "columns-2", "Canvas ao lado (dividir a tela)", () => splitCanvas(run, p), "Dividir"))
           .child(this.iconButton(t, p, "reload", "refresh", "Atualizar", (_e, cx) => { this.refresh(cx); this.readUsage(cx); }, "Atualizar"))

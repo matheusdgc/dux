@@ -148,7 +148,7 @@ def _frase(texto):
 
 def _ler(f):
     try:
-        return f.read_text(encoding='utf-8', errors='replace')
+        return f.read_text(encoding='utf-8-sig', errors='replace')
     except OSError:
         return ''
 
@@ -179,11 +179,22 @@ def etapas(d):
     return [x.strip() for x in m.group(1).split(',') if x.strip()] if m else None
 
 
+def _campo(team, k):
+    """Um campo do frontmatter do team.md, sem aspas em volta; None sem ele."""
+    m = re.match(r'---\r?\n(.*?)\r?\n---', _ler(team), re.S)
+    f = m and re.search(rf'^{k}:\s*(.+?)\s*$', m.group(1), re.M)
+    return f and re.sub(r'^(["\'])(.*)\1$', r'\2', f.group(1))
+
+
 def fases(team):
     """A ordem das fases de uma frente livre, da linha "fases:" do frontmatter do team.md."""
-    m = re.match(r'---\r?\n(.*?)\r?\n---', _ler(team), re.S)
-    f = m and re.search(r'^fases:\s*(.+?)\s*$', m.group(1), re.M)
-    return [x.strip() for x in f.group(1).split(',') if x.strip()] if f else None
+    f = _campo(team, 'fases')
+    return [x.strip() for x in f.split(',') if x.strip()] if f else None
+
+
+def frente(team):
+    """O nome de uma frente livre, da linha "frente:" do frontmatter do team.md."""
+    return _campo(team, 'frente')
 
 
 def agrupar(runs):
@@ -407,6 +418,11 @@ def self_test():
         assert got['login3']['grupo'] == 'login' and got['login9']['grupo'] == 'login9', (got['login3']['grupo'], got['login9']['grupo'])
         assert got['login9']['fases'] == ['Prospecção', 'Proposta', 'Revisão'], got['login9']['fases']
         assert got['login']['fases'] is None, got['login']['fases']
+        bom = Path(t) / 'bom.md'
+        bom.write_text('\ufeff---\r\nfrente: "Vendas: B2B"\r\nfases: "Prospecção, Proposta"\r\n---\r\n', encoding='utf-8')
+        assert fases(bom) == ['Prospecção', 'Proposta'], fases(bom)
+        assert frente(bom) == 'Vendas: B2B', frente(bom)
+        assert frente(Path(t) / 'nada.md') is None
         del got['login3'], got['login9']
         assert got['login']['objetivo'] == 'Spec do login: dois fatores no app', got['login']['objetivo']
         assert got['login-deploy']['objetivo'] == 'Publicar o login', got['login-deploy']['objetivo']

@@ -52,8 +52,8 @@ export function leaderStart(kind, folder, task, front = "") {
 // dev/marketing is a free front; "area: marketing" the CMO's; anything else (no frontmatter, area: dev) the CTO's.
 export function frontOfTeam(text) {
   if (text == null) return null;
-  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
-  const field = (k) => new RegExp(`^${k}:\\s*(.+?)\\s*$`, "m").exec(head)?.[1];
+  const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";   // a BOM from Windows editors
+  const field = (k) => new RegExp(`^${k}:\\s*(.+?)\\s*$`, "m").exec(head)?.[1]?.replace(/^(["'])(.*)\1$/, "$2");
   const front = field("frente"), area = (field("area") ?? "dev").toLowerCase();
   if (front) return { kind: "lider", front };
   if (area === "marketing") return { kind: "cmo" };

@@ -31,6 +31,9 @@ assert.deepEqual(m.frontOfTeam("# Projeto\nsem frontmatter"), { kind: "cto" });
 assert.deepEqual(m.frontOfTeam("---\narea: marketing\n---\n# Marca"), { kind: "cmo" });
 assert.deepEqual(m.frontOfTeam("---\r\nfrente: Vendas\r\narea: vendas\r\n---\r\n"), { kind: "lider", front: "Vendas" });
 assert.deepEqual(m.frontOfTeam("---\narea: financeiro\n---\n"), { kind: "lider", front: "Financeiro" });
+assert.deepEqual(m.frontOfTeam("\uFEFF---\r\nfrente: Vendas\r\n---\r\n"), { kind: "lider", front: "Vendas" }, "team.md com BOM");
+assert.deepEqual(m.frontOfTeam('---\nfrente: "Vendas: B2B"\n---\n'), { kind: "lider", front: "Vendas: B2B" }, "aspas saem do nome");
+assert.deepEqual(m.frontOfTeam("---\nfrente: Marketing\narea: marketing\n---\n"), { kind: "lider", front: "Marketing" }, "frente livre chamada Marketing");
 assert.deepEqual(m.phases([{ role: "rev", phase: "Revisão" }, { role: "pro", phase: "Prospecção" }, { role: "prop", phase: "Proposta" }], [],
   ["Prospecção", "Proposta", "Revisão"]).map((p) => p[0]), ["Prospecção", "Proposta", "Revisão"]);
 assert.deepEqual(m.phases([{ role: "revisor", phase: "Revisão" }, { role: "estrategia", phase: "Estratégia" }], [], ["Revisão", "Estratégia"]).map((p) => p[0]),
