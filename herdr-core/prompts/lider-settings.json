@@ -1,0 +1,58 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.local/bin/herdr-pergunta\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.local/bin/herdr-retomar\" gravar lider"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "ask": [
+      "mcp__claude_ai_Instagram__posts_create",
+      "mcp__claude_ai_Instagram__posts_publish_now",
+      "mcp__claude_ai_Instagram__posts_cross_post",
+      "mcp__claude_ai_Instagram__posts_update",
+      "mcp__claude_ai_Instagram__posts_edit_post",
+      "mcp__claude_ai_Instagram__posts_retry",
+      "mcp__claude_ai_Instagram__posts_retry_all_failed",
+      "mcp__claude_ai_Instagram__posts_unpublish_post",
+      "mcp__claude_ai_Instagram__posts_delete",
+      "mcp__claude_ai_Instagram__call_tool",
+      "mcp__plugin_zernio_zernio__posts_create",
+      "mcp__plugin_zernio_zernio__posts_publish_now",
+      "mcp__plugin_zernio_zernio__posts_cross_post",
+      "mcp__plugin_zernio_zernio__posts_update",
+      "mcp__plugin_zernio_zernio__posts_edit_post",
+      "mcp__plugin_zernio_zernio__posts_retry",
+      "mcp__plugin_zernio_zernio__posts_retry_all_failed",
+      "mcp__plugin_zernio_zernio__posts_unpublish_post",
+      "mcp__plugin_zernio_zernio__posts_delete",
+      "mcp__plugin_zernio_zernio__call_tool",
+      "mcp__claude_ai_Instagram__messages_send_inbox_message",
+      "mcp__claude_ai_Instagram__comments_reply_to_inbox_post",
+      "mcp__plugin_zernio_zernio__messages_send_inbox_message",
+      "mcp__plugin_zernio_zernio__comments_reply_to_inbox_post",
+      "mcp__claude_ai_Google_Calendar__create_event",
+      "mcp__claude_ai_Google_Calendar__update_event",
+      "mcp__claude_ai_Google_Calendar__delete_event",
+      "mcp__claude_ai_Google_Calendar__respond_to_event",
+      "mcp__claude_ai_Google_Drive__share_file",
+      "mcp__claude_ai_Google_Drive__trash_file"
+    ]
+  }
+}

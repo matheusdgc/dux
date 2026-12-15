@@ -73,6 +73,11 @@ if [ "$1" = "--self-test" ]; then
   mkdir -p "$T/proj/.herdr/roles"; printf -- '---\nlabel: Video\nchain: claude-dev\n---\nx\n' > "$T/proj/.herdr/roles/video.md"
   tem video sim "papel da própria marca aparece mesmo sem area:"
   HERDR_ROLES="$T/roles" bash "$0" --list "$T/proj" | grep -q '^video  *projeto' || { echo "FALHOU papel da marca não sai como projeto"; ok=0; }
+  # Frente livre: area de outra frente esconde todos os papéis globais; só os da pasta aparecem.
+  printf -- '---\nfrente: Vendas\narea: vendas\n---\n# Vendas\n' > "$T/proj/.herdr/team.md"
+  printf -- '---\nlabel: Prospector\nchain: claude-dev\nphase: Prospecção\n---\nx\n' > "$T/proj/.herdr/roles/prospector.md"
+  tem prospector sim "frente livre mostra o papel dela"; tem front nao "frente livre esconde os papéis de dev"
+  tem redator nao "frente livre esconde os papéis de marketing"
   rm -rf "$T"
   [ $ok = 1 ] && echo "self-test ok" && exit 0; echo "self-test FALHOU"; exit 1
 fi

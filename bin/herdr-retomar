@@ -4,8 +4,9 @@
 hc brings a lost terminal back only as an empty shell, because Claude Code does not tell hc how
 to resume it: the leader would lose its conversation and its role instructions. So:
 
-  herdr-retomar gravar <cto|cmo>   Claude Code SessionStart hook of the leaders (cto/cmo-settings.json):
-                                   labels its terminal with herdr.leader and herdr.session (the conversation).
+  herdr-retomar gravar <cto|cmo|lider>   Claude Code SessionStart hook of the leaders (<kind>-settings.json):
+                                   labels its terminal with herdr.leader and herdr.session (the conversation);
+                                   a free front's leader also with herdr.frente, from its .herdr/team.md.
   herdr-retomar                    once per core start (the panel calls it when Herdr opens): every leader
                                    terminal back as a bare shell runs its template again on the same
                                    conversation (--resume <session>, or --continue without a label).
@@ -17,7 +18,7 @@ to resume it: the leader would lose its conversation and its role instructions. 
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
-LEADERS = ('cto', 'cmo')
+LEADERS = ('cto', 'cmo', 'lider')
 FRESH_MS = 10 * 60 * 1000      # a core older than this was not just started: its terminals were never lost
 SETTLE_MS = 15 * 1000          # give hc time to bring the shells back
 CORE = Path(os.environ.get('APPDATA', str(Path.home()))) / 'herdr-core'
@@ -34,7 +35,7 @@ def kind_of(t):
         return k
     if t.get('template') in LEADERS:
         return t['template']
-    m = re.match(r'(cto|cmo)-', t.get('name') or '')
+    m = re.match(rf"({'|'.join(LEADERS)})-", t.get('name') or '')
     return m.group(1) if m and not t.get('parent') else None
 
 
@@ -144,6 +145,17 @@ def live_terminals():
     return [json.loads(hc('get', '--json', t['address']).stdout) for t in ls if t.get('state') == 'live']
 
 
+def front_of(folder):
+    """The free front's name: "frente:" in the frontmatter of <folder>/.herdr/team.md, else None."""
+    try:
+        text = (Path(folder) / '.herdr' / 'team.md').read_text(encoding='utf-8')
+    except OSError:
+        return None
+    m = re.match(r'---\r?\n(.*?)\r?\n---', text, re.S)
+    f = m and re.search(r'^frente:\s*(.+?)\s*$', m.group(1), re.M)
+    return f.group(1) if f else None
+
+
 def gravar(kind):
     tid = os.environ.get('HC_TERMINAL_ID')
     try:
@@ -151,7 +163,8 @@ def gravar(kind):
     except Exception:
         sid = None
     if tid and sid and kind in LEADERS:
-        hc('label', tid, f'herdr.leader={kind}', f'herdr.session={sid}', timeout=10)
+        front = front_of(os.getcwd()) if kind == 'lider' else None   # no team.md yet: keep the label given at creation
+        hc('label', tid, f'herdr.leader={kind}', f'herdr.session={sid}', *([f'herdr.frente={front}'] if front else []), timeout=10)
 
 
 def main():
@@ -217,6 +230,14 @@ def self_test():
         check(got == [('t7', 'r1', 'fix-a', 'back'), ('t8', 'r3', 'r2', 'front')], f'papéis parados sem relatório: {got}')
         msg = notice([('fix-a', 'back'), ('fix-a', 'front'), ('r2', 'qa')])
         check('fix-a: back, front' in msg and 'r2: qa' in msg and 'herdr-role' in msg and '\n' not in msg, msg)
+    check(kind_of({**shell, 'name': 'lider-loja'}) == 'lider', 'nome lider- sem pai é líder')
+    with tempfile.TemporaryDirectory() as d:
+        check(front_of(d) is None, 'sem team.md: sem frente')
+        (Path(d) / '.herdr').mkdir()
+        (Path(d) / '.herdr' / 'team.md').write_text('# Vendas\nfrente: X\n', encoding='utf-8')
+        check(front_of(d) is None, 'team.md sem frontmatter: sem frente')
+        (Path(d) / '.herdr' / 'team.md').write_text('---\r\nfrente: Jurídico e Contratos\r\narea: juridico\r\n---\r\n', encoding='utf-8')
+        check(front_of(d) == 'Jurídico e Contratos', f'frente do team.md: {front_of(d)}')
     print('self-test ok' if ok else 'self-test FALHOU')
     return 0 if ok else 1
 

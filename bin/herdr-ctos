@@ -9,7 +9,7 @@ import importlib.machinery, importlib.util, json, os, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LEADERS = {'cto': 'CTO', 'cmo': 'CMO'}   # leader templates and what they are called (same list as the panel's team.js)
+LEADERS = {'cto': 'CTO', 'cmo': 'CMO', 'lider': 'Líder'}   # leader templates and what they are called (same list as the panel's team.js)
 
 
 def leaders(ts):
@@ -23,7 +23,11 @@ def leaders(ts):
 
 def kind(t):
     # After Herdr restarts a leader comes back without its template: its name (cto-..., cmo-...) still says.
-    return LEADERS.get(t.get('template')) or LEADERS.get((t.get('name') or '').split('-')[0], 'líder')
+    # A free front's leader is called by its front (herdr.frente label).
+    k = t.get('template') if t.get('template') in LEADERS else (t.get('name') or '').split('-')[0]
+    if k == 'lider':
+        return (t.get('labels') or {}).get('herdr.frente') or LEADERS['lider']
+    return LEADERS.get(k, 'líder')
 
 
 def load_runs():
@@ -118,8 +122,10 @@ def self_test():
     assert role_state({'report': 'x', 'fresh': True}) == 'entregou'
     assert text.startswith('## cto-x (t9) · CTO'), text.splitlines()[0]
     assert describe(dict(cto, template='cmo', name='cmo-x'), FakeRuns, '').startswith('## cmo-x (t9) · CMO')
-    assert [t['name'] for t in leaders([{'name': 'cto-unicom', 'state': 'live'}, {'name': 'cmo-marca', 'state': 'live'},
-            {'name': 'cto-front-claude', 'parent': 't1', 'state': 'live'}])] == ['cto-unicom', 'cmo-marca']   # voltaram sem template
+    assert describe(dict(cto, template='lider', name='lider-x', labels={'herdr.frente': 'Vendas'}), FakeRuns, '').startswith('## lider-x (t9) · Vendas')
+    assert describe(dict(cto, template=None, name='lider-x', labels={}), FakeRuns, '').startswith('## lider-x (t9) · Líder')
+    assert [t['name'] for t in leaders([{'name': 'cto-loja1', 'state': 'live'}, {'name': 'cmo-marca', 'state': 'live'},
+            {'name': 'cto-front-claude', 'parent': 't1', 'state': 'live'}])] == ['cto-loja1', 'cmo-marca']   # voltaram sem template
     print('self-test ok')
 
 

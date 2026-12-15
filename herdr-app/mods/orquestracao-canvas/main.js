@@ -10,7 +10,7 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { exec, hc, home, spaces, terminals, panes, focused, run, theme, settings, readTextFile, checking, openOverlay, closeOverlay, props, window as win } from "herdr";
 import { modelOf, modelTag } from "./model.js";
 import { prefs, stateColors, splitArgs, splitCanvas, orderRuns } from "./prefs.js";
-import { screenLines, phases, roleLabel, reworkLine, reviewNote, ctoWorking, ctoKey, PHASE_ORDER, isCto, roleTarget, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk } from "./team.js";
+import { screenLines, phases, roleLabel, reworkLine, reviewNote, ctoWorking, ctoKey, phaseRank, runOrder, leaderKind, isCto, roleTarget, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk } from "./team.js";
 
 const ASKED = new Set();   // runs whose failed review was already sent to the CTO (askFix)
 
@@ -326,9 +326,10 @@ export default class OrquestracaoCanvas extends View {
   layout(r, W, H) {
     const hidden = prefs().hideRoles;
     const byRole = Object.fromEntries(r.roles.filter((x) => !hidden.includes(x.role)).map((x) => [x.role, x]));
-    const cols = phases(r.roles, hidden).map(([phase, roles]) => ({ phase, roles: roles.map((x) => x.role) }));
+    const order = runOrder(r);
+    const cols = phases(r.roles, hidden, order).map(([phase, roles]) => ({ phase, roles: roles.map((x) => x.role) }));
     // Phases the CTO planned (objetivo.md "Etapas:") that no role started yet: one dashed card each.
-    const rank = (ph) => { const i = PHASE_ORDER.indexOf(ph); return i >= 0 ? i : ph === "Outros" ? 99 : 50; };
+    const rank = phaseRank(order);
     for (const ph of r.etapas ?? []) if (!cols.some((c) => c.phase === ph)) cols.push({ phase: ph, roles: [`ghost:${ph}`], ghost: true });
     cols.sort((a, b) => rank(a.phase) - rank(b.phase));
     const tallest = Math.max(1, ...cols.map((c) => c.roles.length));
@@ -618,13 +619,13 @@ export default class OrquestracaoCanvas extends View {
     const group = groups.find((g) => g.key === shown);
     const elsewhere = groups.filter((g) => g.key !== shown).flatMap((g) => g.live);
     const pick = (x) => (_e, cx) => { this.remember(r); this.choose(x.dir); this.placed = null; this.doc = null; cx.notify(); };
-    const menuLabel = `CTO ${shown ?? ""}: trocar de CTO${urgency(elsewhere) === "blocked" ? " (outro CTO espera você)" : ""}`;
+    const menuLabel = `Líder ${shown ?? ""}: trocar de líder${urgency(elsewhere) === "blocked" ? " (outro líder espera você)" : ""}`;
     return h_flex().flex_1().min_w(0).gap(6).items_center()
       .child(h_flex().id("cto-menu").px(9).py(3).gap(6).rounded(8).flex_none().items_center().cursor_pointer().text_size(12)
         .border(1).border_color(t.border).bg(t.surface).text_color(t.foreground).hover((s) => s.bg(t.hover))
         .tooltip(menuLabel).accessibility_label(menuLabel)
         .on_click((_e, cx) => { this.ctoMenu = !this.ctoMenu; this.runsMenu = false; cx.notify(); })
-        .child(div().max_w(180).truncate().child(shown ?? "Escolher CTO"))
+        .child(div().max_w(180).truncate().child(shown ?? "Escolher líder"))
         .children(urgency(elsewhere) === "blocked" ? [div().w(6).h(6).rounded(3).flex_none().bg(c.blocked)] : [])
         .child(svg(`${CHROME}/chevron-down.svg`).size(11).flex_none().text_color(t.muted)))
       .child(h_flex().id("runs").flex_1().min_w(0).gap(4).items_center().overflow_hidden()
@@ -812,10 +813,10 @@ export default class OrquestracaoCanvas extends View {
     const P = geo.pos.cto;
     cards.push(this.card(t, p, size, {
       id: "cto", key: "cto", run: r, x: P.x, y: P.y, agent: "claude", accent: true, state: ctoState === "asked" ? "blocked" : ctoState,
-      ...((name) => ({ title: name.replace(/^cto-/i, "") || name, tip: live.cto ? `${name}: ir ao terminal do CTO` : name }))(live.cto?.name ?? r.cto?.name ?? "CTO"),
+      ...((name) => ({ title: name.replace(/^(cto|cmo|lider)-/i, "") || name, tip: live.cto ? `${name}: ir ao terminal do líder` : name }))(live.cto?.name ?? r.cto?.name ?? "CTO"),
       model: modelOf("claude", { screen: live.cto && this.screens[live.cto.address], defaults: r.models }),
       note: nowDoing(live.cto),
-      sub: `CTO · ${STATE[ctoState] ?? ctoState}${live.cto && (ctoState === "working" || ctoState === "blocked") ? forHow(live.cto) : ""} · ${r.folder.split(/[\\/]/).filter(Boolean).pop()} · ${ago(r.mtime * 1000)}`,
+      sub: `${leaderKind(live.cto ?? r.cto ?? {}) ?? "Líder"} · ${STATE[ctoState] ?? ctoState}${live.cto && (ctoState === "working" || ctoState === "blocked") ? forHow(live.cto) : ""} · ${r.folder.split(/[\\/]/).filter(Boolean).pop()} · ${ago(r.mtime * 1000)}`,
       lines: live.cto ? this.screens[live.cto.address] : ["O terminal do CTO desta orquestração foi fechado."],
       onClick: () => live.cto && run("agent.focus", { terminal: live.cto.address }),
     }));

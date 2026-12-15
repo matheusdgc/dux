@@ -16,8 +16,29 @@ assert.deepEqual(m.phases([{ role: "revisor", phase: "Revisão" }, { role: "reda
   ["Estratégia", "Criação", "Revisão"]);
 const s = m.leaderStart("cmo", "G:/Marcas/Padaria Ção", "");
 assert.equal(s.template, "cmo");
-assert.equal(s.stem, "cmo-padaria-o");
+assert.equal(s.stem, "cmo-padaria-cao");
 assert.match(s.prompt, /CMO da marca em G:\/Marcas\/Padaria Ção/);
 assert.match(s.prompt, /Sua marca/);
 assert.match(m.leaderStart("cto", "C:/p", "fazer X").prompt, /CTO do projeto em C:\/p.*fazer X/);
+assert.equal(m.leaderKind({ template: "lider", labels: { "herdr.frente": "Jurídico e Contratos" } }), "Jurídico e Contratos");
+assert.equal(m.leaderKind({ name: "lider-loja" }), "Líder", "sem rótulo nem template");
+assert.equal(m.leaderKind({ name: "lider-loja-back-claude", parent: "t1" }), null, "papel não é líder");
+const l = m.leaderStart("lider", "C:/Empresa/Vendas", "", "Vendas");
+assert.equal(l.template, "lider"); assert.equal(l.stem, "lider-vendas");
+assert.match(l.prompt, /líder da frente Vendas em C:\/Empresa\/Vendas/); assert.match(l.prompt, /Sua frente/);
+assert.equal(m.frontOfTeam(null), null);
+assert.deepEqual(m.frontOfTeam("# Projeto\nsem frontmatter"), { kind: "cto" });
+assert.deepEqual(m.frontOfTeam("---\narea: marketing\n---\n# Marca"), { kind: "cmo" });
+assert.deepEqual(m.frontOfTeam("---\r\nfrente: Vendas\r\narea: vendas\r\n---\r\n"), { kind: "lider", front: "Vendas" });
+assert.deepEqual(m.frontOfTeam("---\narea: financeiro\n---\n"), { kind: "lider", front: "Financeiro" });
+assert.deepEqual(m.phases([{ role: "rev", phase: "Revisão" }, { role: "pro", phase: "Prospecção" }, { role: "prop", phase: "Proposta" }], [],
+  ["Prospecção", "Proposta", "Revisão"]).map((p) => p[0]), ["Prospecção", "Proposta", "Revisão"]);
+assert.deepEqual(m.phases([{ role: "revisor", phase: "Revisão" }, { role: "estrategia", phase: "Estratégia" }], [], ["Revisão", "Estratégia"]).map((p) => p[0]),
+  ["Revisão", "Estratégia"], "frente livre: a ordem dela vale até para fases da lista fixa");
+assert.deepEqual(m.phases([{ role: "r", phase: "Revisão" }, { role: "d", phase: "Dados" }, { role: "c", phase: "Construção" }, { role: "p", phase: "Produto" }], [], ["Dados"]).map((p) => p[0]),
+  ["Dados", "Produto", "Construção", "Revisão"], "fora da ordem: segue a ordem fixa");
+assert.deepEqual(m.runOrder({ etapas: ["Dados"], fases: null }), [], "CTO/CMO: sem ordem própria");
+assert.deepEqual(m.runOrder({ etapas: [], fases: ["A", "B"] }), ["A", "B"]);
+assert.deepEqual(m.runOrder({ etapas: ["B"], fases: ["A", "B"] }), ["B"]);
+assert.equal(m.leaderStart("lider", "C:/Empresa/Jurídico", "", "Jurídico").stem, "lider-juridico", "sem acento no nome do terminal");
 console.log("lideres ok");

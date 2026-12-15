@@ -12,7 +12,7 @@ import { exec, hc, home, spaces, panes, terminals, run, theme, window, readTextF
 import { modelOf, modelTag } from "./model.js";
 import { initModels, modelsView, CHANGED, pauseCard, pickOptions, sameTargets, tightest, STATE_WORD } from "./models.js";
 import { prefs, setPref, resetPrefs, stateColors, splitArgs, splitCanvas, openCanvas, orderRuns, toggleRole } from "./prefs.js";
-import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, leaderStart, roleTarget, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor } from "./team.js";
+import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor } from "./team.js";
 
 const c_blocked = (t, p) => stateColors(t, p).blocked;
 const ASKED = new Set();   // runs whose failed review was already sent to the CTO (askFix)
@@ -184,7 +184,7 @@ function runHead(r, live) {
 // delegated so far. "Etapa 2 de 3: Construção (Front) · depois: Revisão".
 function progress(r, live, hidden) {
   const st = (x) => roleState(x, live[x.role])?.key;
-  const delegated = phases(r.roles, hidden);
+  const delegated = phases(r.roles, hidden, runOrder(r));
   const busy = (roles) => roles.filter((x) => st(x) === "working" || st(x) === "blocked");
   const now = delegated.find(([, roles]) => busy(roles).length) ?? delegated.find(([, roles]) => roles.some((x) => st(x) !== "done"));
   const plan = r.etapas?.length ? r.etapas : delegated.map(([ph]) => ph);
@@ -653,7 +653,7 @@ export default class Orquestracao extends View {
       .children([this.sameBar(t, p)].filter(Boolean))
       .children(list.map(({ t: x, ask, prose }) => {
         const rn = roleName(x.name), role = rn && [null, rn.run, rn.role, rn.agent];
-        const who = isCto(x) ? (x.name ?? x.address) : role ? `${knownRoles()[role[2]] ?? role[2]} · ${role[1]}` : (x.name ?? x.address);
+        const who = isCto(x) ? `${leaderKind(x) ?? "Líder"} · ${x.name ?? x.address}` : role ? `${knownRoles()[role[2]] ?? role[2]} · ${role[1]}` : (x.name ?? x.address);
         const where = baseName(x.labels?.["herdr.project"] ?? x.cwd);
         const kind = x.status === "error" ? "erro" : STUCK.has(x.address) ? "aviso antes de começar" : ON_DIALOG.has(x.address) ? "aviso na tela"
           : ask.kind === "question" ? "pergunta" : ask.kind === "permission" ? "permissão" : "esperando";
@@ -1088,7 +1088,7 @@ export default class Orquestracao extends View {
     const doing = nowDoing(g.cto);
     const folded = this.foldCto.get(g.key) ?? false;
     const team = g.cto ? this.teams[g.project] : undefined;   // path, null (no team yet) or undefined (not read)
-    const line = [st ? `${st.label}${when}` : "sem CTO aberto", baseName(g.project),
+    const line = [st ? `${st.label}${when}` : "sem líder aberto", baseName(g.project),
       team === null ? "entrevista pendente" : null, `${g.runs.length} ${g.runs.length === 1 ? "tarefa" : "tarefas"}`].filter(Boolean).join(" · ");
     const icon = (id, file, label, onClick) => this.iconBtn(t, k, id, `${CHROME}/${file}`, label, onClick);
     return v_flex().pb(6 * p.card)
@@ -1101,7 +1101,7 @@ export default class Orquestracao extends View {
           .child(st ? this.dot(t, p, st.key) : div().w(7 * k).h(7 * k).mx(2).flex_none().rounded(8).border(1).border_color(t.dim))
           .child(v_flex().flex_1().min_w(0)
             .child(h_flex().gap(6).items_center().min_w(0)
-              .child(div().truncate().text_size(13 * k).font_semibold().text_color(g.cto ? t.foreground : t.muted).child(g.key))
+              .child(div().truncate().text_size(13 * k).font_semibold().text_color(g.cto ? t.foreground : t.muted).child(((k) => k && k !== "CTO" ? `${k} · ${g.key}` : g.key)(g.cto && leaderKind(g.cto))))
               .children([g.cto && p.model && modelTag(t, "claude", modelOf("claude", { defaults: this.runs[0]?.models }), k)].filter(Boolean)))
             .children(dense && !st ? [] : [div().id(`grp-l-${g.key}`).truncate().text_size(11.5 * k).text_color(st?.blocked ? c.blocked : t.muted).tooltip(line).child(dense ? `${st.label}${when}` : line)])
             .children(doing ? [div().id(`doing-${g.key}`).truncate().text_size(11.5 * k).text_color(t.muted).tooltip(doing).child(doing)] : [])))
@@ -1184,7 +1184,7 @@ export default class Orquestracao extends View {
           .child(this.dot(t, p, head[0]))
           .child(div().text_size(11.5 * k).text_color(head[0] === "blocked" ? c.blocked : t.muted).child(head[1]))))
       .when(!folded, (el) => el.child(v_flex().px(4 * z).pb(8 * z)
-        .children(phases(r.roles, p.hideRoles).map(([phase, roles]) => {
+        .children(phases(r.roles, p.hideRoles, runOrder(r)).map(([phase, roles]) => {
           const rows = roles.map((x) => this.roleRow(t, p, r, x.role, x, live[x.role])).filter(Boolean);
           if (!rows.length) return null;
           return v_flex().pt(p.density === "compact" ? 2 : 4)
@@ -1377,17 +1377,36 @@ export default class Orquestracao extends View {
   // ---- "Novo líder" (props.role === "newcto"): pick the front and the folder; the leader interviews you there
 
   initNewCto(cx) {
-    this.kind = "cto";   // the front: "cto" (Desenvolvimento) or "cmo" (Marketing)
+    this.kind = "cto";   // the front: "cto" (Desenvolvimento), "cmo" (Marketing) or "lider" (Outra frente)
     this.task = InputState.new({ value: "" });
+    this.front = InputState.new({ value: "", placeholder: "ex.: Vendas" });
+    this.front.on("change", (_e, cx) => cx.notify());
+    this.fronts = {};   // folder (lower case) -> frontOfTeam of its .herdr/team.md: a folder keeps its front
     this.msg = null;
     this.handle = cx.focus_handle();
+    cx.spawn(async (cx) => {
+      for (const s of spaces().filter((x) => !x.machine && x.folder)) this.fronts[s.folder.toLowerCase()] = await this.folderFront(s.folder);
+      cx.notify();
+    });
+  }
+
+  async folderFront(folder) {
+    try { return frontOfTeam(await readTextFile(`${folder}/.herdr/team.md`)); } catch { return null; }
+  }
+
+  // What a folder's row starts: its own front when its team.md says so, else the front chosen on top.
+  // { kind, front, label }: label is null while "Outra frente" has no name yet.
+  leaderFor(fixed) {
+    const kind = fixed?.kind ?? this.kind;
+    const front = fixed?.kind === "lider" ? fixed.front : kind === "lider" ? this.front.value().trim() : "";
+    return { kind, front, label: kind === "lider" ? (front ? `criar líder de ${front}` : null) : `criar ${kind.toUpperCase()}` };
   }
 
   // Start the folder's leader (CTO or CMO) as a tab of the folder's space, tied to the folder by a label.
-  startLeader(kind, folder, spaceId, cx) {
+  startLeader(kind, folder, spaceId, cx, front = "") {
     if (this.starting) return;
     this.starting = true;
-    const who = kind.toUpperCase();
+    const who = kind === "lider" ? `líder de ${front}` : kind.toUpperCase();
     this.msg = `Abrindo o ${who}…`;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -1401,12 +1420,13 @@ export default class Orquestracao extends View {
           }
         }
         const taken = new Set(terminals().filter((x) => x.state === "live").map((x) => x.name));
-        const start = leaderStart(kind, folder, this.task.value().trim());
+        const start = leaderStart(kind, folder, this.task.value().trim(), front);
         let name = start.stem;
         for (let i = 2; taken.has(name); i++) name = `${start.stem}-${i}`;
         const prompt = start.prompt;
         const args = ["run", "--bg", "--json", "--no-parent", "--name", name, "--cwd", folder, "--label", `herdr.project=${folder}`];
         if (space) args.push("--label", `herdr.space=${space}`);
+        if (kind === "lider") args.push("--label", `herdr.frente=${front}`);
         const out = await hc([...args, start.template, prompt]);
         const address = /"address":\s*"([^"]+)"/.exec(out.stdout ?? "")?.[1];
         if (!address) throw new Error((out.stderr || out.stdout || "o hc não devolveu o terminal").trim());
@@ -1428,7 +1448,7 @@ export default class Orquestracao extends View {
   }
 
   newCtoView(t) {
-    const all = terminals(), mkt = this.kind === "cmo", who = mkt ? "CMO" : "CTO";
+    const all = terminals(), kind = this.kind;
     const seen = new Set();
     const projects = spaces().filter((s) => !s.machine && s.folder && !seen.has(s.folder.toLowerCase()) && seen.add(s.folder.toLowerCase()));
     const row = (id, title, sub, action, onClick) => h_flex().id(id).px(10).py(7).gap(10).rounded(7).items_center().cursor_pointer()
@@ -1437,6 +1457,12 @@ export default class Orquestracao extends View {
         .child(div().truncate().text_size(13).text_color(t.foreground).child(title))
         .child(div().truncate().text_size(11).text_color(t.muted).child(sub)))
       .child(div().flex_none().px(8).py(3).rounded(6).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(action));
+    // "Outra frente" with no name yet: the row says what is missing and does nothing.
+    const waiting = (id, title, sub) => h_flex().id(id).px(10).py(7).gap(10).rounded(7).items_center()
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(13).text_color(t.muted).child(title))
+        .child(div().truncate().text_size(11).text_color(t.muted).child(sub)))
+      .child(div().flex_none().px(8).py(3).text_size(12).text_color(t.muted).child("Escreva o nome da frente"));
     return v_flex().id("newcto").size_full().bg(t.popover ?? t.surface).text_color(t.foreground)
       .child(h_flex().px(14).py(10).items_center().border_b(1).border_color(t.border)
         .child(div().flex_1().text_size(14).font_semibold().child("Novo líder"))
@@ -1444,26 +1470,36 @@ export default class Orquestracao extends View {
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Fechar")))
       .child(v_flex().px(14).pt(10).gap(6)
         .child(h_flex().gap(4)
-          .children([["cto", "Desenvolvimento"], ["cmo", "Marketing"]].map(([k, label]) => Button.new(`front-${k}`).px(10).py(4).rounded(6).cursor_pointer().text_size(12.5).border(1)
-            .border_color(mkt === (k === "cmo") ? t.foreground : t.border).bg(mkt === (k === "cmo") ? t.selected : t.surface)
-            .text_color(mkt === (k === "cmo") ? t.foreground : t.muted).hover((s) => s.bg(t.hover)).selected(mkt === (k === "cmo"))
+          .children([["cto", "Desenvolvimento"], ["cmo", "Marketing"], ["lider", "Outra frente"]].map(([k, label]) => Button.new(`front-${k}`).px(10).py(4).rounded(6).cursor_pointer().text_size(12.5).border(1)
+            .border_color(kind === k ? t.foreground : t.border).bg(kind === k ? t.selected : t.surface)
+            .text_color(kind === k ? t.foreground : t.muted).hover((s) => s.bg(t.hover)).selected(kind === k)
             .accessibility_label(`Frente: ${label}`).on_click((_e, cx) => { this.kind = k; this.msg = null; cx.notify(); }).child(label))))
-        .child(div().pt(4).text_size(12).text_color(t.muted).child(mkt
+        .child(div().pt(4).text_size(12).text_color(t.muted).child(kind === "lider"
+          ? "Cada frente tem um líder, numa pasta. Na primeira vez ele entrevista você e monta os papéis e os fluxos daquela frente, só para essa pasta."
+          : kind === "cmo"
           ? "Cada marca tem um CMO, numa pasta comum (do computador ou do Drive). Na primeira vez ele entrevista você e escreve o marca.md: pilares, voz, público e ritmo da semana."
           : "Cada projeto tem um CTO. Na primeira vez ele lê o projeto, entrevista você e monta o time: os papéis globais e os que ele criar para o projeto."))
+        .children(kind === "lider" ? [
+          div().pt(6).text_size(11.5).text_color(t.muted).child("Nome da frente"),
+          Input.new(this.front).h(34).px(10).rounded(8).border_1().border_color(t.input ?? t.border).bg(t.background).text_size(12.5).text_color(t.foreground)] : [])
         .child(div().pt(6).text_size(11.5).text_color(t.muted).child("Primeira tarefa (opcional)"))
         .child(Input.new(this.task).h(34).px(10).rounded(8).border_1().border_color(t.input ?? t.border).bg(t.background).text_size(12.5).text_color(t.foreground))
-        .child(div().pt(8).text_size(11.5).text_color(t.muted).child(mkt ? "Pasta da marca" : "Projeto")))
+        .child(div().pt(8).text_size(11.5).text_color(t.muted).child(kind === "cmo" ? "Pasta da marca" : kind === "lider" ? "Pasta da frente" : "Projeto")))
       .child(div().id("projects").flex_1().min_h(0).overflow_y_scrollbar().px(4).py(4)
         .children(projects.map((s) => {
           const cto = ctoOfProject(all, s.folder);
-          return cto
-            ? row(`p-${s.id}`, s.name, `${s.folder} · ${leaderKind(cto)}: ${cto.name ?? cto.address}`, `abrir ${leaderKind(cto)}`, () => { run("agent.focus", { terminal: cto.address }); closeOverlay(props().overlay); })
-            : row(`p-${s.id}`, s.name, s.folder, `criar ${who}`, (_e, cx) => this.startLeader(this.kind, s.folder, s.id, cx));
+          if (cto) return row(`p-${s.id}`, s.name, `${s.folder} · ${leaderKind(cto)}: ${cto.name ?? cto.address}`, `abrir ${leaderKind(cto)}`, () => { run("agent.focus", { terminal: cto.address }); closeOverlay(props().overlay); });
+          const go = this.leaderFor(this.fronts[s.folder.toLowerCase()]);
+          return go.label
+            ? row(`p-${s.id}`, s.name, s.folder, go.label, (_e, cx) => this.startLeader(go.kind, s.folder, s.id, cx, go.front))
+            : waiting(`p-${s.id}`, s.name, s.folder);
         }))
         .child(row("other", "Outra pasta…", "abre um espaço novo para ela", "escolher", (_e, cx) => cx.spawn(async (cx) => {
           const folder = await pickFolder({ prompt: "Usar esta pasta" });
-          if (folder) this.startLeader(this.kind, folder, null, cx);
+          if (!folder) return;
+          const go = this.leaderFor(await this.folderFront(folder));
+          if (go.label) this.startLeader(go.kind, folder, null, cx, go.front);
+          else { this.msg = "Escreva o nome da frente antes de escolher a pasta."; cx.notify(); }
         }))))
       .children(this.msg ? [div().px(14).py(8).border_t(1).border_color(t.border).text_size(12).text_color(t.muted).child(this.msg)] : []);
   }

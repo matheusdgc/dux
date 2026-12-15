@@ -179,6 +179,13 @@ def etapas(d):
     return [x.strip() for x in m.group(1).split(',') if x.strip()] if m else None
 
 
+def fases(team):
+    """A ordem das fases de uma frente livre, da linha "fases:" do frontmatter do team.md."""
+    m = re.match(r'---\r?\n(.*?)\r?\n---', _ler(team), re.S)
+    f = m and re.search(r'^fases:\s*(.+?)\s*$', m.group(1), re.M)
+    return [x.strip() for x in f.group(1).split(',') if x.strip()] if f else None
+
+
 def agrupar(runs):
     """Runs da mesma tarefa: no mesmo projeto (a pasta principal ou um worktree dela), um nome começa
     pelo outro (login, login-deploy, login3). O grupo é o nome mais curto."""
@@ -295,7 +302,7 @@ def scan(folders, limit=8):
                          'project': project, 'team': str(team) if team.exists() else None,
                          'decisions': str(dec) if dec.exists() else None, 'cto': cto, 'models': here,
                          'decisions_tail': [l for l in dec_text.splitlines() if l.strip()][-6:],
-                         'objetivo': objetivo(d, f), 'etapas': etapas(d), 'refazendo': rodadas(roles)})
+                         'objetivo': objetivo(d, f), 'etapas': etapas(d), 'fases': fases(team), 'refazendo': rodadas(roles)})
     agrupar(runs)
     runs.sort(key=lambda r: -r['mtime'])
     live = [r for r in runs if not r['archived']]
@@ -395,8 +402,11 @@ def self_test():
         # Another project with a run whose name starts alike stays apart.
         (Path(t) / 'outroproj/.herdr/runs/login9').mkdir(parents=True)
         (Path(t) / 'outroproj/.herdr/runs/login9/front.md').write_text('ok', encoding='utf-8')
+        (Path(t) / 'outroproj/.herdr/team.md').write_text('---\nfrente: Vendas\nfases: Prospecção, Proposta, Revisão\n---\n', encoding='utf-8')
         got = {r['run']: r for r in scan([Path(t) / 'proj', wt, Path(t) / 'outroproj'], limit=None) if r['folder'].startswith(t)}
         assert got['login3']['grupo'] == 'login' and got['login9']['grupo'] == 'login9', (got['login3']['grupo'], got['login9']['grupo'])
+        assert got['login9']['fases'] == ['Prospecção', 'Proposta', 'Revisão'], got['login9']['fases']
+        assert got['login']['fases'] is None, got['login']['fases']
         del got['login3'], got['login9']
         assert got['login']['objetivo'] == 'Spec do login: dois fatores no app', got['login']['objetivo']
         assert got['login-deploy']['objetivo'] == 'Publicar o login', got['login-deploy']['objetivo']

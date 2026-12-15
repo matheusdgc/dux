@@ -21,28 +21,44 @@ export function knownAgents() {
 }
 
 // The leaders: the template that starts each one and what the panel calls it. A new front adds a line.
-export const LEADERS = { cto: "CTO", cmo: "CMO" };
+export const LEADERS = { cto: "CTO", cmo: "CMO", lider: "Líder" };
 
 // A leader terminal (CTO, CMO...): started from a leader template, or named "cto-..."/"cmo-..." (after Herdr
 // restarts, the terminal comes back as a plain shell without its template, and the person may start it again).
+// A free front's leader ("lider") is called by its front: the herdr.frente label, given when it is created.
 export function leaderKind(t) {
-  if (LEADERS[t.template]) return LEADERS[t.template];
   const m = /^([a-z]+)-/.exec(t.name ?? "");
-  return m && LEADERS[m[1]] && !roleName(t.name) ? LEADERS[m[1]] : null;
+  const kind = LEADERS[t.template] ? t.template : m && LEADERS[m[1]] && !roleName(t.name) ? m[1] : null;
+  return kind === "lider" ? t.labels?.["herdr.frente"] || LEADERS.lider : kind && LEADERS[kind];
 }
 export function isCto(t) {   // any leader; the name stays because the whole panel uses it
   return leaderKind(t) !== null;
 }
 
 // What "Novo líder" starts: the template, the terminal name stem and the first prompt.
-export function leaderStart(kind, folder, task) {
-  const base = (folder.split(/[\\/]/).filter(Boolean).pop() ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export function leaderStart(kind, folder, task, front = "") {
+  const base = (folder.split(/[\\/]/).filter(Boolean).pop() ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const stem = `${kind}-${base}`;
-  const first = kind === "cmo"
+  const first = kind === "lider"
+    ? `Você é o líder da frente ${front} em ${folder}. Comece pela seção "Sua frente" das suas instruções (vínculo, .herdr/team.md e entrevista se ele não existir).`
+    : kind === "cmo"
     ? `Você é o CMO da marca em ${folder}. Comece pela seção "Sua marca" das suas instruções de CMO (vínculo, marca.md e entrevista se ele não existir).`
     : `Você é o CTO do projeto em ${folder}. Comece pela seção "Seu projeto" das suas instruções de CTO (vínculo, team.md e entrevista se ele não existir, outros CTOs).`;
   return { template: kind, stem: stem.length > 29 ? stem.slice(0, 29).replace(/-[^-]*$/, "") : stem,
     prompt: first + (task ? ` Depois disso, a primeira tarefa da pessoa: ${task}` : " Depois, espere a primeira tarefa da pessoa.") };
+}
+
+// Which front a folder belongs to, from its .herdr/team.md: null without one; "frente:" or an area other than
+// dev/marketing is a free front; "area: marketing" the CMO's; anything else (no frontmatter, area: dev) the CTO's.
+export function frontOfTeam(text) {
+  if (text == null) return null;
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+  const field = (k) => new RegExp(`^${k}:\\s*(.+?)\\s*$`, "m").exec(head)?.[1];
+  const front = field("frente"), area = (field("area") ?? "dev").toLowerCase();
+  if (front) return { kind: "lider", front };
+  if (area === "marketing") return { kind: "cmo" };
+  if (area !== "dev") return { kind: "lider", front: area[0].toUpperCase() + area.slice(1) };
+  return { kind: "cto" };
 }
 
 // Agents a CTO opened outside a run (a /bunshin session, a helper): its children with no role name.
@@ -79,8 +95,9 @@ export function roleTerminals(all, runId, roles) {
   return out;
 }
 
-// [phase, roles] in phase order, without the hidden roles. Unknown phases go after the known ones.
-export function phases(roles, hidden = []) {
+// [phase, roles] in phase order, without the hidden roles. Unknown phases go after the known ones, unless the
+// run gives an order (its "Etapas:", or the front's "fases:"): a free front's phases follow that order.
+export function phases(roles, hidden = [], order = []) {
   const groups = new Map();
   for (const x of roles) {
     if (hidden.includes(x.role)) continue;
@@ -88,9 +105,17 @@ export function phases(roles, hidden = []) {
     if (!groups.has(ph)) groups.set(ph, []);
     groups.get(ph).push(x);
   }
-  const rank = (ph) => { const i = PHASE_ORDER.indexOf(ph); return i >= 0 ? i : ph === "Outros" ? 99 : 50; };
+  const rank = phaseRank(order);
   return [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
 }
+
+// A free front's own order (runOrder) wins; phases outside it follow the fixed order after it.
+export const phaseRank = (order = []) => order.length
+  ? (ph) => { const i = order.indexOf(ph), f = PHASE_ORDER.indexOf(ph); return i >= 0 ? i : ph === "Outros" ? 999 : 500 + (f >= 0 ? f : 99); }
+  : (ph) => { const i = PHASE_ORDER.indexOf(ph); return i >= 0 ? i : ph === "Outros" ? 99 : 50; };
+
+// Phase order of a run: only free fronts (team.md with fases:) have one; dev and marketing keep the fixed order.
+export const runOrder = (r) => r.fases ? (r.etapas?.length ? r.etapas : r.fases) : [];
 
 export const roleLabel = (x) => x.label || ROLE[x.role] || x.role;
 
