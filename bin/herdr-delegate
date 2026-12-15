@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+{ # read whole before running: a rewrite of this file during a long task breaks bash mid-script
 # herdr-delegate: run one task through a chain of hc templates. When an agent
 # hits its usage/credit limit, kill it and hand the task to the next template,
 # telling it to recover progress from ai-memory (every agent's hooks capture there).
@@ -368,3 +369,4 @@ fi
 echo "[herdr-delegate] $name: você escolheu $pick só para esta tarefa" >&2
 chain=("$pick")
 done
+}

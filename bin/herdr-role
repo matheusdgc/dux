@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+{ # read whole before running: a rewrite of this file during a long task breaks bash mid-script
 # herdr-role: run one team role (po, uiux, front, back, qa, security, devops) on a task,
 # through herdr-delegate with the role's agent chain (failover included).
 #
@@ -190,3 +191,4 @@ if [ $code = 0 ] && ! [ "$ucwd/$report" -nt "$ucwd/$brief" ]; then   # no report
 fi
 [ $code != 0 ] && : > "$falhou"   # the next call may retry this task with another CHAIN, once
 exit $code
+}
