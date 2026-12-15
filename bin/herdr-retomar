@@ -9,6 +9,8 @@ to resume it: the leader would lose its conversation and its role instructions. 
   herdr-retomar                    once per core start (the panel calls it when Herdr opens): every leader
                                    terminal back as a bare shell runs its template again on the same
                                    conversation (--resume <session>, or --continue without a label).
+                                   A role back as a bare shell with no report for its last task is closed, and
+                                   its leader is told to delegate it again.
   herdr-retomar agora <t>...       the same, now, on these terminals (for a leader already running plain claude: /exit first).
   herdr-retomar --self-test
 """
@@ -74,6 +76,60 @@ def claim(core_pid, uptime_ms, now_ms, folder):
     return True
 
 
+ROLE_NAME = re.compile(r'^(.+)-([a-z][a-z0-9]{1,10})-[a-z0-9]+$')   # <run>-<role>-<agent>, as herdr-role names it
+
+
+def interrupted(terminals):
+    """[(leader, address, run, role)] of the role terminals back as a bare shell whose last task has no report."""
+    out = []
+    for t in terminals:
+        m = ROLE_NAME.match(t.get('name') or '')
+        if not m or kind_of(t) or t.get('state') != 'live' or t.get('status') or not t.get('cwd'):
+            continue
+        run, role = m.groups()
+        folder = Path(t['cwd']) / '.herdr' / 'runs' / run
+        task, report = folder / f'{role}.task.md', folder / f'{role}.md'
+        if not task.exists() or (report.exists() and report.stat().st_mtime >= task.stat().st_mtime):
+            continue
+        leader = t.get('parent')
+        if not leader:
+            try:
+                leader = json.loads((folder / 'cto.json').read_text(encoding='utf-8')).get('address')
+            except Exception:
+                continue
+        out.append((leader, t['address'], run, role))
+    return out
+
+
+def notice(stopped):
+    """The message for a leader, from its [(run, role)]: one line, so hc send submits it whole."""
+    runs = {}
+    for run, role in stopped:
+        runs.setdefault(run, []).append(role)
+    which = '; '.join(f'{run}: {", ".join(roles)}' for run, roles in runs.items())
+    return (f'O PC foi desligado e o Herdr reiniciou. Estes papéis pararam sem entregar o relatório ({which}). '
+            'A tarefa de cada um continua em .herdr/runs/<run>/<papel>.task.md. Delegue de novo com herdr-role '
+            'o que ainda fizer sentido, e diga à pessoa o que retomou.')
+
+
+def tell_leaders(stopped, leaders, wait_s=60):
+    """Frees the stopped roles' names (a bare shell holds them: herdr-role would get name_taken), then tells
+    each leader once its agent is back and idle."""
+    todo = {}
+    for leader, addr, run, role in stopped:
+        if leader in leaders:
+            hc('kill', addr); hc('rm', addr)
+            todo.setdefault(leader, []).append((run, role))
+    end = time.time() + wait_s
+    while todo and time.time() < end:
+        for leader in list(todo):
+            st = json.loads(hc('get', '--json', leader).stdout or '{}').get('status') or {}
+            if st.get('state') in ('idle', 'done'):
+                hc('send', leader, notice(todo.pop(leader)))
+        if todo:
+            time.sleep(3)
+
+
 def resume(targets):
     for addr, kind, session in targets:
         hc('send', addr, resume_command(kind, session))
@@ -105,7 +161,10 @@ def main():
     if st['uptime_ms'] > FRESH_MS:
         return
     time.sleep(max(0, SETTLE_MS - st['uptime_ms']) / 1000)
-    resume(to_resume(live_terminals()))
+    ts = live_terminals()
+    targets = to_resume(ts)
+    resume(targets)
+    tell_leaders(interrupted(ts), {a for a, _, _ in targets})
 
 
 def self_test():
@@ -135,6 +194,29 @@ def self_test():
         check(claim(100, 5000, 10**9, f), 'primeira vez neste core: age')
         check(not claim(100, 6000, 10**9 + 1000, f), 'mesmo core: não age de novo')
         check(claim(200, 1000, 10**9 + 10**8, f) and len(list(f.iterdir())) == 1, 'core novo: age e limpa a marca velha')
+    with tempfile.TemporaryDirectory() as d:
+        runs = Path(d) / '.herdr' / 'runs'
+        for run, role, report in (('fix-a', 'back', None), ('fix-a', 'qa', 'novo'), ('r2', 'front', 'velho'),
+                                  ('r2', 'redator', None), ('r3', 'qa', None)):
+            (runs / run).mkdir(parents=True, exist_ok=True)
+            task = runs / run / f'{role}.task.md'
+            task.write_text('x', encoding='utf-8'); os.utime(task, (1000, 1000))
+            if report:
+                (runs / run / f'{role}.md').write_text('x', encoding='utf-8')
+                os.utime(runs / run / f'{role}.md', (2000, 2000) if report == 'novo' else (500, 500))
+        (runs / 'r2' / 'cto.json').write_text('{"address":"t8","name":"cto-x"}', encoding='utf-8')
+        role = {**shell, 'cwd': d.replace('\\', '/'), 'parent': 't7'}
+        ts = [{**role, 'address': 'r1', 'name': 'fix-a-back-claude'},               # sem relatório: parou
+              {**role, 'address': 'r2', 'name': 'fix-a-qa-codex'},                  # relatório depois da tarefa
+              {**role, 'address': 'r3', 'name': 'r2-front-deepseek', 'parent': None},  # relatório velho; líder pelo cto.json
+              {**role, 'address': 'r4', 'name': 'r2-redator-claude', 'status': {'app': 'claude-code', 'state': 'working'}},
+              {**role, 'address': 'r5', 'name': 'r9-back-claude'},                  # sem tarefa
+              {**role, 'address': 'r6', 'name': 'cto-loja', 'parent': None},        # líder
+              {**role, 'address': 'r7', 'name': 'r3-qa-claude', 'state': 'finished'}]
+        got = interrupted(ts)
+        check(got == [('t7', 'r1', 'fix-a', 'back'), ('t8', 'r3', 'r2', 'front')], f'papéis parados sem relatório: {got}')
+        msg = notice([('fix-a', 'back'), ('fix-a', 'front'), ('r2', 'qa')])
+        check('fix-a: back, front' in msg and 'r2: qa' in msg and 'herdr-role' in msg and '\n' not in msg, msg)
     print('self-test ok' if ok else 'self-test FALHOU')
     return 0 if ok else 1
 
@@ -148,7 +230,9 @@ if __name__ == '__main__':
     elif a[:1] == ['agora']:
         ts = live_terminals()
         # The caller made sure no agent runs there: hc keeps the old status after an /exit back to the shell.
-        resume([(t['address'], kind_of(t), (t.get('labels') or {}).get('herdr.session'))
-                for t in ts if t['address'] in a[1:] and kind_of(t)])
+        targets = [(t['address'], kind_of(t), (t.get('labels') or {}).get('herdr.session'))
+                   for t in ts if t['address'] in a[1:] and kind_of(t)]
+        resume(targets)
+        tell_leaders(interrupted(ts), {addr for addr, _, _ in targets})
     else:
         main()
