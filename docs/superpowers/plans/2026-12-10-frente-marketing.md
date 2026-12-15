@@ -35,7 +35,7 @@
 
 **Files:** nenhum; resultado vai para o ledger.
 
-- [ ] **Step 1:** Leia `%APPDATA%/herdr-core/templates/claude-dev.md` (comando `claude`). Numa pasta já confiável (`C:/Users/Cliente/Documents/Herdr Orquestracao`), rode `claude -p "Liste só os nomes das ferramentas MCP que você tem cujo nome contém canva, zernio ou instagram. Não chame nenhuma."`.
+- [ ] **Step 1:** Leia `%APPDATA%/herdr-core/templates/claude-dev.md` (comando `claude`). Numa pasta já confiável, rode `claude -p "Liste só os nomes das ferramentas MCP que você tem cujo nome contém canva, zernio ou instagram. Não chame nenhuma."`.
   Expected: uma lista com ferramentas `canva`/`zernio`, ou vazia.
 - [ ] **Step 2:** Registre no ledger: `Task 1: conectores no claude-dev = <lista ou nenhum>`. Se não houver Canva, o papel `designer` (Task 6) entrega só o briefing da arte; se não houver Zernio, a publicação fica com o próprio CMO (a sessão da pessoa) ou "postar à mão". Não muda nenhuma outra task.
 

@@ -2,7 +2,7 @@
 
 ## Por quê
 
-O CTO pergunta no meio de textos longos, e a pessoa não vê. Num CTO do Faloapp, 30 respostas longas traziam pergunta escrita e só 16 perguntas usaram a caixa de pergunta (AskUserQuestion); a mesma pergunta ficou sem resposta em 4 turnos. A regra de usar a caixa só existe na entrevista inicial do `cto.md`.
+O CTO pergunta no meio de textos longos, e a pessoa não vê. Num CTO de um projeto real, 30 respostas longas traziam pergunta escrita e só 16 perguntas usaram a caixa de pergunta (AskUserQuestion); a mesma pergunta ficou sem resposta em 4 turnos. A regra de usar a caixa só existe na entrevista inicial do `cto.md`.
 
 O painel já mostra em **Esperando você** a pergunta da caixa (com as opções) e a pergunta escrita no fim do texto, mas só lê o último parágrafo antes da linha de fim de turno.
 
