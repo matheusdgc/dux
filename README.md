@@ -99,6 +99,8 @@ O Codex vem pronto (`codex-dev`) com o comando `codex --no-daemon -s workspace-w
 - O painel e o canvas mostram o nome cadastrado na tag do modelo, com o ícone da família (Claude, GPT, Gemini, Grok, Kimi, Ollama...).
 - O CTO só usa modelos dessa lista. Cadastrar um modelo novo é decisão sua, porque custa dinheiro e precisa de chave.
 
+**Tamanho da tarefa.** Ao delegar, o líder (CTO, CMO ou de frente livre) marca cada tarefa como `leve`, `medio` ou `pesado` (`TAMANHO=leve herdr-role ...`), e o papel abre no modelo do Claude desse tamanho: leve no Haiku 5.5, médio no Sonnet 5.5 medium, pesado no padrão do Claude Code. O modelo fixado no papel (`herdr-models model`) é o teto: o tamanho pode descer, nunca subir acima dele, e um papel fixado num modelo fora da tabela (como o Fable) não é tocado. Quando uma tarefa que falhou é repetida, ela sobe um nível sozinha; um trabalho devolvido pela revisão o líder refaz com um tamanho acima. O painel mostra o tamanho ao lado do modelo ("médio · subiu de leve"). `herdr-models tamanhos` mostra a tabela, `herdr-models tamanho medio claude-sonnet-5-5:low` troca um tamanho (só modelos do Claude, nunca o Fable) e `herdr-models undo` desfaz. Sem `TAMANHO`, vale o modelo do papel, como antes.
+
 ## O CTO de cada projeto
 
 - **Criar:** no painel Orquestração, clique em **Novo líder**, deixe a frente em **Desenvolvimento** e escolha o projeto (ou "Outra pasta…", que ganha um espaço novo). O CTO abre como aba no espaço do projeto e fica ligado a ele pelo rótulo `herdr.project`. Se o projeto já tem CTO, o botão leva até ele. Pelo terminal: `hc run cto "tarefa"` na pasta do projeto.

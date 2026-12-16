@@ -249,6 +249,10 @@ def role_info(d, role):
             info['first'] = re.sub(r'(-pro)?-dev$', '', a.get('first') or '') or None
     except (OSError, ValueError):
         pass
+    try:   # the task size herdr-role recorded when it delegated (TAMANHO): {pedido, efetivo, modelo}
+        info['tamanho'] = json.loads((d / f'{role}.tamanho.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        pass
     info['_task'] = task.stat().st_mtime if task.exists() else None
     info['_rep'] = rep.stat().st_mtime if rep.exists() else None
     if rep.exists():
@@ -459,6 +463,14 @@ def self_test():
         os.utime(d2 / 'front.agent.json', (1, 1))
         nova = [r['roles'][0] for r in scan([Path(t) / 'proj'], limit=None) if r['run'] == 'nova'][0]
         assert nova.get('agent_first') != 'deepseek', nova
+        # Tamanho da tarefa: o que o herdr-role gravou ao delegar; um arquivo quebrado não derruba a lista.
+        (d2 / 'front.tamanho.json').write_text('{"pedido": "leve", "efetivo": "medio", "modelo": "claude-sonnet-5-5:medium"}', encoding='utf-8')
+        nova = [r['roles'][0] for r in scan([Path(t) / 'proj'], limit=None) if r['run'] == 'nova'][0]
+        assert (nova.get('tamanho') or {}).get('efetivo') == 'medio', nova
+        assert not back['chat'].get('tamanho'), back
+        (d2 / 'front.tamanho.json').write_text('{quebrado', encoding='utf-8')
+        nova = [r['roles'][0] for r in scan([Path(t) / 'proj'], limit=None) if r['run'] == 'nova'][0]
+        assert not nova.get('tamanho'), nova
     # Rodadas: a revisão anterior a uma tarefa nova é da rodada anterior, e quem refaz aparece.
     with tempfile.TemporaryDirectory() as t:
         d = Path(t) / 'proj/.herdr/runs/r'

@@ -44,4 +44,11 @@ assert.deepEqual(m.runOrder({ etapas: ["Dados"], fases: null }), [], "CTO/CMO: s
 assert.deepEqual(m.runOrder({ etapas: [], fases: ["A", "B"] }), ["A", "B"]);
 assert.deepEqual(m.runOrder({ etapas: ["B"], fases: ["A", "B"] }), ["B"]);
 assert.equal(m.leaderStart("lider", "C:/Empresa/Jurídico", "", "Jurídico").stem, "lider-juridico", "sem acento no nome do terminal");
+// Tamanho da tarefa na linha do papel.
+assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }), "leve");
+assert.equal(m.sizeText({ pedido: "leve", efetivo: "medio" }), "médio · subiu de leve");
+assert.equal(m.sizeText({ pedido: "pesado", efetivo: "pesado" }), "pesado");
+assert.equal(m.sizeText(null), null);
+assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "codex"), null, "outro agente fez a tarefa: o tamanho do Claude não vale");
+assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "claude"), "leve");
 console.log("lideres ok");

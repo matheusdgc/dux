@@ -26,6 +26,9 @@ Uso:
   herdr-models model <papel> <template> <modelo[:esforço]>   o modelo e o esforço desse agente no papel (ex.: model front codex-dev gpt-6.2-sol:high); sem modelo, volta ao padrão do agente
   herdr-models variant <template> <modelo[:esforço]>   cria o template com esse modelo e devolve o nome (usado pelo herdr-delegate)
   herdr-models label <template>     o nome do modelo para a tela (usado pelo herdr-delegate)
+  herdr-models tamanhos [--json]   o modelo do Claude de cada tamanho de tarefa (leve, medio, pesado)
+  herdr-models tamanho <leve|medio|pesado> <modelo[:esforço]>   troca o modelo de um tamanho (só do Claude, nunca o Fable; vazio: o padrão do agente)
+  herdr-models tamanho-modelo <tamanho> [<teto>] [--subir]   "<tamanho efetivo> <modelo>" para o claude-dev, limitado ao modelo do papel (usado pelo herdr-role)
   herdr-models --self-test
 <nome>: 2 a 11 letras minúsculas ou números, começando por letra (vai no nome do terminal).
 """
@@ -360,6 +363,61 @@ def set_model(role, tpl, spec):
     print(f'{role}: {tpl} = {spec or "padrão"}')
 
 
+SIZES = ('leve', 'medio', 'pesado')
+DEFAULT_SIZES = {'leve': 'claude-haiku-5-5', 'medio': 'claude-sonnet-5-5:medium', 'pesado': ''}   # '': no model passed
+RANK = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5[1m]']
+ALIAS = {'haiku': RANK[0], 'sonnet': RANK[1], 'opus': RANK[2], 'opus[1m]': RANK[3]}   # Claude Code's own short names
+
+
+def sizes():
+    """The Claude model for each task size (models.json tamanhos over the defaults)."""
+    return {**DEFAULT_SIZES, **load_all().get('tamanhos', {})}
+
+
+def size_name(size):
+    size = (size or '').strip().lower().replace('é', 'e')
+    return size if size in SIZES else None
+
+
+def set_size(size, spec):
+    name = size_name(size)
+    if not name:
+        sys.exit(f'tamanho inválido: {size} (leve, medio ou pesado)')
+    spec = '' if spec in ('', 'padrão', 'padrao') else spec
+    model, _, effort = spec.partition(':')
+    if spec and (model not in RANK or (effort and effort not in CLAUDE_EFFORTS)):
+        sys.exit(f'{spec} não é um modelo do Claude para o tamanho (Haiku, Sonnet ou Opus; nunca o Fable)')
+    data = load_all()
+    data['tamanhos'] = {**data.get('tamanhos', {}), name: spec}
+    (CORE / 'models.json').write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print(f'{name}: {spec or "padrão do agente"}')
+
+
+def resolve_size(size, cap, up):
+    """(effective size, claude-dev spec) for a task, never above the role's own model (cap); '' spec: pass none.
+    None: no such size, or the role is pinned to a model outside the order (Fable): the size leaves it alone."""
+    name = size_name(size)
+    if not name:
+        return None
+    def rank(spec):
+        if not spec:
+            return (len(RANK), 0)   # the agent's default is the top
+        model, _, effort = spec.partition(':')
+        model = ALIAS.get(model, model)
+        if model not in RANK:
+            return None
+        # shortcut: no effort counts as high, the settings.json default; read effortLevel if that default changes.
+        return (RANK.index(model), CLAUDE_EFFORTS.index(effort) if effort in CLAUDE_EFFORTS else 2)
+    if rank(cap) is None:
+        return None
+    if up:
+        name = SIZES[min(SIZES.index(name) + 1, len(SIZES) - 1)]
+    spec = sizes()[name]
+    if rank(spec) is None:   # a model put in the table by hand outside the order (Fable): the agent's default
+        spec = ''
+    return (name, cap if rank(spec) > rank(cap) else spec)
+
+
 def flags(tpl, spec):
     """Os argumentos de linha de comando que aplicam modelo:esforço ao agente do template."""
     import shlex
@@ -542,6 +600,33 @@ def self_test():
         assert [c['area'] for c in chains()] == ['dev', 'dev', 'dev', 'marketing'], chains()
         chain_all(['codex-dev'], 'dev')
         assert [c['chain'] for c in chains()] == [['codex-dev'], ['codex-dev'], ['codex-dev'], ['claude-dev']], chains()
+        # Tamanho da tarefa: a tabela, o teto do papel e a subida de um nível.
+        assert sizes() == DEFAULT_SIZES, sizes()
+        assert resolve_size('leve', '', False) == ('leve', 'claude-haiku-5-5')
+        assert resolve_size('médio', '', False) == ('medio', 'claude-sonnet-5-5:medium')
+        assert resolve_size('pesado', '', False) == ('pesado', '')
+        assert resolve_size('leve', '', True) == ('medio', 'claude-sonnet-5-5:medium'), 'sobe um nível'
+        assert resolve_size('pesado', '', True) == ('pesado', ''), 'não passa do pesado'
+        assert resolve_size('pesado', 'claude-sonnet-5-5:medium', False) == ('pesado', 'claude-sonnet-5-5:medium'), 'teto do papel'
+        assert resolve_size('medio', 'claude-sonnet-5-5:low', False) == ('medio', 'claude-sonnet-5-5:low'), 'teto pelo esforço'
+        assert resolve_size('leve', 'claude-opus-5-5:high', False) == ('leve', 'claude-haiku-5-5'), 'abaixo do teto'
+        assert resolve_size('leve', 'claude-fable-5-2', False) is None, 'Fable fixado pela pessoa: não mexe'
+        assert resolve_size('grande', '', False) is None
+        assert resolve_size('leve', 'opus:high', False) == ('leve', 'claude-haiku-5-5'), 'teto com apelido (back.md: opus:high)'
+        assert resolve_size('pesado', 'sonnet', False) == ('pesado', 'sonnet'), 'apelido sonnet como teto'
+        set_size('leve', 'claude-haiku-5-5:low')
+        assert sizes()['leve'] == 'claude-haiku-5-5:low' and resolve_size('leve', '', False) == ('leve', 'claude-haiku-5-5:low')
+        for bad in [('leve', 'claude-fable-5-2'), ('leve', 'gpt-5'), ('leve', 'claude-haiku-5-5:turbo'), ('enorme', 'claude-haiku-5-5')]:
+            try:
+                set_size(*bad); raise AssertionError(f'aceitou {bad}')
+            except SystemExit:
+                pass
+        d = load_all(); d['tamanhos'] = {'leve': 'claude-fable-5-2'}
+        (CORE / 'models.json').write_text(json.dumps(d), encoding='utf-8')
+        assert resolve_size('leve', '', False) == ('leve', ''), 'Fable posto à mão na tabela não entra'
+        d['tamanhos'] = {'leve': 'claude-haiku-5-5:low'}; (CORE / 'models.json').write_text(json.dumps(d), encoding='utf-8')
+        snap(); set_size('medio', 'claude-opus-5-5'); undo()
+        assert sizes()['medio'] == 'claude-sonnet-5-5:medium', 'undo desfaz a troca de tamanho'
     print('self-test ok')
 
 
@@ -550,7 +635,7 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     cmd = a[0] if a else 'list'
     models = load()
-    if cmd in ('add', 'remove', 'restore', 'model', 'rename', 'chain-all') or (cmd == 'chain' and len(a) > 2):
+    if cmd in ('add', 'remove', 'restore', 'model', 'rename', 'chain-all', 'tamanho') or (cmd == 'chain' and len(a) > 2):
         snap()   # one step back for the panel's Desfazer
     if cmd == '--self-test':
         self_test()
@@ -569,6 +654,17 @@ if __name__ == '__main__':
         chain_all([x for i, x in enumerate(a[1:], 1) if x != '--area' and a[i - 1] != '--area'], area)
     elif cmd == 'undo':
         undo()
+    elif cmd == 'tamanhos':
+        t = sizes()
+        print(json.dumps(t, ensure_ascii=False)) if '--json' in a else [print(f'{k:<8}{v or "padrão do agente"}') for k, v in t.items()]
+    elif cmd == 'tamanho' and len(a) in (2, 3):
+        set_size(a[1], a[2] if len(a) == 3 else '')
+    elif cmd == 'tamanho-modelo' and len(a) > 1:
+        rest = [x for x in a[2:] if x != '--subir']
+        r = resolve_size(a[1], rest[0] if rest else '', '--subir' in a)
+        if not r:
+            sys.exit(2)
+        print(f'{r[0]} {r[1]}'.strip())
     elif cmd == 'removidos':
         print('\n'.join(removed()))
     elif cmd == 'chain' and len(a) <= 2:

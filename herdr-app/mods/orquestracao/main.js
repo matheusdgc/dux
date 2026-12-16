@@ -12,7 +12,7 @@ import { exec, hc, home, spaces, panes, terminals, run, theme, window, readTextF
 import { modelOf, modelTag } from "./model.js";
 import { initModels, modelsView, CHANGED, pauseCard, pickOptions, sameTargets, tightest, STATE_WORD } from "./models.js";
 import { prefs, setPref, resetPrefs, stateColors, splitArgs, splitCanvas, openCanvas, orderRuns, toggleRole } from "./prefs.js";
-import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor } from "./team.js";
+import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor, sizeText } from "./team.js";
 
 const c_blocked = (t, p) => stateColors(t, p).blocked;
 const ASKED = new Set();   // runs whose failed review was already sent to the CTO (askFix)
@@ -1145,7 +1145,9 @@ export default class Orquestracao extends View {
         // A failed verdict is already in the label ("reprovou"): the raw verdict only for the others.
         .children(v && !fail ? [div().text_size(11.5 * k).text_color(oldV ? t.muted : verdictGood(v) ? c.done : t.muted)
           .child(oldV ? `${v} · rodada anterior` : v)] : []))
-      .children([this.roleModel(t, p, runObj, info, live)].filter(Boolean));
+      .children([this.roleModel(t, p, runObj, info, live)].filter(Boolean))
+      // The task size the leader gave (leve, médio, pesado): shown even when the model is the CTO's own.
+      .children(((s) => s ? [div().flex_none().text_size(10.5 * k).text_color(t.dim).child(s)] : [])(sizeText(info?.tamanho, live?.agent ?? info?.agent ?? info?.agent_guess)));
     // With an agent to go to, the report is a click away on its own icon.
     const row = !go || !doc ? main : h_flex().items_center().gap(2).child(main)
       .child(this.iconBtn(t, k, `${runObj.dir}-${role}-doc`, `${CHROME}/file-text.svg`, `Abrir o relatório: ${roleLabel(info)}`, (_e, cx) => read(cx)));

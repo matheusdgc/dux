@@ -47,11 +47,11 @@ if [ "$1" = "--self-test" ]; then
   T=$(mktemp -d); ok=1
   mkdir -p "$T/bin" "$T/roles" "$T/proj"
   printf -- '---\nlabel: Front\nchain: codex-dev claude-dev\n---\nFaça o front.\n' > "$T/roles/front.md"
-  printf '#!/usr/bin/env bash\necho "$CHAIN" > "%s/visto"\n[ -n "$FAKE_REPORT" ] && echo ok > "$FAKE_REPORT"\nexit ${FAKE_CODE:-0}\n' "$T" > "$T/bin/herdr-delegate"
+  printf '#!/usr/bin/env bash\necho "$CHAIN" > "%s/visto"\necho "$MODELS" > "%s/models"\n[ -n "$FAKE_REPORT" ] && echo ok > "$FAKE_REPORT"\nexit ${FAKE_CODE:-0}\n' "$T" "$T" > "$T/bin/herdr-delegate"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/hc"
   chmod +x "$T/bin/herdr-delegate" "$T/bin/hc"
   rodar() {   # <código do delegate> [escreve o relatório: 1]
-    FAKE_CODE=$1 FAKE_REPORT=${2:+$T/proj/.herdr/runs/r1/front.md} HERDR_ROLES="$T/roles" PATH="$T/bin:$PATH" HC_TERMINAL_ID= \
+    FAKE_CODE=$1 FAKE_REPORT=${2:+$T/proj/.herdr/runs/r1/front.md} HERDR_ROLES="$T/roles" HERDR_CORE_DIR="$T/core" PATH="$T/bin:$PATH" HC_TERMINAL_ID= \
       bash "$0" front r1 "$T/proj" "faz" 2>"$T/err"; echo $? > "$T/code"
   }
   espera() { [ "$(cat "$T/visto")" = "$1" ] || { echo "FALHOU $2: a cadeia foi '$(cat "$T/visto")', esperava '$1'"; ok=0; }; }
@@ -63,6 +63,31 @@ if [ "$1" = "--self-test" ]; then
   CHAIN=claude-dev rodar 0 1;                 espera "codex-dev claude-dev" "a repetição vale uma vez só"
   rodar 2; rodar 0 1; CHAIN=claude-dev rodar 0 1; espera "codex-dev claude-dev" "uma tarefa que deu certo apaga a falha"
   CHAIN=claude-dev HERDR_CHAIN_FIXA=1 rodar 0 1; espera "claude-dev" "HERDR_CHAIN_FIXA=1 fixa o modelo que a pessoa pediu"
+  # TAMANHO: o modelo do claude-dev pelo tamanho da tarefa, nunca acima do modelo do papel.
+  tj="$T/proj/.herdr/runs/r1/front.tamanho.json"
+  mod() { [ "$(cat "$T/models")" = "$1" ] || { echo "FALHOU $2: MODELS='$(cat "$T/models")', esperava '$1'"; ok=0; }; }
+  tam() { if [ -z "$1" ]; then [ ! -f "$tj" ] || { echo "FALHOU $2: sobrou $(cat "$tj")"; ok=0; }
+          else grep -q "$1" "$tj" 2>/dev/null || { echo "FALHOU $2: tamanho.json '$(cat "$tj" 2>/dev/null)' sem $1"; ok=0; }; fi; }
+  TAMANHO=leve rodar 0 1;   mod "claude-dev=claude-haiku-5-5" "leve vai para o Haiku"; tam '"efetivo":"leve"' "grava o tamanho"
+  TAMANHO=pesado rodar 0 1; mod "" "pesado não passa modelo";                      tam '"efetivo":"pesado"' "grava o pesado"
+  rodar 0 1;                mod "" "sem TAMANHO nada muda";                        tam "" "sem TAMANHO apaga o tamanho antigo"
+  TAMANHO=grande rodar 0 1; mod "" "tamanho inválido não muda o modelo";           tam "" "tamanho inválido não grava"
+  grep -q TAMANHO "$T/err" || { echo "FALHOU tamanho inválido sem aviso"; ok=0; }
+  rodar 4; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-sonnet-5-5:medium" "repetir uma tarefa que falhou sobe um nível"
+  tam '"pedido":"leve","efetivo":"medio"' "a subida fica registrada"
+  TAMANHO=leve HERDR_CHAIN_FIXA=1 rodar 0 1; mod "" "HERDR_CHAIN_FIXA=1 ganha do tamanho"; tam "" "fixo não grava tamanho"
+  TAMANHO=leve MODELS="claude-dev=claude-opus-5-5 codex-dev=gpt-6.2-sol:high" rodar 0 1
+  mod "claude-dev=claude-opus-5-5 codex-dev=gpt-6.2-sol:high" "claude-dev= de quem chamou ganha"; tam "" "MODELS de quem chamou não grava tamanho"
+  TAMANHO=leve MODELS="codex-dev=gpt-6.2-sol:high" rodar 0 1
+  mod "codex-dev=gpt-6.2-sol:high claude-dev=claude-haiku-5-5" "os outros agentes ficam no MODELS"; tam '"efetivo":"leve"' "grava com outros agentes"
+  cp "$T/roles/front.md" "$T/front.bak"
+  printf -- '---\nlabel: Front\nchain: codex-dev claude-dev\nmodels: claude-dev=claude-sonnet-5-5:medium\n---\nFaça o front.\n' > "$T/roles/front.md"
+  TAMANHO=pesado rodar 0 1; mod "claude-dev=claude-sonnet-5-5:medium" "o modelo do papel é o teto"
+  TAMANHO=pesado MODELS="codex-dev=gpt-6.2-sol:high" rodar 0 1
+  mod "codex-dev=gpt-6.2-sol:high claude-dev=claude-sonnet-5-5:medium" "o teto do papel vale com MODELS de quem chamou"
+  printf -- '---\nlabel: Front\nchain: codex-dev claude-dev\nmodels: claude-dev=claude-fable-5-2\n---\nFaça o front.\n' > "$T/roles/front.md"
+  TAMANHO=leve rodar 0 1;   mod "claude-dev=claude-fable-5-2" "papel no Fable não é tocado"; tam "" "Fable não grava tamanho"
+  cp "$T/front.bak" "$T/roles/front.md"
   # --list mostra só os papéis da área da pasta (area: do .herdr/team.md; sem ele, dev).
   printf -- '---\nlabel: Redator\nchain: claude-dev\narea: marketing\n---\nEscreva.\n' > "$T/roles/redator.md"
   printf -- '# Workflows de marketing\n' > "$T/roles/workflows-marketing.md"
@@ -181,8 +206,28 @@ if [ -n "$CHAIN" ] && [ "$HERDR_CHAIN_FIXA" != 1 ]; then
     CHAIN=""
   fi
 fi
+# TAMANHO=leve|medio|pesado: the Claude model for this task (herdr-models tamanhos), never above the role's own
+# claude-dev model; a retry of a task that failed goes one size up. A model the person or the caller fixed wins.
+tamfile="$ucwd/.herdr/runs/$run/$role.tamanho.json"; rm -f "$tamfile"
+models="${MODELS:-$(front "$file" models | tr -d '\r')}"
+if [ -n "$TAMANHO" ]; then
+  if [ "$HERDR_CHAIN_FIXA" = 1 ] || [[ " $MODELS" == *" claude-dev="* ]]; then
+    echo "[herdr-role] $run-$role: TAMANHO=\"$TAMANHO\" ignorado; vale o modelo fixado (HERDR_CHAIN_FIXA ou claude-dev= no MODELS)" >&2
+  else
+    teto=$(printf ' %s' "$(front "$file" models | tr -d '\r')" | grep -o ' claude-dev=[^ ]*' | cut -d= -f2-)
+    up=; [ -f "$falhou" ] && up=--subir
+    if out=$(python "$(dirname "$0")/herdr-models" tamanho-modelo "$TAMANHO" "$teto" $up 2>/dev/null | tr -d '\r') && [ -n "$out" ]; then
+      efetivo=${out%% *}; spec=$(printf '%s' "${out#"$efetivo"}" | tr -d ' ')
+      models=$(printf ' %s' "$models" | sed 's/ claude-dev=[^ ]*//g' | sed 's/^ *//')
+      [ -n "$spec" ] && models="${models:+$models }claude-dev=$spec"
+      printf '{"pedido":"%s","efetivo":"%s","modelo":"%s"}\n' "$(printf '%s' "$TAMANHO" | tr 'A-Z' 'a-z' | sed 's/é/e/')" "$efetivo" "$spec" > "$tamfile"
+    else
+      echo "[herdr-role] $run-$role: TAMANHO=\"$TAMANHO\" não vale (leve, medio ou pesado) ou o modelo do papel é fixo; vale o modelo do papel" >&2
+    fi
+  fi
+fi
 rm -f "$falhou"
-HERDR_AGENT_FILE="$ucwd/.herdr/runs/$run/$role.agent.json" CHAIN="${CHAIN:-$(front "$file" chain)}" MODELS="${MODELS:-$(front "$file" models)}" herdr-delegate "$run-$role" "$cwd" \
+HERDR_AGENT_FILE="$ucwd/.herdr/runs/$run/$role.agent.json" CHAIN="${CHAIN:-$(front "$file" chain)}" MODELS="$models" herdr-delegate "$run-$role" "$cwd" \
   "Você é o papel $role do time. Leia e siga as instruções completas em $brief (papel, tarefa e entrega)."
 code=$?
 if [ $code = 0 ] && ! [ "$ucwd/$report" -nt "$ucwd/$brief" ]; then   # no report written during this run
