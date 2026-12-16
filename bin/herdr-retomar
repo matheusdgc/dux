@@ -22,6 +22,7 @@ LEADERS = ('cto', 'cmo', 'lider')
 FRESH_MS = 10 * 60 * 1000      # a core older than this was not just started: its terminals were never lost
 SETTLE_MS = 15 * 1000          # give hc time to bring the shells back
 CORE = Path(os.environ.get('APPDATA', str(Path.home()))) / 'herdr-core'
+WARM_S = 60                    # the most the leaders wait for ponytail's index (the panel gives herdr-retomar 150 s)
 
 
 def hc(*args, timeout=30):
@@ -131,6 +132,35 @@ def tell_leaders(stopped, leaders, wait_s=60):
             time.sleep(3)
 
 
+def _start(argv, payload):
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
+    p.stdin.write(payload); p.stdin.close()
+    return p
+
+
+def warm_ponytail(home=Path.home(), env=os.environ, start=_start):
+    """The ponytail plugin indexes every Claude Code conversation when a session resumes and gives up after 30 s:
+    on the first read after a reboot (about a minute on 5 GB) each resumed leader shows "could not restore the task
+    ledger". One full index started here leaves its cache warm. Returns the running index, or None without ponytail."""
+    vers = lambda f: tuple(int(n) if n.isdigit() else 0 for n in f.parents[2].name.split('.'))
+    found = sorted((home / '.claude/plugins/cache/ponytail/ponytail').glob('*/hooks/band/ledger.js'), key=vers)
+    band = Path(env.get('XDG_CONFIG_HOME') or home / '.config') / 'ponytail' / 'band'
+    if not found or not band.is_dir():
+        return None
+    payload = {'indexThreads': True, 'dir': str(band), 'projects': str(home / '.claude/projects')}
+    try:
+        return start(['node', str(found[-1])], json.dumps(payload))
+    except OSError:   # no node: ponytail cannot run either
+        return None
+
+
+def wait_warm(p, until):
+    try:
+        p and p.wait(timeout=max(0, until - time.time()))
+    except subprocess.TimeoutExpired:
+        pass   # it keeps warming in the background; a leader that reads before it ends may still show the warning
+
+
 def resume(targets):
     for addr, kind, session in targets:
         hc('send', addr, resume_command(kind, session))
@@ -173,9 +203,12 @@ def main():
         return
     if st['uptime_ms'] > FRESH_MS:
         return
+    warm, until = warm_ponytail(), time.time() + WARM_S
     time.sleep(max(0, SETTLE_MS - st['uptime_ms']) / 1000)
     ts = live_terminals()
     targets = to_resume(ts)
+    if targets:
+        wait_warm(warm, until)
     resume(targets)
     tell_leaders(interrupted(ts), {a for a, _, _ in targets})
 
@@ -240,6 +273,19 @@ def self_test():
         check(front_of(d) == 'Jurídico e Contratos', f'frente do team.md: {front_of(d)}')
         (Path(d) / '.herdr' / 'team.md').write_text('\ufeff---\nfrente: "Vendas: B2B"\n---\n', encoding='utf-8')
         check(front_of(d) == 'Vendas: B2B', f'BOM e aspas: {front_of(d)}')
+    with tempfile.TemporaryDirectory() as h:
+        calls = []
+        start = lambda argv, payload: calls.append((argv, json.loads(payload))) or 'p'
+        check(warm_ponytail(Path(h), {}, start) is None and not calls, 'sem ponytail: não faz nada')
+        for v in ('5.3.3', '5.10.0'):
+            (Path(h) / f'.claude/plugins/cache/ponytail/ponytail/{v}/hooks/band').mkdir(parents=True)
+            (Path(h) / f'.claude/plugins/cache/ponytail/ponytail/{v}/hooks/band/ledger.js').write_text('', encoding='utf-8')
+        (Path(h) / 'xdg/ponytail/band').mkdir(parents=True)
+        check(warm_ponytail(Path(h), {'XDG_CONFIG_HOME': str(Path(h) / 'xdg')}, start) == 'p', 'com ponytail: aquece')
+        argv, payload = calls[-1] if calls else ([''], {})
+        check(argv[-1].endswith(str(Path('5.10.0/hooks/band/ledger.js'))), f'a versão mais nova: {argv}')
+        check(payload == {'indexThreads': True, 'dir': str(Path(h) / 'xdg/ponytail/band'),
+                          'projects': str(Path(h) / '.claude/projects')}, f'índice completo: {payload}')
     print('self-test ok' if ok else 'self-test FALHOU')
     return 0 if ok else 1
 
@@ -255,6 +301,8 @@ if __name__ == '__main__':
         # The caller made sure no agent runs there: hc keeps the old status after an /exit back to the shell.
         targets = [(t['address'], kind_of(t), (t.get('labels') or {}).get('herdr.session'))
                    for t in ts if t['address'] in a[1:] and kind_of(t)]
+        if targets:
+            wait_warm(warm_ponytail(), time.time() + WARM_S)
         resume(targets)
         tell_leaders(interrupted(ts), {addr for addr, _, _ in targets})
     else:
