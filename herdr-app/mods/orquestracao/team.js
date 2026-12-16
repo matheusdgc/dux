@@ -114,13 +114,13 @@ export const phaseRank = (order = []) => order.length
   ? (ph) => { const i = order.indexOf(ph), f = PHASE_ORDER.indexOf(ph); return i >= 0 ? i : ph === "Outros" ? 999 : 500 + (f >= 0 ? f : 99); }
   : (ph) => { const i = PHASE_ORDER.indexOf(ph); return i >= 0 ? i : ph === "Outros" ? 99 : 50; };
 
-// Phase order of a run: only free fronts (team.md with fases:) have one; dev and marketing keep the fixed order.
 // The task size a leader gave the role (herdr-role TAMANHO), and the size it was raised from on a retry.
 export const sizeText = (tm, agent) => {
   if (agent && agent !== "claude") return null;   // the size picks Claude's model only
   const name = (s) => (s === "medio" ? "médio" : s);
   return tm?.efetivo ? name(tm.efetivo) + (tm.pedido && tm.pedido !== tm.efetivo ? ` · subiu de ${name(tm.pedido)}` : "") : null;
 };
+// Phase order of a run: only free fronts (team.md with fases:) have one; dev and marketing keep the fixed order.
 export const runOrder = (r) => r.fases ? (r.etapas?.length ? r.etapas : r.fases) : [];
 
 export const roleLabel = (x) => x.label || ROLE[x.role] || x.role;

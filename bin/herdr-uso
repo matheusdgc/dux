@@ -203,18 +203,24 @@ def codex_limits():
         volta = w.get('resets_at')
         zerou = bool(volta) and volta < now
         out.append({'nome': nome, 'usado': 0 if zerou else round(w.get('used_percent') or 0), 'volta': None if zerou else volta})
-    m = re.search(r'try again at (\d{1,2}):(\d{2}) ?([AP]M)', err or '', re.I)
+    # Same day: "try again at 2:15 PM"; another day (the weekly limit): "try again at Dec 22nd, 2026 2:15 PM".
+    m = re.search(r'try again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}) )?(\d{1,2}):(\d{2}) ?([AP]M)', err or '', re.I)
     if err_ts > best_ts and m:
-        h = int(m.group(1)) % 12 + (12 if m.group(3).upper() == 'PM' else 0)
-        dia = datetime.fromtimestamp(err_ts)
-        volta = dia.replace(hour=h, minute=int(m.group(2)), second=0, microsecond=0).timestamp()
-        if volta < err_ts - 60:   # "2:15 AM" said at 11 PM: tomorrow
+        mes, dd, ano, hh, mm, ap = m.groups()
+        h = int(hh) % 12 + (12 if ap.upper() == 'PM' else 0)
+        if mes:
+            dia = datetime.strptime(f'{mes} {dd} {ano}', '%b %d %Y')
+        else:
+            dia = datetime.fromtimestamp(err_ts)
+        volta = dia.replace(hour=h, minute=int(mm), second=0, microsecond=0).timestamp()
+        if not mes and volta < err_ts - 60:   # "2:15 AM" said at 11 PM: tomorrow
             volta += 86400
         if volta > now:
             perto = [w for w in out if w['volta'] and abs(w['volta'] - volta) < 1800]
-            w = perto[0] if perto else next((w for w in out if w['nome'] == '5 horas'), None)
+            nome = 'semana' if volta - err_ts > 5 * 3600 + 1800 else '5 horas'   # past a 5 h window: the weekly one
+            w = perto[0] if perto else next((w for w in out if w['nome'] == nome), None)
             if w is None:
-                out.insert(0, w := {'nome': '5 horas'})
+                out.insert(0 if nome == '5 horas' else len(out), w := {'nome': nome})
             w.update(usado=100, volta=int(volta))
     if not out:
         return None
@@ -813,6 +819,17 @@ def self_test():
         lim = codex_limits()
         if not lim or lim['janelas'][0]['usado'] == 100 and lim['janelas'][0]['volta'] == (t - 3600) // 60 * 60:
             print('limite do erro que já passou não devia valer:', lim); ok = False
+        # Limite de outro dia (o semanal): "try again at Dec 22nd, 2026 2:15 PM" vale na janela da semana.
+        semana = (t + 6 * 86400) // 60 * 60
+        d = datetime.fromtimestamp(semana)
+        suf = 'th' if 10 <= d.day % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(d.day % 10, 'th')
+        (sess / 'rollout-j.jsonl').write_text(ev(t, {'limit_id': 'premium', 'primary': None}) + erro(t, semana).replace(
+            f'at {hm(semana)}.', f'at {d:%b} {d.day}{suf}, {d.year} {hm(semana)}.'), encoding='utf-8')
+        os.utime(sess / 'rollout-j.jsonl', (t + 100, t + 100))
+        lim = codex_limits()
+        if not lim or ('semana', 100, semana) not in [(w['nome'], w['usado'], w['volta']) for w in lim['janelas']]:
+            print('limite com data devia valer 100% na semana até o dia do erro:', lim); ok = False
+        (sess / 'rollout-j.jsonl').unlink()
         (sess / 'rollout-i.jsonl').unlink()
         (CORE / 'models.json').write_text(json.dumps({'models': {'gpt': {'comando': 'codex --no-daemon', 'label': 'GPT'}}}), encoding='utf-8')
         if can_use('gpt-dev')[0] != 4:

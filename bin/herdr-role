@@ -72,7 +72,8 @@ if [ "$1" = "--self-test" ]; then
   TAMANHO=pesado rodar 0 1; mod "" "pesado não passa modelo";                      tam '"efetivo":"pesado"' "grava o pesado"
   rodar 0 1;                mod "" "sem TAMANHO nada muda";                        tam "" "sem TAMANHO apaga o tamanho antigo"
   TAMANHO=grande rodar 0 1; mod "" "tamanho inválido não muda o modelo";           tam "" "tamanho inválido não grava"
-  grep -q TAMANHO "$T/err" || { echo "FALHOU tamanho inválido sem aviso"; ok=0; }
+  grep -q 'leve, medio ou pesado' "$T/err" && ! grep -q 'fora dos tamanhos' "$T/err" || { echo "FALHOU o aviso de tamanho inválido: $(cat "$T/err")"; ok=0; }
+  TAMANHO=MÉDIO rodar 0 1;  tam '"pedido":"medio","efetivo":"medio"' "MÉDIO em maiúscula vira medio"
   rodar 4; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-sonnet-5-5:medium" "repetir uma tarefa que falhou sobe um nível"
   tam '"pedido":"leve","efetivo":"medio"' "a subida fica registrada"
   TAMANHO=leve HERDR_CHAIN_FIXA=1 rodar 0 1; mod "" "HERDR_CHAIN_FIXA=1 ganha do tamanho"; tam "" "fixo não grava tamanho"
@@ -87,6 +88,7 @@ if [ "$1" = "--self-test" ]; then
   mod "codex-dev=gpt-6.2-sol:high claude-dev=claude-sonnet-5-5:medium" "o teto do papel vale com MODELS de quem chamou"
   printf -- '---\nlabel: Front\nchain: codex-dev claude-dev\nmodels: claude-dev=claude-fable-5-2\n---\nFaça o front.\n' > "$T/roles/front.md"
   TAMANHO=leve rodar 0 1;   mod "claude-dev=claude-fable-5-2" "papel no Fable não é tocado"; tam "" "Fable não grava tamanho"
+  grep -q 'fora dos tamanhos' "$T/err" && ! grep -q 'leve, medio ou pesado' "$T/err" || { echo "FALHOU o aviso do papel fixo no Fable: $(cat "$T/err")"; ok=0; }
   cp "$T/front.bak" "$T/roles/front.md"
   # --list mostra só os papéis da área da pasta (area: do .herdr/team.md; sem ele, dev).
   printf -- '---\nlabel: Redator\nchain: claude-dev\narea: marketing\n---\nEscreva.\n' > "$T/roles/redator.md"
@@ -216,13 +218,16 @@ if [ -n "$TAMANHO" ]; then
   else
     teto=$(printf ' %s' "$(front "$file" models | tr -d '\r')" | grep -o ' claude-dev=[^ ]*' | cut -d= -f2-)
     up=; [ -f "$falhou" ] && up=--subir
-    if out=$(python "$(dirname "$0")/herdr-models" tamanho-modelo "$TAMANHO" "$teto" $up 2>/dev/null | tr -d '\r') && [ -n "$out" ]; then
+    out=$(python "$(dirname "$0")/herdr-models" tamanho-modelo "$TAMANHO" "$teto" $up 2>/dev/null); rc=$?; out=$(printf '%s' "$out" | tr -d '\r')
+    if [ $rc = 0 ] && [ -n "$out" ]; then
       efetivo=${out%% *}; spec=$(printf '%s' "${out#"$efetivo"}" | tr -d ' ')
       models=$(printf ' %s' "$models" | sed 's/ claude-dev=[^ ]*//g' | sed 's/^ *//')
       [ -n "$spec" ] && models="${models:+$models }claude-dev=$spec"
-      printf '{"pedido":"%s","efetivo":"%s","modelo":"%s"}\n' "$(printf '%s' "$TAMANHO" | tr 'A-Z' 'a-z' | sed 's/é/e/')" "$efetivo" "$spec" > "$tamfile"
+      printf '{"pedido":"%s","efetivo":"%s","modelo":"%s"}\n' "$(printf '%s' "$TAMANHO" | tr 'A-Z' 'a-z' | sed 's/é/e/g; s/É/e/g')" "$efetivo" "$spec" > "$tamfile"
+    elif [ $rc = 3 ]; then
+      echo "[herdr-role] $run-$role: TAMANHO=\"$TAMANHO\" ignorado; o modelo do papel ($teto) fica fora dos tamanhos e vale sempre" >&2
     else
-      echo "[herdr-role] $run-$role: TAMANHO=\"$TAMANHO\" não vale (leve, medio ou pesado) ou o modelo do papel é fixo; vale o modelo do papel" >&2
+      echo "[herdr-role] $run-$role: TAMANHO=\"$TAMANHO\" não é um tamanho (leve, medio ou pesado); vale o modelo do papel" >&2
     fi
   fi
 fi

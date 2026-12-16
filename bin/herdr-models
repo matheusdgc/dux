@@ -663,7 +663,7 @@ if __name__ == '__main__':
         rest = [x for x in a[2:] if x != '--subir']
         r = resolve_size(a[1], rest[0] if rest else '', '--subir' in a)
         if not r:
-            sys.exit(2)
+            sys.exit(2 if not size_name(a[1]) else 3)   # 2: no such size; 3: the role's model is outside the sizes (Fable)
         print(f'{r[0]} {r[1]}'.strip())
     elif cmd == 'removidos':
         print('\n'.join(removed()))

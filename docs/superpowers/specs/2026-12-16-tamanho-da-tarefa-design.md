@@ -60,5 +60,5 @@ Hoje cada papel tem um modelo fixo, escolhido à mão (`models: claude-dev=opus:
 
 - O nome exato dos campos no `agent.json` e no JSON do `herdr-runs`.
 - Onde, na linha do papel, o tamanho aparece e com que texto, desde que leia "leve/médio/pesado" e o modelo.
-- Se o Claude Code aceita `--effort` com o Haiku 5.5: se não aceitar, o leve vai sem esforço (a variante já monta o comando).
+- O Claude Code aceita `--effort` com o Haiku 5.5 (conferido em 16/12): `herdr-models tamanho leve claude-haiku-5-5:low` funciona. O padrão do leve segue sem esforço, pela escolha de qualidade primeiro.
 - Self-tests no `herdr-role` (conversão, teto, refazer, precedência, tamanho inválido) e no `herdr-models` (tabela, recusa do Fable).
