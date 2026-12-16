@@ -158,10 +158,14 @@ def agy_limits():
 
 
 def codex_limits():
-    """% da cota do Codex (CLI ou app), do evento token_count mais recente em ~/.codex/sessions."""
-    files = sorted(glob.glob(str(HOME / '.codex/sessions/**/rollout-*.jsonl'), recursive=True), key=os.path.getmtime)[-5:]
-    best, best_ts = None, 0
-    for f in files:
+    """% da cota do Codex (CLI ou app), do evento token_count mais recente em ~/.codex/sessions.
+    No limite o Codex grava rate_limits sem janelas e só o erro diz quando volta ("try again at 2:15 PM"):
+    um erro mais novo que os números vale 100% na janela que zera nessa hora."""
+    files = sorted(glob.glob(str(HOME / '.codex/sessions/**/rollout-*.jsonl'), recursive=True), key=os.path.getmtime)[-30:]
+    best, best_ts, err, err_ts = None, 0, None, 0
+    for i, f in enumerate(reversed(files)):   # newest first; past 5 files, only until one has numbers
+        if best and i >= 5:
+            break
         try:
             with open(f, 'rb') as fh:   # shortcut: só o fim de cada arquivo (registros longos passam de 50 MB)
                 fh.seek(max(0, os.path.getsize(f) - 4_000_000))
@@ -169,6 +173,15 @@ def codex_limits():
         except OSError:
             continue
         for line in reversed(tail):
+            if 'usage_limit_exceeded' in line:
+                try:
+                    d = json.loads(line)
+                    ts = datetime.fromisoformat(d['timestamp'].replace('Z', '+00:00')).timestamp()
+                    if ts > err_ts:
+                        err, err_ts = d['payload']['error'].get('message') or '', ts
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
+                continue
             if '"rate_limits"' not in line:
                 continue
             try:
@@ -181,19 +194,32 @@ def codex_limits():
                 if ts > best_ts:
                     best, best_ts = rl, ts
                 break
-    if not best:
-        return None
     now = time.time()
     out = []
     for key, nome in (('primary', '5 horas'), ('secondary', 'semana')):
-        w = best.get(key)
+        w = (best or {}).get(key)
         if not w:
             continue
         volta = w.get('resets_at')
         zerou = bool(volta) and volta < now
         out.append({'nome': nome, 'usado': 0 if zerou else round(w.get('used_percent') or 0), 'volta': None if zerou else volta})
-    plano = (best.get('plan_type') or '').capitalize() or None
-    return {'em': int(best_ts), 'janelas': out, 'plano': plano}
+    m = re.search(r'try again at (\d{1,2}):(\d{2}) ?([AP]M)', err or '', re.I)
+    if err_ts > best_ts and m:
+        h = int(m.group(1)) % 12 + (12 if m.group(3).upper() == 'PM' else 0)
+        dia = datetime.fromtimestamp(err_ts)
+        volta = dia.replace(hour=h, minute=int(m.group(2)), second=0, microsecond=0).timestamp()
+        if volta < err_ts - 60:   # "2:15 AM" said at 11 PM: tomorrow
+            volta += 86400
+        if volta > now:
+            perto = [w for w in out if w['volta'] and abs(w['volta'] - volta) < 1800]
+            w = perto[0] if perto else next((w for w in out if w['nome'] == '5 horas'), None)
+            if w is None:
+                out.insert(0, w := {'nome': '5 horas'})
+            w.update(usado=100, volta=int(volta))
+    if not out:
+        return None
+    plano = ((best or {}).get('plan_type') or '').capitalize() or None
+    return {'em': int(max(best_ts, err_ts if err_ts > best_ts and m else 0)), 'janelas': out, 'plano': plano}
 
 
 def opencode_free_limit(db=None):
@@ -767,6 +793,27 @@ def self_test():
         (sess / 'rollout-c.jsonl').write_text(ev(t - 1, rl(100, 40, t + 300, t + 9999)), encoding='utf-8')
         if can_use('codex-dev')[0] != 4:
             print('codex 100% devia ser pulado', can_use('codex-dev')); ok = False
+        # No limite, o Codex grava rate_limits sem janelas e só o erro diz quando volta ("try again at 2:15 PM"):
+        # vale 100% na janela que zera nessa hora, mesmo sem nenhum registro com números nas últimas sessões.
+        hm = lambda ts: (lambda d: f"{d.hour % 12 or 12}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'}")(datetime.fromtimestamp(ts))
+        erro = lambda ts, volta: json.dumps({'timestamp': datetime.fromtimestamp(ts).astimezone().isoformat(), 'type': 'event_msg',
+                                             'payload': {'type': 'task_complete', 'error': {'codex_error_info': 'usage_limit_exceeded',
+                                             'message': f'You’ve hit your usage limit. Upgrade to Pro or try again at {hm(volta)}.'}}}) + '\n'
+        volta = (t + 3600) // 60 * 60
+        for i, nome in enumerate('defghi'):
+            (sess / f'rollout-{nome}.jsonl').write_text(ev(t, {'limit_id': 'premium', 'primary': None, 'secondary': None}) + erro(t, volta), encoding='utf-8')
+            os.utime(sess / f'rollout-{nome}.jsonl', (t + 10 + i, t + 10 + i))
+        lim = codex_limits()
+        if not lim or (lim['janelas'][0]['nome'], lim['janelas'][0]['usado'], lim['janelas'][0]['volta']) != ('5 horas', 100, volta) \
+                or [w['usado'] for w in lim['janelas']][1:] != [40]:
+            print('codex no limite devia mostrar 100% até a hora do erro:', lim); ok = False
+        (sess / 'rollout-i.jsonl').write_text(ev(t, {'limit_id': 'premium', 'primary': None}) + erro(t - 7200, t - 3600), encoding='utf-8')
+        for nome in 'defgh':
+            (sess / f'rollout-{nome}.jsonl').unlink()
+        lim = codex_limits()
+        if not lim or lim['janelas'][0]['usado'] == 100 and lim['janelas'][0]['volta'] == (t - 3600) // 60 * 60:
+            print('limite do erro que já passou não devia valer:', lim); ok = False
+        (sess / 'rollout-i.jsonl').unlink()
         (CORE / 'models.json').write_text(json.dumps({'models': {'gpt': {'comando': 'codex --no-daemon', 'label': 'GPT'}}}), encoding='utf-8')
         if can_use('gpt-dev')[0] != 4:
             print('modelo cadastrado com o comando codex devia usar a cota do Codex', can_use('gpt-dev')); ok = False
