@@ -120,6 +120,16 @@ export const sizeText = (tm, agent) => {
   const name = (s) => (s === "medio" ? "médio" : s);
   return tm?.efetivo ? name(tm.efetivo) + (tm.pedido && tm.pedido !== tm.efetivo ? ` · subiu de ${name(tm.pedido)}` : "") : null;
 };
+// A terminal with no pane (hc run outside the window) can't be focused: the space to show it in (its folder's,
+// else the active one), or null when it already has a pane. herdr.space=<id> on a live terminal gives it a tab.
+export const placeFor = (term, paneList, spaceList) => {
+  if (!term || paneList.some((p) => p.terminal === term.address)) return null;
+  const norm = (f) => (f ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const cwd = norm(term.cwd);
+  const own = spaceList.find((s) => s.folder && (cwd === norm(s.folder) || cwd.startsWith(norm(s.folder) + "/")));
+  return (own ?? spaceList.find((s) => s.active))?.id ?? null;
+};
+
 // Phase order of a run: only free fronts (team.md with fases:) have one; dev and marketing keep the fixed order.
 export const runOrder = (r) => r.fases ? (r.etapas?.length ? r.etapas : r.fases) : [];
 

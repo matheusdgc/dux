@@ -12,7 +12,7 @@ import { exec, hc, home, spaces, panes, terminals, run, theme, window, readTextF
 import { modelOf, modelTag } from "./model.js";
 import { initModels, modelsView, CHANGED, pauseCard, pickOptions, sameTargets, tightest, STATE_WORD } from "./models.js";
 import { prefs, setPref, resetPrefs, stateColors, splitArgs, splitCanvas, openCanvas, orderRuns, toggleRole } from "./prefs.js";
-import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor, sizeText } from "./team.js";
+import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, placeFor, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor, sizeText } from "./team.js";
 
 const c_blocked = (t, p) => stateColors(t, p).blocked;
 const ASKED = new Set();   // runs whose failed review was already sent to the CTO (askFix)
@@ -32,6 +32,21 @@ function findNode(node, id) {
 // A layout's fixed canvas block (tela-vertical). It hides while the tab in front has its own canvas pane, so the
 // same canvas never shows twice.
 const DOCK = "canvas";
+// Go to a terminal; one with no pane first gets a tab (placeFor), then focus once the window shows it.
+async function goTo(address) {
+  const sp = placeFor(terminals().find((x) => x.address === address), panes(), spaces());
+  if (sp) {
+    await hc(["label", address, `herdr.space=${sp}`]);
+    // The window adds the tab on its own: wait for it (each herdr-app ls is a fresh read) and name it like the terminal.
+    for (let i = 0; i < 10; i++) {
+      const ls = JSON.parse((await exec("herdr-app", ["ls"], { timeout: 5000 })).stdout || "{}");
+      const tab = (ls.spaces ?? []).flatMap((s) => s.tabs).find((tb) => (tb.terminals ?? []).some((x) => x.terminal === address));
+      if (tab) { const name = terminals().find((x) => x.address === address)?.name; if (name) run("tab.rename", { id: tab.id, name }); break; }
+    }
+  }
+  run("agent.focus", { terminal: address });
+}
+
 export function tabHasCanvas(paneList, tab) {
   return !!tab && paneList.some((x) => x.tab === tab && x.mod === "orquestracao-canvas");
 }
@@ -604,7 +619,7 @@ export default class Orquestracao extends View {
       .children(list.map((x) => {
         const st = isBlocked(x) ? ["blocked", ON_DIALOG.has(x.address) ? "aviso na tela" : "esperando você"]
           : x.status === "working" ? ["working", "trabalhando"] : ["idle", "parado"];
-        const go = () => run("agent.focus", { terminal: x.address });
+        const go = () => goTo(x.address);
         return h_flex().id(`side-${x.address}`).mx(6).px(6).py(3).gap(8).rounded(6).items_center().cursor_pointer()
           .when(this.navItem(`side-${x.address}`, go), (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover)).on_click(go).tooltip(`${x.name ?? x.address}: ir ao terminal`).accessibility_label(`${x.name ?? x.address}, ${st[1]}: ir ao terminal`)
@@ -661,10 +676,10 @@ export default class Orquestracao extends View {
           ? { question: "Parou num aviso antes de começar. Clique para abrir o terminal e responder.", options: null }
           : ON_DIALOG.has(x.address) && !ask.msg ? { question: "Parou num aviso na tela. Clique para abrir o terminal e responder.", options: null }
           : prose ? { question: ask.msg, options: null } : splitAsk(ask.msg);
-        const sel = this.navItem(`ask-${x.address}`, () => run("agent.focus", { terminal: x.address }));
+        const sel = this.navItem(`ask-${x.address}`, () => goTo(x.address));
         return v_flex().id(`ask-${x.address}`).mx(6).px(10).py(7).gap(3).rounded(8).cursor_pointer()
           .border(1).border_color(t.border).bg(sel ? t.selected : t.surface).hover((s) => s.bg(t.hover))
-          .on_click(() => run("agent.focus", { terminal: x.address }))
+          .on_click(() => goTo(x.address))
           .child(h_flex().gap(6).items_center().min_w(0)
             .child(this.dot(t, p, "blocked"))
             .child(div().id(`ask-who-${x.address}`).flex_1().min_w(0).truncate().text_size(12.5 * k).font_semibold().text_color(t.foreground).tooltip(who).child(who)))
@@ -947,7 +962,7 @@ export default class Orquestracao extends View {
     const first = waitList.length ? `ir a ${who(waitList[0])}` : f ? "abrir a tarefa reprovada" : busy ? `ir a ${who(busyList[0])}` : null;
     const tip = [n && `Esperando você: ${[...waitList.map(who), ...asking().map((x) => `${x.terminal} (${x.tipo === "sem-modelo" ? "tarefa parada" : "pausa de limite"})`)].join(", ")}`, busy && `Trabalhando: ${busyList.map(who).join(", ")}`,
       f && `Reprovada sem correção: ${failed.map((r) => r.titulo ?? r.run).join(", ")}`, first && `Clique: ${first}`].filter(Boolean).join("\n");
-    const go = (cx) => (waitList.length ? run("agent.focus", { terminal: waitList[0].address }) : f ? show(cx) : busyList.length ? run("agent.focus", { terminal: busyList[0].address }) : null);
+    const go = (cx) => (waitList.length ? goTo(waitList[0].address) : f ? show(cx) : busyList.length ? goTo(busyList[0].address) : null);
     const text = parts.length ? parts.join(" · ") : "Ninguém trabalhando agora";
     return div().id("summary").flex_1().min_w(0).truncate().text_size(13 * p.text).font_semibold()
       .text_color(n || f ? c.blocked : t.foreground)
@@ -1026,7 +1041,7 @@ export default class Orquestracao extends View {
       .children(ctos.map((cto) => {
         const st = this.ctoState(all, cto);
         const line = `${st.label}${cto.status === "working" || isBlocked(cto) ? forHow(cto) : ""} · ${leaderKind(cto)} · ${baseName(cto.labels?.["herdr.project"] ?? cto.cwd) ?? cto.address}`;
-        const go = () => run("agent.focus", { terminal: cto.address });
+        const go = () => goTo(cto.address);
         return h_flex().id(`cto-${cto.address}`).mx(6).px(6).py(dense ? 3 : 5).gap(8).rounded(6).items_center().cursor_pointer()
           .when(this.navItem(`cto-${cto.address}`, go), (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover)).tooltip(`${cto.name ?? cto.address}\n${line}`).accessibility_label(`${cto.name ?? cto.address}, ${line}: ir ao terminal`)
@@ -1106,7 +1121,7 @@ export default class Orquestracao extends View {
             .children(dense && !st ? [] : [div().id(`grp-l-${g.key}`).truncate().text_size(11.5 * k).text_color(st?.blocked ? c.blocked : t.muted).tooltip(line).child(dense ? `${st.label}${when}` : line)])
             .children(doing ? [div().id(`doing-${g.key}`).truncate().text_size(11.5 * k).text_color(t.muted).tooltip(doing).child(doing)] : [])))
         .children(team ? [icon(`team-${g.key}`, "file-text.svg", "Ver o time do projeto", (_e, cx) => this.open(`Time · ${baseName(g.project)}`, team, cx))] : [])
-        .children(g.cto ? [icon(`go-${g.key}`, "terminal.svg", "Ir ao terminal do CTO", () => run("agent.focus", { terminal: g.cto.address }))] : []))
+        .children(g.cto ? [icon(`go-${g.key}`, "terminal.svg", "Ir ao terminal do CTO", () => goTo(g.cto.address))] : []))
       .when(!folded, (el) => el.child(v_flex().ml(17).pl(2).pt(4).border_l(1).border_color(t.border)
         .children(this.splitDone(all, g.runs)[0].map((r) => this.runCard(t, p, r, all, r === firstRun ? 0 : 1, true)))
         .children([this.doneSection(t, p, g.key, this.splitDone(all, g.runs)[1], all, true), g.cto && this.sideSection(t, p, all, g.cto)].filter(Boolean))
@@ -1129,7 +1144,7 @@ export default class Orquestracao extends View {
     const doc = info?.report ?? info?.task;
     const read = (cx) => doc && this.open(`${roleLabel(info)} · ${runObj.run}`, doc, cx);
     const go = roleTarget(runObj, info, live, terminals());
-    const act = (cx) => (go ? run("agent.focus", { terminal: go.address }) : read(cx));
+    const act = (cx) => (go ? goTo(go.address) : read(cx));
     const main = h_flex().id(`${runObj.dir}-${role}`).flex_1().min_w(0).px(8 * z).py((dense ? 2 : 4) * z).gap(8).rounded(4 * z).items_center().cursor_pointer()
       .tooltip(go ? go.label : doc ? "Abrir o relatório" : roleLabel(info))
       .when(this.navItem(`${runObj.dir}-${role}`, act), (el) => el.bg(t.selected))
@@ -1449,7 +1464,7 @@ export default class Orquestracao extends View {
           const tab = (ls.spaces ?? []).flatMap((s) => s.tabs).find((tb) => (tb.terminals ?? []).some((x) => x.name === name));
           if (tab) { run("tab.rename", { id: tab.id, name }); break; }
         }
-        run("agent.focus", { terminal: address });
+        goTo(address);
         closeOverlay(props().overlay);
       } catch (e) {
         this.msg = `Não deu para abrir o ${who}: ${e?.message ?? e}`;
@@ -1500,7 +1515,7 @@ export default class Orquestracao extends View {
       .child(div().id("projects").flex_1().min_h(0).overflow_y_scrollbar().px(4).py(4)
         .children(projects.map((s) => {
           const cto = ctoOfProject(all, s.folder);
-          if (cto) return row(`p-${s.id}`, s.name, `${s.folder} · ${leaderKind(cto)}: ${cto.name ?? cto.address}`, `abrir ${leaderKind(cto)}`, () => { run("agent.focus", { terminal: cto.address }); closeOverlay(props().overlay); });
+          if (cto) return row(`p-${s.id}`, s.name, `${s.folder} · ${leaderKind(cto)}: ${cto.name ?? cto.address}`, `abrir ${leaderKind(cto)}`, () => { goTo(cto.address); closeOverlay(props().overlay); });
           const go = this.leaderFor(this.fronts[s.folder.toLowerCase()]);
           return go.label
             ? row(`p-${s.id}`, s.name, s.folder, go.label, (_e, cx) => this.startIn(s.folder, s.id, cx))
@@ -1526,7 +1541,7 @@ export default class Orquestracao extends View {
         .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover)).tooltip(label).accessibility_label(label).on_click(() => {
           if (node) return run("layout.toggle", { id: PANEL });
           const first = waitingAgents(terminals())[0];
-          return first ? run("agent.focus", { terminal: first.address }) : run("mod.open", { name: "orquestracao" });
+          return first ? goTo(first.address) : run("mod.open", { name: "orquestracao" });
         })
         .child(svg("mods/orquestracao/icons/dux.svg").size(18).flex_none().text_color(t.foreground))   // the Dux Herdr mark, white on the dark theme
         .children(text ? ["Dux Herdr"] : [])

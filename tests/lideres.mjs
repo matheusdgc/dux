@@ -48,6 +48,15 @@ assert.equal(m.leaderStart("lider", "C:/Empresa/Jurídico", "", "Jurídico").ste
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }), "leve");
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "medio" }), "médio · subiu de leve");
 assert.equal(m.sizeText({ pedido: "pesado", efetivo: "pesado" }), "pesado");
+// Terminal escondido (sem aba): o clique põe ele numa aba antes de focar, no espaço da pasta dele ou no aberto.
+const sps = [{ id: "sA", folder: "C:\\Repos\\loja", active: false }, { id: "sB", folder: "C:\\Outro", active: true }];
+const pns = [{ pane: "p1", terminal: "t1", tab: "x" }];
+assert.equal(m.placeFor({ address: "t1", cwd: "C:/Repos/loja" }, pns, sps), null, "já tem aba: só foca");
+assert.equal(m.placeFor({ address: "t2", cwd: "C:/Repos/loja/sub" }, pns, sps), "sA", "pasta dentro do espaço");
+assert.equal(m.placeFor({ address: "t2", cwd: "c:\\repos\\LOJA" }, pns, sps), "sA", "barras e maiúsculas não importam");
+assert.equal(m.placeFor({ address: "t2", cwd: "C:/Repos/lojinha" }, pns, sps), "sB", "prefixo sem barra não é a pasta: vai para o aberto");
+assert.equal(m.placeFor({ address: "t2", cwd: "D:/x" }, pns, []), null, "sem espaço nenhum: nada a fazer");
+assert.equal(m.placeFor(undefined, pns, sps), null, "terminal que sumiu");
 assert.equal(m.sizeText(null), null);
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "codex"), null, "outro agente fez a tarefa: o tamanho do Claude não vale");
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "claude"), "leve");
