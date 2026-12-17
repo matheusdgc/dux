@@ -23,6 +23,15 @@ LIMIT_RE="$LIMIT_RE"'|exceeded your (current )?quota|insufficient_quota|rate_lim
 is_limit() { grep -qiE "$LIMIT_RE"; }
 # hc wait <t> ends at once while the agent reads idle before its first turn began (Codex boots idle):
 # that is not a finished task, and its limit screen only shows seconds later.
+# herdr-app ls on stdin: the space whose folder holds <cwd> (slashes and case ignored), else the active one; empty if none.
+space_for() { python -c "
+import sys, json
+n = lambda f: (f or '').replace(chr(92), '/').rstrip('/').lower()
+try: sp = json.load(sys.stdin).get('spaces', [])
+except Exception: sp = []
+c = n(sys.argv[1])
+own = [s for s in sp if s.get('folder') and (c == n(s['folder']) or c.startswith(n(s['folder']) + '/'))]
+print(next((s['id'] for s in own + [s for s in sp if s.get('active')]), ''))" "$1" 2>/dev/null; }
 not_started() { echo "$1" | grep -q '"status":"idle"' && echo "$1" | grep -qE '"turn": ?0[,}]'; }
 # model_matches <provider/model> <name on OpenCode's footer>: the same model, compared loosely
 # (openrouter/qwen/qwen3-coder ~ "Qwen3 Coder"). An empty footer counts as a match.
@@ -155,6 +164,13 @@ if [ "$1" = "--self-test" ]; then
   not_started '{"status":"idle","terminal":"t1","turn":0}' || { echo "BOOT IDLE TAKEN AS DONE"; ok=0; }
   not_started '{"status":"idle","terminal":"t1","turn":1}' && { echo "FINISHED TURN TAKEN AS BOOT"; ok=0; }
   not_started '{"status":"done","terminal":"t1","turn":0}' && { echo "DONE TAKEN AS BOOT"; ok=0; }
+  # Called from outside the window (no caller space): the space of the task's folder, else the active one.
+  ls='{"spaces":[{"id":"sA","folder":"C:\\Repos\\loja","active":false},{"id":"sB","folder":"C:\\Outro","active":true}]}'
+  for c in "C:/Repos/loja/sub sA" "c:\\repos\\LOJA sA" "C:/Repos/lojinha sB" "D:/x sB"; do
+    got=$(echo "$ls" | space_for "${c% *}"); [ "$got" = "${c##* }" ] || { echo "SPACE FOR '${c% *}': '$got', want ${c##* }"; ok=0; }
+  done
+  [ -z "$(echo '{"spaces":[]}' | space_for C:/x)" ] || { echo "SPACE WITHOUT SPACES"; ok=0; }
+  [ -z "$(echo 'not json' | space_for C:/x)" ] || { echo "SPACE FROM BROKEN LS"; ok=0; }
   q=$(printf 'Lendo package.json\n┃ Personal is out of credits\n┃ Paid models are paused\n' | quote_tail)
   echo "$q" | is_limit && { echo "HANDOFF QUOTE TRIPS LIMIT: $q"; ok=0; }
   echo "$q" | grep -q 'Lendo package.json' || { echo "HANDOFF QUOTE LOST CONTEXT"; ok=0; }
@@ -208,6 +224,11 @@ fi
 place=()
 if [ -n "$HC_TERMINAL_ID" ]; then
   sp=$(hc get --json "$HC_TERMINAL_ID" 2>/dev/null | grep -o '"herdr.space": *"[^"]*"' | cut -d'"' -f4)
+  [ -n "$sp" ] && place=(--label "herdr.space=$sp")
+fi
+# Called from outside the window (a script, another session): still a tab, so a question on its screen can be answered.
+if [ ${#place[@]} = 0 ]; then
+  sp=$(herdr-app ls 2>/dev/null | space_for "$cwd")
   [ -n "$sp" ] && place=(--label "herdr.space=$sp")
 fi
 

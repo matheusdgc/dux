@@ -57,6 +57,14 @@ assert.equal(m.placeFor({ address: "t2", cwd: "c:\\repos\\LOJA" }, pns, sps), "s
 assert.equal(m.placeFor({ address: "t2", cwd: "C:/Repos/lojinha" }, pns, sps), "sB", "prefixo sem barra não é a pasta: vai para o aberto");
 assert.equal(m.placeFor({ address: "t2", cwd: "D:/x" }, pns, []), null, "sem espaço nenhum: nada a fazer");
 assert.equal(m.placeFor(undefined, pns, sps), null, "terminal que sumiu");
+// Resumo de economia: as tarefas delegadas hoje (desde a meia-noite local), por tamanho.
+const meia = new Date(2026, 11, 17).getTime() / 1000, agora = meia + 10 * 3600;
+const rr = [{ roles: [{ tamanho: { efetivo: "leve", em: meia + 60 } }, { tamanho: { efetivo: "medio", em: meia + 120 } }, { tamanho: { efetivo: "leve", em: meia - 60 } }, {}] },
+  { roles: [{ tamanho: { efetivo: "leve", em: meia + 3600 } }, { tamanho: { efetivo: "pesado", em: meia + 7200 } }] }];
+assert.equal(m.sizeSummary(rr, agora), "Hoje: 2 leve · 1 médio · 1 pesado");
+assert.equal(m.sizeSummary([{ roles: [{ tamanho: { efetivo: "medio", em: meia + 1 } }] }], agora), "Hoje: 1 médio", "só os tamanhos que apareceram");
+assert.equal(m.sizeSummary(rr, agora + 86400), null, "nada hoje: sem linha");
+assert.equal(m.sizeSummary([], agora), null);
 assert.equal(m.sizeText(null), null);
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "codex"), null, "outro agente fez a tarefa: o tamanho do Claude não vale");
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "claude"), "leve");

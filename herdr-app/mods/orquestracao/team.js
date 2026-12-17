@@ -120,6 +120,18 @@ export const sizeText = (tm, agent) => {
   const name = (s) => (s === "medio" ? "médio" : s);
   return tm?.efetivo ? name(tm.efetivo) + (tm.pedido && tm.pedido !== tm.efetivo ? ` · subiu de ${name(tm.pedido)}` : "") : null;
 };
+// "Hoje: 6 leve · 3 médio · 2 pesado": the tasks the leaders delegated since local midnight, by size; null when none.
+export const sizeSummary = (runs, now = Date.now() / 1000) => {
+  const d = new Date(now * 1000), start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000;
+  const n = { leve: 0, medio: 0, pesado: 0 };
+  for (const r of runs) for (const x of r.roles ?? []) {
+    const tm = x.tamanho;
+    if (tm?.em >= start && tm.em <= now && tm.efetivo in n) n[tm.efetivo]++;
+  }
+  const parts = Object.entries(n).filter(([, c]) => c).map(([k, c]) => `${c} ${k === "medio" ? "médio" : k}`);
+  return parts.length ? `Hoje: ${parts.join(" · ")}` : null;
+};
+
 // A terminal with no pane (hc run outside the window) can't be focused: the space to show it in (its folder's,
 // else the active one), or null when it already has a pane. herdr.space=<id> on a live terminal gives it a tab.
 export const placeFor = (term, paneList, spaceList) => {

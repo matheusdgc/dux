@@ -12,7 +12,7 @@ import { exec, hc, home, spaces, panes, terminals, run, theme, window, readTextF
 import { modelOf, modelTag } from "./model.js";
 import { initModels, modelsView, CHANGED, pauseCard, pickOptions, sameTargets, tightest, STATE_WORD } from "./models.js";
 import { prefs, setPref, resetPrefs, stateColors, splitArgs, splitCanvas, openCanvas, orderRuns, toggleRole } from "./prefs.js";
-import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, placeFor, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor, sizeText } from "./team.js";
+import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, placeFor, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor, sizeText, sizeSummary } from "./team.js";
 
 const c_blocked = (t, p) => stateColors(t, p).blocked;
 const ASKED = new Set();   // runs whose failed review was already sent to the CTO (askFix)
@@ -1589,6 +1589,10 @@ export default class Orquestracao extends View {
           // Collapse only where the tab bar has the button that brings the panel back.
           .children(findNode(layout(), "orquestracao-toggle") ? [this.iconButton(t, p, "collapse", "panel-right-close", "Recolher o painel", () => run("layout.hide", { id: PANEL }), "Recolher")] : [])))
       .children([this.updateStrip(t, p)].filter(Boolean))
+      // Economy: how many of today's delegated tasks went to each size (the size picks Claude's model).
+      .children(((s) => s ? [div().id("size-summary").px(12).pb(4).text_size(11.5 * p.text).text_color(t.muted)
+        .tooltip("Tarefas que os líderes delegaram hoje, pelo tamanho: leve vai para o Haiku, médio para o Sonnet, pesado para o modelo padrão.")
+        .accessibility_label(s).child(s)] : [])(sizeSummary(this.runs)))
       .child(div().id("list").flex_1().min_h(0).overflow_y_scrollbar()
         .child(v_flex().max_w(760)
           .children([view !== "tree" && p.showWaiting && this.waitingSection(t, p, all), !p.groupByCto && p.showCtos && this.ctoSection(t, p, all)].filter(Boolean))
