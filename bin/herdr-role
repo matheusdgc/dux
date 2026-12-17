@@ -76,6 +76,9 @@ if [ "$1" = "--self-test" ]; then
   TAMANHO=MÉDIO rodar 0 1;  tam '"pedido":"medio","efetivo":"medio"' "MÉDIO em maiúscula vira medio"
   rodar 4; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-sonnet-5-5:medium" "repetir uma tarefa que falhou sobe um nível"
   tam '"pedido":"leve","efetivo":"medio"' "a subida fica registrada"
+  rodar 3; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-haiku-5-5" "cota esgotada (saída 3) não sobe o tamanho"
+  rodar 2; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-haiku-5-5" "esperando uma pessoa (saída 2) não sobe o tamanho"
+  rodar 3; CHAIN=claude-dev rodar 0 1; espera "claude-dev" "depois da cota esgotada CHAIN ainda repete a tarefa"
   TAMANHO=leve HERDR_CHAIN_FIXA=1 rodar 0 1; mod "" "HERDR_CHAIN_FIXA=1 ganha do tamanho"; tam "" "fixo não grava tamanho"
   TAMANHO=leve MODELS="claude-dev=claude-opus-5-5 codex-dev=gpt-6.2-sol:high" rodar 0 1
   mod "claude-dev=claude-opus-5-5 codex-dev=gpt-6.2-sol:high" "claude-dev= de quem chamou ganha"; tam "" "MODELS de quem chamou não grava tamanho"
@@ -217,7 +220,8 @@ if [ -n "$TAMANHO" ]; then
     echo "[herdr-role] $run-$role: TAMANHO=\"$TAMANHO\" ignorado; vale o modelo fixado (HERDR_CHAIN_FIXA ou claude-dev= no MODELS)" >&2
   else
     teto=$(printf ' %s' "$(front "$file" models | tr -d '\r')" | grep -o ' claude-dev=[^ ]*' | cut -d= -f2-)
-    up=; [ -f "$falhou" ] && up=--subir
+    # Up only when the agent worked and did not deliver: not when the chain ran out of quota (3) or waited for a person (2).
+    up=; [ -f "$falhou" ] && case "$(cat "$falhou")" in 2|3) ;; *) up=--subir;; esac
     out=$(python "$(dirname "$0")/herdr-models" tamanho-modelo "$TAMANHO" "$teto" $up 2>/dev/null); rc=$?; out=$(printf '%s' "$out" | tr -d '\r')
     if [ $rc = 0 ] && [ -n "$out" ]; then
       efetivo=${out%% *}; spec=$(printf '%s' "${out#"$efetivo"}" | tr -d ' ')
@@ -239,6 +243,6 @@ if [ $code = 0 ] && ! [ "$ucwd/$report" -nt "$ucwd/$brief" ]; then   # no report
   echo "[herdr-role] $run-$role: o agente parou sem escrever $report (tarefa não enviada ou abandonada). Veja hc read $run-$role-<agente>." >&2
   code=4
 fi
-[ $code != 0 ] && : > "$falhou"   # the next call may retry this task with another CHAIN, once
+[ $code != 0 ] && echo $code > "$falhou"   # the next call may retry this task with another CHAIN, once; the code says why
 exit $code
 }
