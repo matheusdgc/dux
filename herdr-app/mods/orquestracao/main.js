@@ -781,6 +781,12 @@ export default class Orquestracao extends View {
   }
 
   // Same as the canvas: the last lines of each role that is working or waiting for the person.
+  // A leader runs on Claude Code's default (its settings set no model): its screen if read, else that default,
+  // never runs[0].models, which is the newest Claude session in a run's folder (a role, often on a smaller size).
+  leaderModel(x) {
+    return modelOf("claude", { screen: this.screens[x.address], defaults: this.runs[0]?.padrao ?? { claude: "Claude" } });
+  }
+
   readScreens(cx) {
     const p = prefs();
     if (this.reading || !p.screen || p.density === "compact") return;
@@ -1050,7 +1056,7 @@ export default class Orquestracao extends View {
           .child(v_flex().flex_1().min_w(0)
             .child(h_flex().gap(6).items_center().min_w(0)
               .child(div().truncate().text_size(13 * k).text_color(t.foreground).child(cto.name ?? cto.address))
-              .children([p.model && modelTag(t, "claude", modelOf("claude", { defaults: this.runs[0]?.models }), k)].filter(Boolean)))
+              .children([p.model && modelTag(t, "claude", this.leaderModel(cto), k)].filter(Boolean)))
             .child(div().truncate().text_size(11.5 * k).text_color(st.blocked ? c.blocked : t.muted).child(dense ? st.label : line)));
       }));
   }
@@ -1117,7 +1123,7 @@ export default class Orquestracao extends View {
           .child(v_flex().flex_1().min_w(0)
             .child(h_flex().gap(6).items_center().min_w(0)
               .child(div().truncate().text_size(13 * k).font_semibold().text_color(g.cto ? t.foreground : t.muted).child(((k) => k && k !== "CTO" ? `${k} · ${g.key}` : g.key)(g.cto && leaderKind(g.cto))))
-              .children([g.cto && p.model && modelTag(t, "claude", modelOf("claude", { defaults: this.runs[0]?.models }), k)].filter(Boolean)))
+              .children([g.cto && p.model && modelTag(t, "claude", this.leaderModel(g.cto), k)].filter(Boolean)))
             .children(dense && !st ? [] : [div().id(`grp-l-${g.key}`).truncate().text_size(11.5 * k).text_color(st?.blocked ? c.blocked : t.muted).tooltip(line).child(dense ? `${st.label}${when}` : line)])
             .children(doing ? [div().id(`doing-${g.key}`).truncate().text_size(11.5 * k).text_color(t.muted).tooltip(doing).child(doing)] : [])))
         .children(team ? [icon(`team-${g.key}`, "file-text.svg", "Ver o time do projeto", (_e, cx) => this.open(`Time · ${baseName(g.project)}`, team, cx))] : [])

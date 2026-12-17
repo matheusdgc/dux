@@ -76,7 +76,10 @@ def default_models():
             return json.loads((Path.home() / path).read_text(encoding='utf-8')).get(key)
         except (OSError, ValueError):
             return None
-    out = {'claude': pretty(setting('.claude/settings.json', 'model')) or 'Claude',
+    claude = pretty(setting('.claude/settings.json', 'model'))
+    if claude and setting('.claude/settings.json', 'effortLevel'):   # "Opus 5.5 high": what a new Claude session opens with
+        claude += ' ' + setting('.claude/settings.json', 'effortLevel')
+    out = {'claude': claude or 'Claude',
            'deepseek': pretty(setting('.config/opencode/opencode.json', 'model')) or 'DeepSeek',
            'antigravity': 'Gemini'}
     # Models registered with herdr-models (OpenRouter, OpenAI, ...): their names on screen.
@@ -316,7 +319,7 @@ def scan(folders, limit=8):
             dec_text = dec.read_text(encoding='utf-8', errors='replace') if dec.exists() else ''
             runs.append({'run': d.name, 'folder': str(f), 'dir': str(d), 'mtime': mtime, 'roles': roles, 'archived': archived,
                          'project': project, 'team': str(team) if team.exists() else None,
-                         'decisions': str(dec) if dec.exists() else None, 'cto': cto, 'models': here,
+                         'decisions': str(dec) if dec.exists() else None, 'cto': cto, 'models': here, 'padrao': models,   # padrao: the CLIs' defaults, what a leader runs on
                          'decisions_tail': [l for l in dec_text.splitlines() if l.strip()][-6:],
                          'objetivo': objetivo(d, f), 'etapas': etapas(d), 'fases': fases(team), 'refazendo': rodadas(roles)})
     agrupar(runs)
@@ -362,6 +365,15 @@ def self_test():
         (CLAUDE_PROJECTS / 'H--R-x/s.jsonl').write_text('{"model":"claude-sonnet-5-5","effort":"low"}\n{"model":"claude-opus-5-5","effort":"high"}\n', encoding='utf-8')
         assert claude_now('H:/R/x') == 'Opus 5.5 high', claude_now('H:/R/x')
         assert claude_now('H:/R/none') is None
+        # O padrão do Claude (o modelo dos líderes): o settings.json com o esforço, nunca a sessão mais nova da pasta.
+        home0 = os.environ.get('USERPROFILE')
+        os.environ['USERPROFILE'] = os.environ['HOME'] = t
+        (Path(t) / '.claude').mkdir()
+        (Path(t) / '.claude/settings.json').write_text('{"model": "claude-opus-5-5[1m]", "effortLevel": "high"}', encoding='utf-8')
+        assert default_models()['claude'] == 'Opus 5.5 high', default_models()
+        (Path(t) / '.claude/settings.json').write_text('{}', encoding='utf-8')
+        assert default_models()['claude'] == 'Claude', default_models()
+        os.environ['USERPROFILE'] = os.environ['HOME'] = home0 or ''
         d = Path(t) / 'run'
         d.mkdir()
         for n in ('po.task.md', 'po.md', 'po-v1.md', 'dados.task.md', 'decisoes.md', 'Bad.md', 'cto.json', 'volta2.md'):

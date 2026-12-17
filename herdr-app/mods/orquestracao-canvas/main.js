@@ -814,7 +814,7 @@ export default class OrquestracaoCanvas extends View {
     cards.push(this.card(t, p, size, {
       id: "cto", key: "cto", run: r, x: P.x, y: P.y, agent: "claude", accent: true, state: ctoState === "asked" ? "blocked" : ctoState,
       ...((name) => ({ title: name.replace(/^(cto|cmo|lider)-/i, "") || name, tip: live.cto ? `${name}: ir ao terminal do líder` : name }))(live.cto?.name ?? r.cto?.name ?? "CTO"),
-      model: modelOf("claude", { screen: live.cto && this.screens[live.cto.address], defaults: r.models }),
+      model: modelOf("claude", { screen: live.cto && this.screens[live.cto.address], defaults: r.padrao ?? r.models }),
       note: nowDoing(live.cto),
       sub: `${leaderKind(live.cto ?? r.cto ?? {}) ?? "Líder"} · ${STATE[ctoState] ?? ctoState}${live.cto && (ctoState === "working" || ctoState === "blocked") ? forHow(live.cto) : ""} · ${r.folder.split(/[\\/]/).filter(Boolean).pop()} · ${ago(r.mtime * 1000)}`,
       lines: live.cto ? this.screens[live.cto.address] : ["O terminal do CTO desta orquestração foi fechado."],
