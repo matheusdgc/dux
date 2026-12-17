@@ -18,6 +18,11 @@ Leia o `marca.md` e cada arquivo de post da tarefa (texto, imagem ou briefing). 
 - **Português:** ortografia, concordância, clareza.
 - **Risco:** promessa que a empresa não pode cumprir, dado pessoal de cliente, imagem de terceiro sem permissão.
 
+Veredito:
+- **REPROVADO** só por problema real num post: algo da lista acima que falhou.
+- Sem `marca.md` ou sem pauta: julgue pelo pedido da tarefa e pelo que não depende deles (nada inventado, português, risco). A falta não reprova; vai para Pendências.
+- "Não deu para conferir" sozinho não reprova: aprove e diga em Pendências o que faltou e por quê.
+
 Termine o relatório com uma linha: `VEREDITO: APROVADO` (todos passaram) ou `VEREDITO: REPROVADO` (com a lista do que corrigir, por arquivo).
 
 Comece o relatório por `## Resumo`.
