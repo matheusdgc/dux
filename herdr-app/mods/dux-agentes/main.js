@@ -49,6 +49,12 @@ export function topStatus(sts) {
   return sts.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
 }
 
+// A row above others (a leader, a task): "Needs you" once, on the stopped terminal's own row. Open, it leaves a blocked
+// it shares with a child shown below; folded, it shows it (the child is hidden). null: draw nothing.
+export function parentBadge(status, open, kidStatuses) {
+  return status === "blocked" && open && kidStatuses.includes("blocked") ? null : status;
+}
+
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -275,7 +281,7 @@ export default class Agents extends View {
       .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).mr(4).flex_none().text_color(t.dim))
       .child(div().flex_1().truncate().font_semibold().text_color(t.muted).child(h.label))
       .child(div().flex_none().mr(6).text_color(t.dim).child(String(h.kids.length)))
-      .child(this.status(t, { status: top === "done" ? "idle" : top }, compact));
+      .children(((b) => b ? [this.status(t, { status: b }, compact)] : [])(parentBadge(top === "done" ? "idle" : top, open, h.kids.map((k) => kidStatus(k, this.listed)))));
   }
 
   subRow(t, s, shown, compact) {
@@ -474,7 +480,8 @@ export default class Agents extends View {
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned));
+        .children(((b) => b ? [this.status(t, { ...a, status: b }, byPriority && !isPinned)] : [])(
+          parentBadge(a.status, subs.length > 0 && !this.folded.has(a.address), subs.map((x) => kidStatus(x.t, this.listed)))));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
