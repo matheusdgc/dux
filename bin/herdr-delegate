@@ -37,6 +37,8 @@ parent_note() {
   if [ -n "$1" ]; then echo " Endereço do pai para hc send: $1."
   else echo " Ninguém te chamou de um terminal: não use hc send para avisar ao terminar; o relatório basta."; fi
 }
+# A stop that holds: an agent can pause for a moment (Codex does when the shared quota warning shows) and go on.
+still_stopped() { sleep "${SETTLE:-15}"; [ "$(state_of "$1")" != working ]; }
 not_started() { echo "$1" | grep -q '"status":"idle"' && echo "$1" | grep -qE '"turn": ?0[,}]'; }
 # model_matches <provider/model> <name on OpenCode's footer>: the same model, compared loosely
 # (openrouter/qwen/qwen3-coder ~ "Qwen3 Coder"). An empty footer counts as a match.
@@ -183,6 +185,9 @@ if [ "$1" = "--self-test" ]; then
   q=$(printf 'Lendo package.json\n┃ Personal is out of credits\n┃ Paid models are paused\n' | quote_tail)
   echo "$q" | is_limit && { echo "HANDOFF QUOTE TRIPS LIMIT: $q"; ok=0; }
   echo "$q" | grep -q 'Lendo package.json' || { echo "HANDOFF QUOTE LOST CONTEXT"; ok=0; }
+  # Uma parada que some logo (o Codex para um instante quando aparece o aviso de cota) não encerra a tarefa.
+  state_of() { echo working; }; SETTLE=0 still_stopped t9 && { echo "BLIP COUNTS AS DONE"; ok=0; }
+  state_of() { echo idle; };    SETTLE=0 still_stopped t9 || { echo "REAL STOP IGNORED"; ok=0; }
   [ $ok = 1 ] && echo "self-test ok" && exit 0; exit 1
 fi
 
@@ -361,7 +366,8 @@ $prompt" 2>&1)
       continue
     fi
     if not_started "$w" && [ $boot -lt 45 ]; then boot=$((boot + 1)); sleep 2; continue; fi   # up to 90 s to begin
-    echo "$w" | grep -q '"status":"working"' || break   # timeout check-in while still working: keep waiting
+    echo "$w" | grep -q '"status":"working"' && continue   # timeout check-in while still working: keep waiting
+    still_stopped "$t" && break
   done
   screen=$(hc read "$t" --lines 120 2>&1)
   if echo "$screen" | is_limit; then
