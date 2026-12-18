@@ -181,7 +181,7 @@ Escreva o relatório em \`$report\`, com no máximo umas 40 linhas, começando p
     ## Resumo
     (até 5 linhas: resultado, veredito se houver, arquivos alterados, o que falta)
 
-Depois: evidências (só os comandos e as linhas de saída que provam o resultado, nunca o log inteiro), pendências e perguntas. Não cole conteúdo de arquivos. Ao terminar, mande ao pai só uma linha com o caminho do relatório.
+Depois: evidências (só os comandos e as linhas de saída que provam o resultado, nunca o log inteiro), pendências e perguntas. Não cole conteúdo de arquivos. Ao terminar, se a tarefa trouxer o endereço do pai, mande a ele só uma linha com o caminho do relatório.
 EOF
 
 # Tie this run to the CTO calling it: the Herdr canvas finds it by label, and by cto.json after it ends.

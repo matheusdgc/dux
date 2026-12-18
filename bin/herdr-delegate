@@ -14,7 +14,7 @@
 # answers, the agent gets the task (if it never did) or a "continue". Roles open as tabs in the
 # caller's Herdr space.
 
-LIMIT_RE='out of credits|insufficient (balance|credits)|rate[ -]?limit(ed)?|usage limit|hit your limit|limit reached|quota (exceeded|exhausted|reached)|exhausted your quota|resource_exhausted|too many requests|429 '
+LIMIT_RE='out of credits|insufficient (balance|credits)|rate[ -]?limit(ed)?|usage limit|hit your limit|limit reached|quota (exceeded|exhausted|reached)|reached your .{0,60}quota limit|exhausted your quota|resource_exhausted|too many requests|429 '
 # OpenCode's free tier: "You've used today's free messages" (and variants), a daily limit.
 LIMIT_RE="$LIMIT_RE"'|used (up )?(all (of )?)?(today.{0,3}s|your|the)( daily)? free (messages|requests|usage)|no (more )?free (messages|requests)|(daily|free) (message|request)s? (limit|quota)'
 # Other providers (through OpenCode or their own CLIs): OpenAI, OpenRouter, Anthropic API, Groq, Mistral...
@@ -32,6 +32,11 @@ except Exception: sp = []
 c = n(sys.argv[1])
 own = [s for s in sp if s.get('folder') and (c == n(s['folder']) or c.startswith(n(s['folder']) + '/'))]
 print(next((s['id'] for s in own + [s for s in sp if s.get('active')]), ''))" "$1" 2>/dev/null; }
+# The task's last line about who called: the address to tell when done, or, with no calling terminal, not to look for one.
+parent_note() {
+  if [ -n "$1" ]; then echo " Endereço do pai para hc send: $1."
+  else echo " Ninguém te chamou de um terminal: não use hc send para avisar ao terminar; o relatório basta."; fi
+}
 not_started() { echo "$1" | grep -q '"status":"idle"' && echo "$1" | grep -qE '"turn": ?0[,}]'; }
 # model_matches <provider/model> <name on OpenCode's footer>: the same model, compared loosely
 # (openrouter/qwen/qwen3-coder ~ "Qwen3 Coder"). An empty footer counts as a match.
@@ -144,7 +149,8 @@ if [ "$1" = "--self-test" ]; then
            "Error code: 429 - {'error': {'code': 'insufficient_quota'}}" "402 Payment Required" \
            "This request requires more credits, or fewer max_tokens." \
            "Your credit balance is too low to access the Anthropic API." "Billing hard limit has been reached" \
-           "Key limit exceeded" "rate_limit_exceeded: Rate limit reached for tokens per minute"; do
+           "Key limit exceeded" "rate_limit_exceeded: Rate limit reached for tokens per minute" \
+           "⚠ You've reached your Antigravity Starter Quota quota limit. Resets Dec 25 at 11:17 AM."; do
     echo "$s" | is_limit || { echo "MISS: $s"; ok=0; }
   done
   for s in "user@example.com (Antigravity Starter Quota)" "OK DEEPSEEK" "Build · DeepSeek V4.1 Flash Free · 2.5s" \
@@ -164,6 +170,9 @@ if [ "$1" = "--self-test" ]; then
   not_started '{"status":"idle","terminal":"t1","turn":0}' || { echo "BOOT IDLE TAKEN AS DONE"; ok=0; }
   not_started '{"status":"idle","terminal":"t1","turn":1}' && { echo "FINISHED TURN TAKEN AS BOOT"; ok=0; }
   not_started '{"status":"done","terminal":"t1","turn":0}' && { echo "DONE TAKEN AS BOOT"; ok=0; }
+  # Quem chamou: com terminal, o endereço para o hc send; sem, o papel não procura a quem avisar.
+  parent_note t9 | grep -q 'hc send: t9\.' || { echo "PARENT NOTE MISSING ADDRESS"; ok=0; }
+  parent_note "" | grep -q 'não use hc send' || { echo "PARENT NOTE WITHOUT PARENT: '$(parent_note "")'"; ok=0; }
   # Called from outside the window (no caller space): the space of the task's folder, else the active one.
   ls='{"spaces":[{"id":"sA","folder":"C:\\Repos\\loja","active":false},{"id":"sB","folder":"C:\\Outro","active":true}]}'
   for c in "C:/Repos/loja/sub sA" "c:\\repos\\LOJA sA" "C:/Repos/lojinha sB" "D:/x sB"; do
@@ -183,7 +192,7 @@ name=$1 cwd=$2 task=$3
 chain=(${CHAIN:-deepseek-dev claude-dev antigravity-dev})
 role_chain=("${chain[@]}")   # the role's order, for the panel's list of models
 first_tpl=${chain[0]}   # the role's first choice, before quota reorders the chain: the panel's "X no lugar de Y"
-report=""; [ -n "$HC_TERMINAL_ID" ] && report=" Endereço do pai para hc send: $HC_TERMINAL_ID."
+report=$(parent_note "$HC_TERMINAL_ID")
 prompt="Tarefa \"$name\": $task$report"
 prev=""
 TPL_DIR="$(cygpath -u "$APPDATA" 2>/dev/null || echo "$APPDATA")/herdr-core/templates"
