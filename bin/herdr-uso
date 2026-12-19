@@ -431,6 +431,14 @@ def state_of(tpl, events):
         reset = re.search(r'resets?\s+(?:at\s+)?([0-9:apm ]+)', e['texto'], re.I)
         return {'tipo': 'limite', 'texto': f'sem limite desde {hora}' + (f'; volta {reset.group(1).strip()}' if reset else ''), 'em': e['em']}
     if e['tipo'] == 'sem-cota':
+        # Past the reset the herdr-delegate wrote down ("zera 18/12 19:51"), the skip is old news.
+        z = re.search(r'zera (\d\d)/(\d\d) (\d\d):(\d\d)', e['texto'])
+        if z:
+            d, mo, h, mi = map(int, z.groups())
+            em = datetime.fromtimestamp(e['em'])
+            volta = datetime(em.year + (mo < em.month), mo, d, h, mi)
+            if datetime.now() >= volta:
+                return None
         return {'tipo': 'limite', 'texto': f'pulado às {hora}: sem cota', 'em': e['em']}
     if e['tipo'] == 'sem-login':
         return {'tipo': 'sem-login', 'texto': 'pulado: sem login do provedor', 'em': e['em']}
@@ -661,6 +669,15 @@ def self_test():
             print('limite velho ainda aparece'); ok = False
         if (state_of('deepseek-dev', ev) or {}).get('tipo') != 'ok':
             print('ok deepseek'); ok = False
+        # Pulado por cota esgotada: o aviso some quando passa a hora de zerar que o herdr-delegate anotou.
+        fmt = lambda x: datetime.fromtimestamp(x).strftime('%d/%m %H:%M')
+        (CORE / 'uso.log').write_text(f"{t - 7200}\tcodex-dev\tsem-cota\tesgotado (limite de 5 horas, zera {fmt(t - 60)})\n"
+                                      f"{t - 60}\tgpt-dev\tsem-cota\tesgotado (limite de 5 horas, zera {fmt(t + 3600)})\n", encoding='utf-8')
+        ev = last_events()
+        if state_of('codex-dev', ev) is not None:
+            print('sem cota depois da hora de zerar ainda aparece:', state_of('codex-dev', ev)); ok = False
+        if (state_of('gpt-dev', ev) or {}).get('tipo') != 'limite':
+            print('sem cota antes da hora de zerar sumiu'); ok = False
         (CORE / 'claude-limites.json').write_text(json.dumps({'em': t, 'five_hour': {'usado': 42.4, 'volta': t + 3600}, 'seven_day': {'usado': 90, 'volta': t - 5}}), encoding='utf-8')
         lim = claude_limits()
         if not lim or [(w['nome'], w['usado']) for w in lim['janelas']] != [('5 horas', 42), ('semana', 0)]:
