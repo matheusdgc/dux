@@ -74,7 +74,7 @@ if [ "$1" = "--self-test" ]; then
   TAMANHO=grande rodar 0 1; mod "" "tamanho inválido não muda o modelo";           tam "" "tamanho inválido não grava"
   grep -q 'leve, medio ou pesado' "$T/err" && ! grep -q 'fora dos tamanhos' "$T/err" || { echo "FALHOU o aviso de tamanho inválido: $(cat "$T/err")"; ok=0; }
   TAMANHO=MÉDIO rodar 0 1;  tam '"pedido":"medio","efetivo":"medio"' "MÉDIO em maiúscula vira medio"
-  rodar 4; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-sonnet-5-5:medium" "repetir uma tarefa que falhou sobe um nível"
+  rodar 4; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-sonnet-5-6:medium" "repetir uma tarefa que falhou sobe um nível"
   tam '"pedido":"leve","efetivo":"medio"' "a subida fica registrada"
   rodar 3; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-haiku-5-5" "cota esgotada (saída 3) não sobe o tamanho"
   rodar 2; TAMANHO=leve rodar 0 1; mod "claude-dev=claude-haiku-5-5" "esperando uma pessoa (saída 2) não sobe o tamanho"

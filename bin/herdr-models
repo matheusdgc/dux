@@ -282,7 +282,7 @@ def restore(name):
 
 CODEX_CACHE = Path.home() / '.codex/models_cache.json'   # the models Codex lists, with their efforts
 # Claude by full id, so the version shows (the alias "opus" is whatever is newest). shortcut: a fixed list, update when a family ships.
-CLAUDE = [('claude-opus-5-6[1m]', 'Opus 5.6 (1M)'), ('claude-opus-5-6', 'Opus 5.6'), ('claude-opus-5-5[1m]', 'Opus 5.5 (1M)'), ('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5'),
+CLAUDE = [('claude-opus-5-6[1m]', 'Opus 5.6 (1M)'), ('claude-opus-5-6', 'Opus 5.6'), ('claude-opus-5-5[1m]', 'Opus 5.5 (1M)'), ('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-6', 'Sonnet 5.6'), ('claude-sonnet-5-5', 'Sonnet 5.5'),
           ('claude-haiku-5-5', 'Haiku 5.5'), ('claude-fable-5-2', 'Fable 5.2')]
 AGY_CACHE = CORE / 'agy-models.txt'   # `agy models`, read again after a day (it asks the server)
 CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -364,9 +364,10 @@ def set_model(role, tpl, spec):
 
 
 SIZES = ('leve', 'medio', 'pesado')
-DEFAULT_SIZES = {'leve': 'claude-haiku-5-5', 'medio': 'claude-sonnet-5-5:medium', 'pesado': ''}   # '': no model passed
-RANK = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-opus-5-6', 'claude-opus-5-6[1m]']
-ALIAS = {'haiku': RANK[0], 'sonnet': RANK[1], 'opus': RANK[2], 'opus[1m]': RANK[3]}   # Claude Code's own short names
+DEFAULT_SIZES = {'leve': 'claude-haiku-5-5', 'medio': 'claude-sonnet-5-6:medium', 'pesado': ''}   # '': no model passed
+RANK = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-opus-5-6', 'claude-opus-5-6[1m]']
+# Claude Code's own short names. shortcut: taken as the newest of each family, update with the lists above.
+ALIAS = {'haiku': 'claude-haiku-5-5', 'sonnet': 'claude-sonnet-5-6', 'opus': 'claude-opus-5-6', 'opus[1m]': 'claude-opus-5-6[1m]'}
 
 
 def sizes():
@@ -518,7 +519,7 @@ def self_test():
             {'slug': 'gpt-reserve', 'display_name': 'GPT-Reserve', 'visibility': 'hide', 'supported_reasoning_levels': []}]}), encoding='utf-8')
         opts = options()
         assert opts['codex-dev'] == [{'id': 'gpt-6.2-sol', 'label': 'GPT-6.2-Sol', 'efforts': ['low', 'high']}], opts
-        assert [m['label'] for m in opts['claude-dev']] == ['Opus 5.6 (1M)', 'Opus 5.6', 'Opus 5.5 (1M)', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2'] and 'gpt55-dev' not in opts
+        assert [m['label'] for m in opts['claude-dev']] == ['Opus 5.6 (1M)', 'Opus 5.6', 'Opus 5.5 (1M)', 'Opus 5.5', 'Sonnet 5.6', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2'] and 'gpt55-dev' not in opts
         set_model('po', 'codex-dev', 'gpt-6.2-sol:high')
         set_model('po', 'claude-dev', 'claude-opus-5-5[1m]:max')
         assert chains()[1]['models'] == {'codex-dev': 'gpt-6.2-sol:high', 'claude-dev': 'claude-opus-5-5[1m]:max'}, chains()[1]
@@ -603,16 +604,18 @@ def self_test():
         # Tamanho da tarefa: a tabela, o teto do papel e a subida de um nível.
         assert sizes() == DEFAULT_SIZES, sizes()
         assert resolve_size('leve', '', False) == ('leve', 'claude-haiku-5-5')
-        assert resolve_size('médio', '', False) == ('medio', 'claude-sonnet-5-5:medium')
+        assert resolve_size('médio', '', False) == ('medio', 'claude-sonnet-5-6:medium')
         assert resolve_size('pesado', '', False) == ('pesado', '')
-        assert resolve_size('leve', '', True) == ('medio', 'claude-sonnet-5-5:medium'), 'sobe um nível'
+        assert resolve_size('leve', '', True) == ('medio', 'claude-sonnet-5-6:medium'), 'sobe um nível'
         assert resolve_size('pesado', '', True) == ('pesado', ''), 'não passa do pesado'
         assert resolve_size('pesado', 'claude-sonnet-5-5:medium', False) == ('pesado', 'claude-sonnet-5-5:medium'), 'teto do papel'
         assert resolve_size('medio', 'claude-sonnet-5-5:low', False) == ('medio', 'claude-sonnet-5-5:low'), 'teto pelo esforço'
         assert resolve_size('leve', 'claude-opus-5-5:high', False) == ('leve', 'claude-haiku-5-5'), 'abaixo do teto'
         assert resolve_size('leve', 'claude-fable-5-2', False) is None, 'Fable fixado pela pessoa: não mexe'
         assert resolve_size('grande', '', False) is None
-        assert resolve_size('medio', 'claude-opus-5-6:high', False) == ('medio', 'claude-sonnet-5-5:medium'), 'Opus 5.6 como teto'
+        assert resolve_size('medio', 'claude-opus-5-6:high', False) == ('medio', 'claude-sonnet-5-6:medium'), 'Opus 5.6 como teto'
+        assert resolve_size('medio', 'claude-sonnet-5-5:medium', False) == ('medio', 'claude-sonnet-5-5:medium'), 'Sonnet 5.5 como teto'
+        assert resolve_size('medio', 'opus', False) == ('medio', 'claude-sonnet-5-6:medium'), 'o apelido opus fica acima do Sonnet 5.6'
         assert resolve_size('leve', 'opus:high', False) == ('leve', 'claude-haiku-5-5'), 'teto com apelido (back.md: opus:high)'
         assert resolve_size('pesado', 'sonnet', False) == ('pesado', 'sonnet'), 'apelido sonnet como teto'
         set_size('leve', 'claude-haiku-5-5:low')
@@ -627,7 +630,7 @@ def self_test():
         assert resolve_size('leve', '', False) == ('leve', ''), 'Fable posto à mão na tabela não entra'
         d['tamanhos'] = {'leve': 'claude-haiku-5-5:low'}; (CORE / 'models.json').write_text(json.dumps(d), encoding='utf-8')
         snap(); set_size('medio', 'claude-opus-5-5'); undo()
-        assert sizes()['medio'] == 'claude-sonnet-5-5:medium', 'undo desfaz a troca de tamanho'
+        assert sizes()['medio'] == 'claude-sonnet-5-6:medium', 'undo desfaz a troca de tamanho'
     print('self-test ok')
 
 
