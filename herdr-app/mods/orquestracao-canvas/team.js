@@ -298,7 +298,7 @@ export const failWord = (info) => (info?.verdict && !info.verdict_old && verdict
 export function fixRequest(r, all) {
   const failed = r.roles.filter(failWord);
   const cto = runCto(r, all);
-  if (!failed.length || !cto || cto.status === "blocked") return null;
+  if (!failed.length || !cto?.status || cto.status === "blocked") return null;   // no status: a bare shell, no agent
   const why = failed.map((x) => `${roleLabel(x)} ${failWord(x)}${x.report ? ` (relatório: ${x.report})` : ""}`).join("; ");
   return { cto, text: `A revisão do run ${r.run} não passou: ${why}. Leia o relatório e peça a correção aos papéis certos; depois, a revisão de novo.` };
 }

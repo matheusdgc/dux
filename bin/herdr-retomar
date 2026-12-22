@@ -161,9 +161,21 @@ def wait_warm(p, until):
         pass   # it keeps warming in the background; a leader that reads before it ends may still show the warning
 
 
+def shell_line(addr, argv, cmd, core=CORE):
+    """What to type in the shell. Git Bash holds a paste over ~60 characters until the next key, and may break it
+    ("[200~claude: command not found"): there the command goes to a file and only a short line is sent."""
+    if 'bash' not in Path((argv or [''])[0].replace('\\', '/')).name.lower():
+        return cmd
+    f = Path(core) / 'retomar' / addr
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(cmd + '\n', encoding='utf-8', newline='\n')
+    return f'. "$APPDATA/herdr-core/retomar/{addr}"'
+
+
 def resume(targets):
     for addr, kind, session in targets:
-        hc('send', addr, resume_command(kind, session))
+        argv = json.loads(hc('get', '--json', addr).stdout or '{}').get('argv')
+        hc('send', addr, shell_line(addr, argv, resume_command(kind, session)))
     if targets and '"live"' not in hc('get', '--json', 'herdr-watch').stdout:   # toasts for a leader that waits
         hc('rm', 'herdr-watch')
         hc('run', '--bg', '--no-parent', '--name', 'herdr-watch', 'sh', '-c', 'herdr-watch')
@@ -236,6 +248,9 @@ def self_test():
         os.environ['APPDATA'] = 'C:\\Users\\U\\AppData\\Roaming'
         check(resume_command('cto', 'S1', d) == 'claude --settings "C:/Users/U/AppData/Roaming/x.json" --resume S1', resume_command('cto', 'S1', d))
         check(resume_command('cto', None, d).endswith(' --continue'), 'sem sessão: --continue')
+        line = shell_line('t123', ['C:\\Program Files\\Git\\bin\\bash.exe', '-i'], 'claude "x" --resume S1', d)
+        check(len(line) <= 45 and (Path(d) / 'retomar/t123').read_text(encoding='utf-8') == 'claude "x" --resume S1\n', f'bash: linha curta: {line}')
+        check(shell_line('t1', ['powershell.exe'], 'claude x', d) == 'claude x', 'PowerShell: o comando inteiro')
         f = Path(d) / 'marks'
         check(claim(100, 5000, 10**9, f), 'primeira vez neste core: age')
         check(not claim(100, 6000, 10**9 + 1000, f), 'mesmo core: não age de novo')
