@@ -24,6 +24,7 @@ body()  { awk 'n>=2{print} /^---$/{n++}' "$1"; }            # text after the fro
 # The project a folder belongs to: the main checkout when it is a git worktree, else the folder.
 project_of() {
   local u common; u=$(cygpath -u "$1" 2>/dev/null || echo "$1")
+  [ -f "$u/.herdr/team.md" ] && { echo "$u"; return; }   # another front's team in a subfolder of the repo (marketing/)
   common=$(git -C "$u" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
   if [ "$(basename "$common" 2>/dev/null)" = .git ]; then cygpath -u "$(dirname "$common")"; else echo "$u"; fi
 }
@@ -116,6 +117,11 @@ if [ "$1" = "--self-test" ]; then
   tem redator sim "team.md com BOM continua sendo de marketing"
   printf -- '---\nfrente: Marketing\narea: marketing\n---\n# Frente\n' > "$T/proj/.herdr/team.md"
   tem redator nao "frente livre chamada Marketing não pega os papéis do CMO"
+  # Outra frente numa subpasta do repositório (marketing/ do CTO): vale o team.md dela, não o da raiz.
+  mkdir -p "$T/repo/.herdr" "$T/repo/marketing/.herdr" && git -C "$T/repo" init -q
+  printf -- '---\narea: dev\n---\n' > "$T/repo/.herdr/team.md"; printf -- '---\narea: marketing\n---\n' > "$T/repo/marketing/.herdr/team.md"
+  sub=$(HERDR_ROLES="$T/roles" bash "$0" --list "$T/repo/marketing" | awk '{print $1}' | tr '\n' ' ')
+  case " $sub " in *" redator "*) ;; *) echo "FALHOU a subpasta de marketing leu o team.md da raiz: $sub"; ok=0;; esac
   rm -rf "$T"
   [ $ok = 1 ] && echo "self-test ok" && exit 0; echo "self-test FALHOU"; exit 1
 fi

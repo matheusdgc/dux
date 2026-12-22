@@ -68,4 +68,25 @@ assert.equal(m.sizeSummary([], agora), null);
 assert.equal(m.sizeText(null), null);
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "codex"), null, "outro agente fez a tarefa: o tamanho do Claude não vale");
 assert.equal(m.sizeText({ pedido: "leve", efetivo: "leve" }, "claude"), "leve");
+
+// Vários times no mesmo projeto: cada frente na sua pasta (a do projeto se estiver livre, senão uma subpasta).
+{
+  const cto = { address: "t1", name: "cto-loja", template: "cto", state: "live", labels: { "herdr.project": "C:/x/loja" } };
+  const cmo = { address: "t2", name: "cmo-loja", template: "cmo", state: "live", labels: { "herdr.project": "C:/x/loja/marketing" } };
+  const T = m.leaderTarget;
+  assert.deepEqual(T([], "C:/x/loja", null, "cmo"), { folder: "C:/x/loja", kind: "cmo", front: "", label: "criar CMO" }, "pasta livre");
+  assert.deepEqual(T([], "C:/x/loja", { kind: "cto" }, "cmo"),
+    { folder: "C:/x/loja/marketing", kind: "cmo", front: "", label: "criar CMO em marketing/", parent: "C:/x/loja" }, "team.md de dev: CMO na subpasta");
+  assert.equal(T([cto], "C:/x/loja", null, "cmo").folder, "C:/x/loja/marketing", "CTO vivo sem team.md ainda: CMO na subpasta");
+  assert.equal(T([cto], "C:/x/loja", { kind: "cto" }, "cto").open, cto, "o mesmo time abre o líder que já existe");
+  assert.equal(T([cto, cmo], "C:/x/loja", { kind: "cto" }, "cmo").open, cmo, "o CMO da subpasta abre em vez de criar outro");
+  assert.equal(T([cto, cmo], "C:/x/loja", { kind: "cto" }, "cto").open, cto, "o CMO não esconde o CTO");
+  assert.deepEqual(T([], "G:/Marcas/Padaria", { kind: "cmo" }, "cmo").folder, "G:/Marcas/Padaria", "pasta de marca continua do CMO");
+  assert.deepEqual(T([], "C:/x/loja", { kind: "cto" }, "lider", ""), { wait: true }, "frente livre sem nome espera");
+  assert.equal(T([], "C:/x/loja", { kind: "lider", front: "Vendas" }, "lider", "").folder, "C:/x/loja", "pasta da frente usa o nome do team.md");
+  assert.deepEqual(T([cto], "C:/x/loja", { kind: "cto" }, "lider", "Vendas Sul").label, "criar líder de Vendas Sul em vendas-sul/");
+  const sub = m.leaderStart("cmo", "C:/x/loja/marketing", "", "", "C:/x/loja");
+  assert.equal(sub.stem, "cmo-loja", "o nome vem do projeto, não de marketing/");
+  assert.match(sub.prompt, /dentro de C:\/x\/loja/);
+}
 console.log("lideres ok");

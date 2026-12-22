@@ -12,7 +12,7 @@ import { exec, hc, home, spaces, panes, terminals, run, theme, window, readTextF
 import { modelOf, modelTag } from "./model.js";
 import { initModels, modelsView, CHANGED, pauseCard, pickOptions, sameTargets, tightest, STATE_WORD } from "./models.js";
 import { prefs, setPref, resetPrefs, stateColors, splitArgs, splitCanvas, openCanvas, orderRuns, toggleRole } from "./prefs.js";
-import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, frontOfTeam, roleTarget, placeFor, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor, sizeText, sizeSummary } from "./team.js";
+import { screenLines, roleTerminals, phases, roleLabel, reworkLine, reviewNote, ctoWorking, rememberRoles, knownRoles, ctoOfProject, ctoName, ctoKey, rememberAgents, roleName, isCto, leaderKind, runOrder, leaderStart, leaderTarget, frontOfTeam, roleTarget, placeFor, failWord, fixRequest, readStatus, forHow, nowDoing, readQuestions, proseAsk, dismissAsk, isSide, sideAgents, onDialog, finishFor, sizeText, sizeSummary } from "./team.js";
 
 const c_blocked = (t, p) => stateColors(t, p).blocked;
 const ASKED = new Set();   // runs whose failed review was already sent to the CTO (askFix)
@@ -1404,7 +1404,7 @@ export default class Orquestracao extends View {
     this.task = InputState.new({ value: "" });
     this.front = InputState.new({ value: "", placeholder: "ex.: Vendas" });
     this.front.on("change", (_e, cx) => cx.notify());
-    this.fronts = {};   // folder (lower case) -> frontOfTeam of its .herdr/team.md: a folder keeps its front
+    this.fronts = {};   // folder (lower case) -> frontOfTeam of its .herdr/team.md: another front goes in a subfolder
     this.msg = null;
     this.handle = cx.focus_handle();
     cx.spawn(async (cx) => {
@@ -1417,9 +1417,10 @@ export default class Orquestracao extends View {
   // or a space added since would otherwise open the wrong leader.
   startIn(folder, spaceId, cx) {
     cx.spawn(async (cx) => {
-      const go = this.leaderFor(await this.folderFront(folder));
-      if (go.label) this.startLeader(go.kind, folder, spaceId, cx, go.front);
-      else { this.msg = "Escreva o nome da frente antes de escolher a pasta."; cx.notify(); }
+      const go = leaderTarget(terminals(), folder, await this.folderFront(folder), this.kind, this.front.value());
+      if (go.wait) { this.msg = "Escreva o nome da frente antes de escolher a pasta."; cx.notify(); }
+      else if (go.open) { goTo(go.open.address); closeOverlay(props().overlay); }
+      else this.startLeader(go.kind, go.folder, spaceId, cx, go.front, go.parent);
     });
   }
 
@@ -1427,16 +1428,9 @@ export default class Orquestracao extends View {
     try { return frontOfTeam(await readTextFile(`${folder}/.herdr/team.md`)); } catch { return null; }
   }
 
-  // What a folder's row starts: its own front when its team.md says so, else the front chosen on top.
-  // { kind, front, label }: label is null while "Outra frente" has no name yet.
-  leaderFor(fixed) {
-    const kind = fixed?.kind ?? this.kind;
-    const front = fixed?.kind === "lider" ? fixed.front : kind === "lider" ? this.front.value().trim() : "";
-    return { kind, front, label: kind === "lider" ? (front ? `criar líder de ${front}` : null) : `criar ${kind.toUpperCase()}` };
-  }
-
   // Start the folder's leader (CTO or CMO) as a tab of the folder's space, tied to the folder by a label.
-  startLeader(kind, folder, spaceId, cx, front = "") {
+  // parent: the project when the folder is a subfolder of it for this front (marketing/): the tab goes in the project's space.
+  startLeader(kind, folder, spaceId, cx, front = "", parent = "") {
     if (this.starting) return;
     this.starting = true;
     const who = kind === "lider" ? `líder de ${front}` : kind.toUpperCase();
@@ -1444,16 +1438,22 @@ export default class Orquestracao extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        let space = spaceId;
+        const project = parent || folder;
+        const inSpace = () => spaces().find((s) => !s.machine && s.folder.toLowerCase() === project.toLowerCase())?.id;
+        let space = spaceId ?? inSpace();
         if (!space) {   // a folder without a space: give it one first
-          run("space.new", { folder, name: baseName(folder), focus: true });
+          run("space.new", { folder: project, name: baseName(project), focus: true });
           for (let i = 0; i < 30 && !space; i++) {
             await cx.sleep(150);
-            space = spaces().find((s) => !s.machine && s.folder.toLowerCase() === folder.toLowerCase())?.id;
+            space = inSpace();
           }
         }
+        if (parent) {   // the front's subfolder may not exist yet
+          const mk = await exec("python", ["-c", "import os,sys; os.makedirs(sys.argv[1], exist_ok=True)", folder], { timeout: 10000 });
+          if ((mk.code ?? mk.exit_code ?? 0) !== 0) throw new Error((mk.stderr || `não deu para criar ${folder}`).trim());
+        }
         const taken = new Set(terminals().filter((x) => x.state === "live").map((x) => x.name));
-        const start = leaderStart(kind, folder, this.task.value().trim(), front);
+        const start = leaderStart(kind, folder, this.task.value().trim(), front, parent);
         let name = start.stem;
         for (let i = 2; taken.has(name); i++) name = `${start.stem}-${i}`;
         const prompt = start.prompt;
@@ -1508,9 +1508,9 @@ export default class Orquestracao extends View {
             .text_color(kind === k ? t.foreground : t.muted).hover((s) => s.bg(t.hover)).selected(kind === k)
             .accessibility_label(`Frente: ${label}`).on_click((_e, cx) => { this.kind = k; this.msg = null; cx.notify(); }).child(label))))
         .child(div().pt(4).text_size(12).text_color(t.muted).child(kind === "lider"
-          ? "Cada frente tem um líder, numa pasta. Na primeira vez ele entrevista você e monta os papéis e os fluxos daquela frente, só para essa pasta."
+          ? "Cada frente tem um líder, numa pasta. Na primeira vez ele entrevista você e monta os papéis e os fluxos daquela frente, só para essa pasta. Num projeto que já tem outro time, ele fica numa subpasta com o nome da frente."
           : kind === "cmo"
-          ? "Cada marca tem um CMO, numa pasta comum (do computador ou do Drive). Na primeira vez ele entrevista você e escreve o marca.md: pilares, voz, público e ritmo da semana."
+          ? "Cada marca tem um CMO, numa pasta comum (do computador ou do Drive). Na primeira vez ele entrevista você e escreve o marca.md: pilares, voz, público e ritmo da semana. Num projeto que já tem outro time, ele fica na subpasta marketing/."
           : "Cada projeto tem um CTO. Na primeira vez ele lê o projeto, entrevista você e monta o time: os papéis globais e os que ele criar para o projeto."))
         .children(kind === "lider" ? [
           div().pt(6).text_size(11.5).text_color(t.muted).child("Nome da frente"),
@@ -1520,12 +1520,14 @@ export default class Orquestracao extends View {
         .child(div().pt(8).text_size(11.5).text_color(t.muted).child(kind === "cmo" ? "Pasta da marca" : kind === "lider" ? "Pasta da frente" : "Projeto")))
       .child(div().id("projects").flex_1().min_h(0).overflow_y_scrollbar().px(4).py(4)
         .children(projects.map((s) => {
-          const cto = ctoOfProject(all, s.folder);
-          if (cto) return row(`p-${s.id}`, s.name, `${s.folder} · ${leaderKind(cto)}: ${cto.name ?? cto.address}`, `abrir ${leaderKind(cto)}`, () => { goTo(cto.address); closeOverlay(props().overlay); });
-          const go = this.leaderFor(this.fronts[s.folder.toLowerCase()]);
-          return go.label
-            ? row(`p-${s.id}`, s.name, s.folder, go.label, (_e, cx) => this.startIn(s.folder, s.id, cx))
-            : waiting(`p-${s.id}`, s.name, s.folder);
+          // Another front's leader in the folder does not take the row: this front goes in a subfolder (marketing/).
+          const go = leaderTarget(all, s.folder, this.fronts[s.folder.toLowerCase()], kind, this.front.value());
+          const other = ctoOfProject(all, s.folder);
+          const sub = other ? `${s.folder} · ${leaderKind(other)}: ${other.name ?? other.address}` : s.folder;
+          if (go.open) return row(`p-${s.id}`, s.name, `${go.open.labels?.["herdr.project"] ?? s.folder} · ${leaderKind(go.open)}: ${go.open.name ?? go.open.address}`,
+            `abrir ${leaderKind(go.open)}`, () => { goTo(go.open.address); closeOverlay(props().overlay); });
+          return go.wait ? waiting(`p-${s.id}`, s.name, s.folder)
+            : row(`p-${s.id}`, s.name, sub, go.label, (_e, cx) => this.startIn(s.folder, s.id, cx));
         }))
         .child(row("other", "Outra pasta…", "abre um espaço novo para ela", "escolher", (_e, cx) => cx.spawn(async (cx) => {
           const folder = await pickFolder({ prompt: "Usar esta pasta" });

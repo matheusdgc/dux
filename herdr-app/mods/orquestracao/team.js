@@ -26,9 +26,12 @@ export const LEADERS = { cto: "CTO", cmo: "CMO", lider: "Líder" };
 // A leader terminal (CTO, CMO...): started from a leader template, or named "cto-..."/"cmo-..." (after Herdr
 // restarts, the terminal comes back as a plain shell without its template, and the person may start it again).
 // A free front's leader ("lider") is called by its front: the herdr.frente label, given when it is created.
-export function leaderKind(t) {
+export function leaderType(t) {   // "cto", "cmo", "lider" or null
   const m = /^([a-z]+)-/.exec(t.name ?? "");
-  const kind = LEADERS[t.template] ? t.template : m && LEADERS[m[1]] && !roleName(t.name) ? m[1] : null;
+  return LEADERS[t.template] ? t.template : m && LEADERS[m[1]] && !roleName(t.name) ? m[1] : null;
+}
+export function leaderKind(t) {
+  const kind = leaderType(t);
   return kind === "lider" ? t.labels?.["herdr.frente"] || LEADERS.lider : kind && LEADERS[kind];
 }
 export function isCto(t) {   // any leader; the name stays because the whole panel uses it
@@ -36,16 +39,39 @@ export function isCto(t) {   // any leader; the name stays because the whole pan
 }
 
 // What "Novo líder" starts: the template, the terminal name stem and the first prompt.
-export function leaderStart(kind, folder, task, front = "") {
-  const base = (folder.split(/[\\/]/).filter(Boolean).pop() ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// parent: the project folder when the leader's folder is a subfolder of it (marketing/): the name comes from the project.
+export function leaderStart(kind, folder, task, front = "", parent = "") {
+  const base = slug((parent || folder).split(/[\\/]/).filter(Boolean).pop() ?? "");
   const stem = `${kind}-${base}`;
   const first = kind === "lider"
     ? `Você é o líder da frente ${front} em ${folder}. Comece pela seção "Sua frente" das suas instruções (vínculo, .herdr/team.md e entrevista se ele não existir).`
     : kind === "cmo"
     ? `Você é o CMO da marca em ${folder}. Comece pela seção "Sua marca" das suas instruções de CMO (vínculo, marca.md e entrevista se ele não existir).`
     : `Você é o CTO do projeto em ${folder}. Comece pela seção "Seu projeto" das suas instruções de CTO (vínculo, team.md e entrevista se ele não existir, outros CTOs).`;
+  const inside = parent ? ` Esta pasta fica dentro de ${parent}, que tem outro time: trabalhe só nela.` : "";
   return { template: kind, stem: stem.length > 29 ? stem.slice(0, 29).replace(/-[^-]*$/, "") : stem,
-    prompt: first + (task ? ` Depois disso, a primeira tarefa da pessoa: ${task}` : " Depois, espere a primeira tarefa da pessoa.") };
+    prompt: first + inside + (task ? ` Depois disso, a primeira tarefa da pessoa: ${task}` : " Depois, espere a primeira tarefa da pessoa.") };
+}
+
+// What a row of "Novo líder" does for a project folder (fixed: frontOfTeam of its team.md) and the front picked on top.
+// Each front keeps its own folder: the project's when it is free or already that front's, else a subfolder (marketing/),
+// so a CTO and a CMO share a project without sharing a team.md.
+// { open: <the front's live leader> } | { wait: true } (a free front with no name) | { folder, kind, front, label[, parent] }
+export function leaderTarget(all, folder, fixed, kind, front = "") {
+  front = kind !== "lider" ? "" : front.trim() || (fixed?.kind === "lider" ? fixed.front : "");
+  if (kind === "lider" && !front) return { wait: true };
+  const ours = (fx) => fx?.kind === kind && (kind !== "lider" || fx.front.toLowerCase() === front.toLowerCase());
+  const live = (f) => all.find((t) => t.state === "live" && ours({ kind: leaderType(t), front: t.labels?.["herdr.frente"] || front })
+    && norm(t.labels?.["herdr.project"] ?? t.cwd) === norm(f));
+  const who = kind === "lider" ? `líder de ${front}` : kind.toUpperCase();
+  const here = live(folder);
+  if (here) return { open: here };
+  if (fixed ? ours(fixed) : !ctoOfProject(all, folder)) return { folder, kind, front, label: `criar ${who}` };
+  const sub = kind === "cmo" ? "marketing" : kind === "lider" ? slug(front) : "dev";
+  const path = `${folder.replace(/[\\/]+$/, "")}/${sub}`;
+  const there = live(path);
+  return there ? { open: there } : { folder: path, kind, front, label: `criar ${who} em ${sub}/`, parent: folder };
 }
 
 // Which front a folder belongs to, from its .herdr/team.md: null without one; "frente:" or an area other than
