@@ -1,0 +1,17 @@
+DUX  /  26B.1 + 02A
+
+A assinatura principal usa Dux em National Park Bold 700, com espaçamento de −0,025 em entre letras. As letras estão convertidas em curvas. Os arquivos SVG funcionam sem a fonte instalada.
+
+Use Horizontal-Claro em fundo claro e Horizontal-Escuro em fundo escuro. As mesmas convenções valem para a versão vertical. Para ícones, use Simbolo-Claro nos dois fundos. Preto e Branco são versões de uma cor, com olhos vazados.
+
+Cores
+Laranja   #FD5D01
+Grafite   #121317
+Olhos     #000000
+Branco    #FFFFFF
+
+SVG     Vetores transparentes
+PNG     Assinaturas e símbolo em alta resolução, com transparência
+Icones  Símbolo quadrado transparente de 16 a 1024 px
+
+O símbolo foi vetorizado a partir da reprodução 26B.1 do comparativo tipográfico, com ajuste de simetria e cor uniforme. Mantenha as proporções ao redimensionar.

@@ -1,0 +1,16 @@
+────────────────────────────────────────────────────────────────
+  Ask · Mudanças
+
+  │ A Padaria Ção pediu desconto de 1,5% no plano anual e
+  │ também quer trocar a cor do botão de compra. Posso seguir
+  │ com as duas mudanças juntas nesta mesma versão?
+  ❯ 1. Sim, as duas juntas (Recomendado)
+       Aplica o desconto de 1,5% e a troca de cor do botão na
+       mesma versão.
+    2. Só o desconto agora, a cor do botão fica para a próxima
+       versão do site inteiro
+       Aplica só o desconto de 1,5% agora; a cor do botão fica
+       para a próxima versão do site inteiro.
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Publicar ✔   Apagar   Submit
+
+  Posso apagar a versão antiga?
+  ❯ 1. Sim
+       Publica agora
+    2. Não
+       Espera até amanhã
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

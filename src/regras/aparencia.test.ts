@@ -1,0 +1,39 @@
+import { expect, test } from "vitest";
+import { citar, INICIAL, normalizar, type Aparencia } from "./aparencia";
+
+const escolhida: Aparencia = {
+  tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", forma: "linhas", cantos: "redondos", movimento: "reduzido",
+  cor: "#12ab9f", nomeDaLetra: "Georgia",
+};
+
+test("o que foi guardado volta igual, também depois de ir e vir do arquivo", () => {
+  expect(normalizar(JSON.parse(JSON.stringify(escolhida)))).toEqual(escolhida);
+});
+
+test("sem nada guardado, ou com outra coisa no lugar, é a inicial", () => {
+  for (const nada of [undefined, null, 7, "escuro", [], {}]) expect(normalizar(nada)).toEqual(INICIAL);
+});
+
+test.each(Object.keys(INICIAL) as (keyof Aparencia)[])("um valor desconhecido em %s volta só ele ao inicial", (campo) => {
+  for (const estranho of ["neon", "", 7, null, {}, "toString"]) {
+    if (campo === "nomeDaLetra" && typeof estranho === "string" && estranho) continue;   // qualquer nome serve
+    const esperado = { ...escolhida, [campo]: INICIAL[campo] };
+    // "Outra" sem a cor ou sem o nome não quer dizer nada.
+    if (campo === "cor") esperado.destaque = INICIAL.destaque;
+    if (campo === "nomeDaLetra") esperado.letra = INICIAL.letra;
+    expect(normalizar({ ...escolhida, [campo]: estranho }), String(estranho)).toEqual(esperado);
+  }
+});
+
+test("um campo que esta versão não conhece é ignorado", () => {
+  expect(normalizar({ ...escolhida, brilho: "alto" })).toEqual(escolhida);
+});
+
+test("o nome de uma letra entra no CSS como um texto só", () => {
+  expect(citar("Segoe UI")).toBe('"Segoe UI"');
+  const ruim = 'x"; } body { display: none } \\ \n';
+  document.body.style.fontFamily = `${citar(ruim)}, serif`;
+  expect(citar(ruim).slice(1, -1)).not.toMatch(/["\n]|\\(?![0-9a-f]+ )/);
+  expect(document.body.style.length).toBe(1);
+  expect(document.body.style.display).toBe("");
+});

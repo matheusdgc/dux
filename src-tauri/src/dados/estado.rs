@@ -1,0 +1,271 @@
+//! O único arquivo próprio do Dux: `%APPDATA%\dux\estado.json`.
+
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::Duration;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EstadoDux {
+    pub arranjo: Option<Value>,
+    /// Em segundos, como o `mtime` das tarefas.
+    pub ultima_visita: Option<f64>,
+    /// O `dir` das tarefas que não estavam entregues na tela quando a pessoa marcou como visto.
+    #[serde(deserialize_with = "ler_textos")]
+    pub em_andamento: Vec<String>,
+    pub projetos: Vec<String>,
+    /// Os que a pessoa tirou da lista: o `norm` da pasta e quando, em ms.
+    pub tirados: BTreeMap<String, u64>,
+    /// Como a pasta de cada um dos `tirados` estava escrita em `projetos`, para voltar igual.
+    pub tirados_escritos: BTreeMap<String, String>,
+    pub responder_depois: BTreeMap<String, u64>,
+    /// Do jeito que a tela mandou: é ela que sabe o que cada valor quer dizer.
+    pub aparencia: Option<Value>,
+    /// O arquivo estava danificado e virou `.ruim`: isto começou do padrão. Não vai para o disco.
+    #[serde(skip)]
+    pub recomecou: bool,
+}
+
+const MAXIMO_EM_ANDAMENTO: usize = 200;
+
+/// Os textos de uma lista, sem o que não for texto. Outra coisa no lugar da lista é uma lista vazia.
+pub fn textos(lista: &Value) -> Vec<String> {
+    let itens = lista.as_array().into_iter().flatten();
+    let itens = itens.filter_map(Value::as_str).map(str::to_owned);
+    itens.take(MAXIMO_EM_ANDAMENTO).collect()
+}
+
+/// Um valor estranho aqui não pode custar o arquivo inteiro.
+fn ler_textos<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
+    Value::deserialize(de).map(|lista| textos(&lista))
+}
+
+/// O arquivo vizinho: o mesmo nome com uma terminação a mais.
+fn vizinho(caminho: &Path, terminacao: &str) -> PathBuf {
+    let mut nome = caminho.as_os_str().to_owned();
+    nome.push(terminacao);
+    nome.into()
+}
+
+/// Insiste por meio segundo: antivírus e indexadores prendem um arquivo só por instantes.
+fn insistir<T>(tentar: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..5 {
+        match tentar() {
+            Err(e) if e.kind() != ErrorKind::NotFound => sleep(Duration::from_millis(100)),
+            fim => return fim,
+        }
+    }
+    tentar()
+}
+
+/// O estado gravado. Um JSON inválido vira `estado.json.ruim` (o seguinte, `.ruim2`), para o
+/// próximo `salvar` não apagar o que havia nele. Com erro, o arquivo segue lá e pode estar bom:
+/// quem chama não deve salvar por cima.
+pub fn carregar(caminho: &Path) -> io::Result<EstadoDux> {
+    let bytes = match insistir(|| fs::read(caminho)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(EstadoDux::default()),
+        lido => lido?,
+    };
+    if let Ok(estado) = serde_json::from_slice(&bytes) {
+        return Ok(estado);
+    }
+    let mut backup = vizinho(caminho, ".ruim");
+    let mut n = 1;
+    while backup.exists() {
+        n += 1;
+        backup = vizinho(caminho, &format!(".ruim{n}"));
+    }
+    insistir(|| fs::rename(caminho, &backup))?;
+    Ok(EstadoDux {
+        recomecou: true,
+        ..Default::default()
+    })
+}
+
+/// Grava num `.tmp` e renomeia: uma queda no meio não deixa um arquivo pela metade. Um chamador
+/// por vez, porque o `.tmp` é um só.
+pub fn salvar(caminho: &Path, e: &EstadoDux) -> io::Result<()> {
+    if let Some(pasta) = caminho.parent() {
+        fs::create_dir_all(pasta)?;
+    }
+    let tmp = vizinho(caminho, ".tmp");
+    let mut arquivo = File::create(&tmp)?;
+    arquivo.write_all(&serde_json::to_vec_pretty(e)?)?;
+    arquivo.sync_all()?;
+    drop(arquivo);
+    insistir(|| fs::rename(&tmp, caminho))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::dados::teste::Pasta;
+
+    fn exemplo() -> EstadoDux {
+        EstadoDux {
+            arranjo: Some(json!({"grid": [1, 2]})),
+            ultima_visita: Some(1_790_000_000.75),
+            em_andamento: vec!["C:\\projetos\\loja\\.herdr\\runs\\login".into()],
+            projetos: vec!["C:\\projetos\\Padaria Ção".into()],
+            tirados: BTreeMap::from([("c:/projetos/doca".into(), 1_790_000_000_000)]),
+            tirados_escritos: BTreeMap::from([(
+                "c:/projetos/doca".into(),
+                "C:\\projetos\\Doca".into(),
+            )]),
+            responder_depois: BTreeMap::from([("t1".into(), 4)]),
+            aparencia: Some(json!({"tema": "escuro", "cor": "#12ab9f"})),
+            recomecou: false,
+        }
+    }
+
+    #[test]
+    fn estado_ida_e_volta() {
+        let pasta = Pasta::nova();
+        // A pasta `dux` ainda não existe na primeira vez.
+        let caminho = pasta.join("dux/estado.json");
+        salvar(&caminho, &EstadoDux::default()).unwrap();
+        salvar(&caminho, &exemplo()).unwrap();
+        assert_eq!(carregar(&caminho).unwrap(), exemplo());
+        let arquivos = fs::read_dir(caminho.parent().unwrap()).unwrap();
+        assert_eq!(arquivos.count(), 1, "sobrou o .tmp");
+    }
+
+    #[test]
+    fn estado_ausente_da_padrao() {
+        let pasta = Pasta::nova();
+        let lido = carregar(&pasta.join("estado.json")).unwrap();
+        assert_eq!(lido, EstadoDux::default());
+        assert_eq!(fs::read_dir(&*pasta).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn estado_ruim_vira_backup() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        let ruins = [&b"{\"projetos\": ["[..], b"{\"projetos\": 7}", b"\xff"];
+        for ruim in ruins {
+            fs::write(&caminho, ruim).unwrap();
+            let recomecado = EstadoDux {
+                recomecou: true,
+                ..Default::default()
+            };
+            assert_eq!(carregar(&caminho).unwrap(), recomecado);
+            assert!(!caminho.exists());
+        }
+        // Cada um tem o seu: o primeiro costuma ser o que vale recuperar.
+        for (ruim, fim) in ruins.iter().zip(["", "2", "3"]) {
+            let backup = pasta.join(format!("estado.json.ruim{fim}"));
+            assert_eq!(fs::read(backup).unwrap(), *ruim);
+        }
+    }
+
+    #[test]
+    fn estado_ilegivel_da_erro_e_fica_onde_esta() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        // Uma pasta com o nome do arquivo não se lê em sistema nenhum.
+        fs::create_dir(&caminho).unwrap();
+        assert!(carregar(&caminho).is_err());
+        assert!(caminho.is_dir());
+        assert_eq!(fs::read_dir(&*pasta).unwrap().count(), 1);
+    }
+
+    /// Abre como um programa que não deixa os outros ler (0) ou renomear (`FILE_SHARE_READ`, 1).
+    #[cfg(windows)]
+    fn prender(caminho: &Path, permite: u32) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut abrir = File::options();
+        abrir.read(true).share_mode(permite).open(caminho).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn estado_preso_por_um_instante() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        salvar(&caminho, &exemplo()).unwrap();
+        let soltar = |preso: File| {
+            std::thread::spawn(move || {
+                sleep(Duration::from_millis(150));
+                drop(preso);
+            })
+        };
+        let solto = soltar(prender(&caminho, 0));
+        assert_eq!(carregar(&caminho).unwrap(), exemplo());
+        solto.join().unwrap();
+        let solto = soltar(prender(&caminho, 1));
+        salvar(&caminho, &EstadoDux::default()).unwrap();
+        solto.join().unwrap();
+        assert_eq!(carregar(&caminho).unwrap(), EstadoDux::default());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn estado_ruim_sem_backup_da_erro() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        fs::write(&caminho, "{").unwrap();
+        let _preso = prender(&caminho, 1);
+        assert!(carregar(&caminho).is_err());
+        assert_eq!(fs::read(&caminho).unwrap(), b"{");
+    }
+
+    #[test]
+    fn ultima_visita_inteira_de_uma_versao_antiga() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        fs::write(&caminho, r#"{"ultima_visita": 1790000000}"#).unwrap();
+        let lido = carregar(&caminho).unwrap();
+        assert_eq!(lido.ultima_visita, Some(1_790_000_000.0));
+        assert!(lido.em_andamento.is_empty());
+    }
+
+    #[test]
+    fn em_andamento_estranho_nao_perde_o_resto() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        for (gravado, lido) in [
+            ("7", &[][..]),
+            ("null", &[]),
+            (r#"["a", 7, null, "b"]"#, &["a", "b"]),
+        ] {
+            let json = format!(r#"{{"projetos": ["C:/a"], "em_andamento": {gravado}}}"#);
+            fs::write(&caminho, json).unwrap();
+            let estado = carregar(&caminho).unwrap();
+            assert_eq!(estado.projetos, ["C:/a"], "{gravado}");
+            assert_eq!(estado.em_andamento, lido);
+        }
+    }
+
+    #[test]
+    fn a_aparencia_que_falta_ou_e_estranha_nao_perde_o_resto() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        fs::write(&caminho, r#"{"projetos": ["C:/a"], "ultima_visita": 7}"#).unwrap();
+        let antigo = carregar(&caminho).unwrap();
+        assert_eq!((antigo.aparencia, antigo.recomecou), (None, false));
+        for estranha in [json!(7), json!("escuro"), json!([1]), json!({"tema": 7})] {
+            let json = json!({"projetos": ["C:/a"], "aparencia": estranha});
+            fs::write(&caminho, json.to_string()).unwrap();
+            let estado = carregar(&caminho).unwrap();
+            assert_eq!(estado.projetos, ["C:/a"]);
+            assert_eq!(estado.aparencia, Some(estranha));
+        }
+    }
+
+    #[test]
+    fn estado_de_outra_versao() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        fs::write(&caminho, r#"{"projetos": ["C:/a"], "campo_novo": 1}"#).unwrap();
+        assert_eq!(carregar(&caminho).unwrap().projetos, ["C:/a"]);
+    }
+}

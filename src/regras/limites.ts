@@ -1,0 +1,57 @@
+/** O uso de cada modelo, do `herdr-uso`, em palavras. Qualquer campo pode faltar. */
+import type { UsoModelo } from "../tipos";
+import { ha, proxima } from "./datas";
+
+const VELHO_S = 10 * 60;
+/** O `STATE_WORD` do painel. */
+const PALAVRA: Record<string, string> = { limite: "sem cota", "sem-login": "sem login" };
+
+export interface LinhaDeUso {
+  nome: string;
+  /** "5 h: 55% usado", ou "semana: 100% usado, volta às 14:00" */
+  usos: string[];
+  /** Vazio se está tudo bem. */
+  estado: string;
+  /** "lido há 20 min", ou vazio se é recente. */
+  lido: string;
+}
+
+function volta(quando: number | null | undefined, agora: number): string {
+  return quando ? `, volta ${quando - agora < 86_400 ? "às " : ""}${proxima(quando, agora)}` : "";
+}
+
+function linha(m: UsoModelo, agora: number): LinhaDeUso {
+  const janelas = (m.limites?.janelas ?? []).flatMap((j) => {
+    if (!j?.nome || typeof j.usado !== "number") return [];
+    // Já virou, e ninguém leu de novo: vazia, como no `herdr-uso`.
+    return [j.volta && j.volta <= agora ? { nome: j.nome, usado: 0 } : { nome: j.nome, usado: j.usado, volta: j.volta }];
+  });
+  // O `paused_by` do `herdr-uso`: a mais usada das que passaram da porcentagem.
+  const corte = (nome: string) => (m.pausa?.on ? Number(m.pausa[nome] ?? NaN) : NaN);
+  const [pausada] = janelas.filter((j) => corte(j.nome) <= j.usado && j.usado < 100).sort((a, b) => b.usado - a.usado);
+
+  const { tipo, texto } = m.estado ?? {};
+  const ruim = !!tipo && tipo !== "ok";
+  const palavra = (ruim && PALAVRA[tipo]) || (janelas.some((j) => j.usado >= 100) ? PALAVRA.limite : "");
+  const motivo = ruim ? texto || (palavra ? "" : tipo) : "";
+  const estado = palavra && !motivo.toLowerCase().includes(palavra) ? [palavra, motivo].filter(Boolean).join(": ") : motivo;
+
+  const usos = janelas.map((j) =>
+    `${j.nome === "5 horas" ? "5 h" : j.nome}: ${Math.round(j.usado)}% usado${j.usado >= 100 || j === pausada ? volta(j.volta, agora) : ""}`);
+  const saldo = m.saldo?.texto && `${m.saldo.usado == null ? "" : "saldo "}${m.saldo.texto}`;
+  const em = m.limites?.em;
+  return {
+    nome: m.rotulo || m.nome || "Modelo sem nome",
+    usos: usos.length ? usos : [saldo || "sem limite informado"],
+    estado: [estado, pausada && `pausado em ${corte(pausada.nome)}%`].filter(Boolean).join(", "),
+    lido: em && agora - em > VELHO_S ? `lido ${ha((agora - em) * 1000)}` : "",
+  };
+}
+
+const modelosDe = (uso: unknown) => (Array.isArray(uso) ? uso as (UsoModelo | null)[] : []).flatMap((m) => m ?? []);
+
+/** `agora` em segundos. */
+export const linhasDeUso = (uso: unknown, agora: number): LinhaDeUso[] => modelosDe(uso).map((m) => linha(m, agora));
+
+/** O nome que "Limites" mostra para um modelo, se ele está lá. */
+export const rotuloDoModelo = (modelo: string, uso: unknown) => modelosDe(uso).find((m) => m.nome === modelo)?.rotulo || undefined;

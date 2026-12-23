@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Publicar
+
+  Posso publicar a versão nova?
+  ❯ 1. Sim
+       publica agora
+    2. Não
+       espera
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

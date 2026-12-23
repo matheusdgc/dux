@@ -1,0 +1,105 @@
+pub mod comandos;
+pub mod dados;
+pub mod hc;
+pub mod painel;
+pub mod processo;
+
+use comandos::Guarda;
+use dados::{agora, pasta_core, scripts};
+use hc::ligacao::Nucleo;
+use hc::sessao::Sessoes;
+use painel::{Fontes, Painel};
+use tauri::webview::PageLoadEvent;
+use tauri::{App, Manager, RunEvent, Theme, WebviewWindowBuilder};
+
+/// A janela do tauri.conf.json, já no tema da pessoa: criada por lá, ela abriria no do Windows e trocaria
+/// depois. Só aparece com o fundo certo, que fica à vista até a página pintar.
+fn abrir_janela(app: &App, tema: Option<Theme>) -> tauri::Result<()> {
+    let janela = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+        .theme(tema)
+        .visible(false)
+        .build()?;
+    // Só a aparência: a falha dela não pode deixar a pessoa sem a janela.
+    let _ = comandos::vestir(&janela, tema);
+    janela.show()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // O primeiro: num segundo Dux, ele encerra o processo aqui, antes de o `setup` abrir o estado.json.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(janela) = app.get_webview_window("main") {
+                let _ = janela.unminimize();
+                let _ = janela.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let config = app.path().config_dir()?;
+            let guarda = Guarda::abrir(config.join("dux").join("estado.json"));
+            let tema = comandos::tema_de(guarda.estado().aparencia.as_ref());
+            app.manage(guarda);
+            app.manage(Painel::novo(Nucleo::do_sistema()));
+            app.manage(Sessoes::default());
+            let core = pasta_core(|v| std::env::var_os(v), Some(config));
+            let fontes = Fontes {
+                herdr_runs: scripts::herdr_runs(),
+                herdr_uso: scripts::herdr_uso(),
+                core: core.unwrap_or_default(),
+            };
+            abrir_janela(app, tema)?;
+            let app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let (painel, guarda) = (app.state::<Painel>(), app.state::<Guarda>());
+                let emitir = comandos::emissor(&app);
+                painel.acompanhar(&guarda, &fontes, emitir).await;
+            });
+            Ok(())
+        })
+        .on_page_load(|webview, carga| {
+            // Um F5 esquece os números das sessões: sem isto, uma ativa continuaria aberta.
+            if carga.event() == PageLoadEvent::Started
+                && let Some(sessoes) = webview.try_state::<Sessoes>()
+            {
+                tauri::async_runtime::spawn(sessoes.fechar_todas());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            comandos::estado_inicial,
+            comandos::salvar_arranjo,
+            comandos::salvar_aparencia,
+            comandos::estado_atual,
+            comandos::tentar_de_novo,
+            comandos::ler_tela,
+            comandos::responder_opcao,
+            comandos::escolher_modelo,
+            comandos::modelos,
+            comandos::responder_depois,
+            comandos::trazer_de_volta,
+            comandos::ler_relatorio,
+            comandos::marcar_visto,
+            comandos::times_na_tela,
+            comandos::tirar_projeto,
+            comandos::devolver_projeto,
+            comandos::abrir_terminal,
+            comandos::ativar,
+            comandos::digitar,
+            comandos::responder_automatico,
+            comandos::confirmar,
+            comandos::redimensionar,
+            comandos::focar,
+            comandos::fechar_terminal
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, evento| {
+            // Fechar a janela termina aqui, e um `app.exit()` também.
+            if let RunEvent::Exit = evento {
+                if let Err(e) = app.state::<Guarda>().fechar(agora()) {
+                    eprintln!("{e}");
+                }
+                tauri::async_runtime::block_on(app.state::<Sessoes>().fechar_todas());
+            }
+        });
+}

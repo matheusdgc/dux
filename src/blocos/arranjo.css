@@ -1,0 +1,227 @@
+.arranjo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.arranjo > header {
+  align-items: center;
+  display: flex;
+  gap: var(--e1);
+  padding: var(--e1) var(--e2);
+}
+
+.arranjo h1 {
+  margin: 0 auto 0 0;
+}
+
+.arranjo h1 img {
+  display: block;
+  height: var(--logo);
+}
+
+/* O logo escuro é o de fundo escuro. */
+.arranjo h1 .escuro,
+:root[data-tema="escuro"] .arranjo h1 .claro {
+  display: none;
+}
+
+:root[data-tema="escuro"] .arranjo h1 .escuro {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) .arranjo h1 .claro {
+    display: none;
+  }
+
+  :root:not([data-tema="claro"]) .arranjo h1 .escuro {
+    display: block;
+  }
+}
+
+.arranjo > header > button[popovertarget] {
+  anchor-name: --blocos;
+}
+
+/* Entre o logo e os botões, para eles não saírem do lugar. */
+.arranjo > header > [aria-live] {
+  min-width: 0;
+}
+
+/* Embaixo do botão, alinhado com a direita dele. */
+#menu-blocos {
+  background: var(--fundo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
+  box-sizing: border-box;
+  color: var(--tinta);
+  inset: auto;
+  margin: var(--e1) 0;
+  /* O que não couber embaixo do botão rola. */
+  max-height: calc(100% - var(--e1));
+  max-width: min(36rem, 100vw);
+  overflow: auto;
+  padding: var(--e1);
+  position-anchor: --blocos;
+  position-area: bottom span-left;
+}
+
+#menu-blocos ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#menu-blocos > ul button {
+  background: none;
+  border-color: transparent;
+  width: 100%;
+}
+
+#menu-blocos > ul button:hover {
+  background: var(--linha);
+}
+
+#menu-blocos summary {
+  align-content: center;
+  border-radius: var(--canto-menor);
+  cursor: pointer;
+  min-height: var(--controle);
+  padding: 0 var(--e2);
+}
+
+#menu-blocos summary:hover {
+  background: var(--linha);
+}
+
+#menu-blocos details p {
+  margin: var(--e1) var(--e2);
+}
+
+/* O resultado fica à vista de qualquer botão da lista. */
+#menu-blocos details > p {
+  background: var(--fundo);
+  margin: 0;
+  padding: var(--e1) var(--e2);
+  position: sticky;
+  top: calc(-1 * var(--e1));
+}
+
+#menu-blocos details > p:empty {
+  padding: 0;
+}
+
+#menu-blocos .botoes {
+  margin: 0 var(--e2) var(--e2);
+}
+
+/* O tema do dockview. O que ele não acha aqui fica sem valor: nenhuma cor vem dele. */
+.dockview-theme-dux {
+  --dv-group-view-background-color: var(--fundo);
+  --dv-tabs-and-actions-container-background-color: var(--fundo);
+  --dv-tabs-and-actions-container-font-size: var(--t-tarefa);
+  --dv-tabs-and-actions-container-height: calc(var(--t-bloco) * var(--altura-titulo) + 2 * var(--e1));
+  --dv-tabs-container-scrollbar-color: var(--borda);
+  --dv-scrollbar-background-color: var(--borda);
+  --dv-activegroup-visiblepanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--tinta);
+  --dv-activegroup-hiddenpanel-tab-color: var(--tinta-2);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--tinta);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--tinta-2);
+  --dv-tab-font-size: inherit;
+  --dv-tab-margin: 0;
+  --dv-tab-divider-color: var(--linha);
+  --dv-tab-close-icon-size: var(--t-detalhe);
+  --dv-icon-hover-background-color: var(--linha);
+  --dv-separator-border: var(--linha);
+  --dv-paneview-header-border-color: var(--linha);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--borda);
+  --dv-active-sash-transition-duration: 0s;
+  --dv-active-sash-transition-delay: 0s;
+  --dv-border-radius: 0;
+  --dv-drag-over-background-color: color-mix(in srgb, var(--tinta), transparent 85%);
+  --dv-drag-over-border: var(--anel-fora) solid var(--tinta);
+  --dv-drag-over-border-color: var(--tinta);
+  --dv-edge-dock-indicator-color: var(--tinta);
+  --dv-edge-drop-strip-size: var(--e1);
+  --dv-floating-box-shadow: none;
+  --dv-floating-border: var(--traco) solid var(--borda);
+  --dv-floating-group-border: none;
+  --dv-floating-group-dragging-opacity: 0.5;
+  --dv-floating-titlebar-height: var(--controle);
+  --dv-floating-titlebar-background-color: var(--superficie);
+  --dv-floating-titlebar-border-bottom: var(--dv-floating-border);
+  --dv-context-menu-background-color: var(--fundo);
+  --dv-context-menu-color: var(--tinta);
+  --dv-overlay-z-index: 999;
+}
+
+/* Sem sombra, e a área de soltar não desliza. */
+.dockview-theme-dux :is(.dv-edge-peek, .dv-auto-edge-band, .dv-tab-group-chip) {
+  box-shadow: none;
+}
+
+.dockview-theme-dux :is(.dv-drop-target, .dv-drop-target-container) {
+  --dv-transition-duration: 0s;
+}
+
+.dockview-theme-dux .dv-tabs-and-actions-container {
+  border-bottom: var(--traco) solid var(--linha);
+}
+
+.dockview-theme-dux .dv-tab {
+  font-weight: var(--peso-forte);
+  padding: 0 var(--e2);
+}
+
+.dockview-theme-dux .dv-tab.dv-inactive-tab:hover {
+  background: var(--linha);
+  color: var(--tinta);
+}
+
+/* Entre várias abas, a que está à vista tem o traço. */
+.dockview-theme-dux .dv-tabs-container > .dv-active-tab:not(:only-child) {
+  border-block: var(--anel) solid transparent;
+  border-bottom-color: var(--tinta);
+}
+
+/* Uma aba só é o título do bloco. */
+.dockview-theme-dux .dv-tabs-container > .dv-tab:only-child {
+  font-size: var(--t-bloco);
+  font-weight: var(--peso-titulo);
+}
+
+.dockview-theme-dux .dv-tab .dv-default-tab .dv-default-tab-action:hover {
+  border-radius: var(--canto-menor);
+}
+
+.dockview-theme-dux .dv-content-container {
+  container: conteudo / size;
+  position: relative;
+}
+
+/* Um bloco que acabou de abrir pelo teclado. Por dentro: ele vai até a borda da janela. */
+.dockview-theme-dux .dv-content-container:focus-visible {
+  outline: var(--anel) solid var(--tinta);
+  outline-offset: calc(-1 * var(--anel));
+}
+
+/* O grupo corta o que passa da aba, então o anel fica dentro dela. */
+.dockview-theme-dux .dv-tab:focus-visible::after {
+  outline: var(--anel) solid var(--tinta) !important;
+  outline-offset: calc(-1 * var(--anel));
+}
+
+.etiqueta-grupo {
+  background: var(--fundo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto-menor);
+  color: var(--tinta);
+  padding: var(--e1) var(--e2);
+}

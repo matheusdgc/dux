@@ -1,0 +1,12 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Versão
+
+  │ A Padaria Ção pediu desconto de 1,5% no plano anual e também quer trocar a cor do botão de compra, o que muda a página inicial, a página de preços e o rodapé, além de exigir uma nova revisão do
+  │ contrato antes da publicação de sexta-feira. Posso seguir com as duas mudanças juntas nesta mesma versão?
+  ❯ 1. Sim, as duas juntas (Recomendado)
+       Aplicar o desconto e a troca de cor do botão de compra nesta mesma versão.
+    2. Só o desconto agora, a cor do botão fica para a próxima versão
+       Aplicar só o desconto de 1,5% nesta versão; a cor do botão vai para a próxima.
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

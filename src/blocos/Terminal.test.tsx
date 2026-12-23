@@ -1,0 +1,949 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { Terminal as Xterm } from "@xterm/xterm";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { terminal } from "../../tests/exemplos";
+import { conectado, nucleoFalso, tudoLido } from "../../tests/nucleo";
+import { DuxProvider } from "../estado/useDux";
+import type { Terminal } from "../tipos";
+import { Arranjo } from "./Arranjo";
+import { alvoDe } from "./registro";
+import { BlocoTerminal } from "./Terminal";
+
+// O xterm de verdade, com cada um à mão do teste, e o tamanho que o bloco teria.
+const { abertos, medida, observados } = vi.hoisted(() => ({
+  abertos: [] as unknown[],
+  medida: { cols: 100, rows: 30 },
+  observados: new Set<() => void>(),
+}));
+vi.mock("@xterm/xterm", async (original) => {
+  const real = await original<typeof import("@xterm/xterm")>();
+  return {
+    ...real,
+    Terminal: class extends real.Terminal {
+      constructor(opcoes: object) {
+        super(opcoes);
+        abertos.push(this);
+      }
+    },
+  };
+});
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    activate() {}
+    dispose() {}
+    // As barras de rolagem da observação tomam duas linhas e uma coluna.
+    proposeDimensions = () => (document.querySelector(".tela.vendo") ? { cols: medida.cols - 1, rows: medida.rows - 2 } : { ...medida });
+  },
+}));
+const xterm = () => abertos[abertos.length - 1] as Xterm;
+
+const front = (t: Partial<Terminal> = {}) =>
+  terminal({ address: "t2", name: "login-front-claude", parent: "t1", status: "working", created_ms: 7, cols: 80, rows: 24, ...t });
+const cto = terminal({ address: "t1", name: "cto-loja", template: "cto", status: "working" });
+
+type Aviso = Record<string, unknown>;
+interface Saida { onmessage(mensagem: ArrayBuffer | Aviso): void }
+
+const bytes = (texto: string) => [...new TextEncoder().encode(texto)];
+const passar = (ms = 20) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+interface Inicio {
+  lista?: Terminal[];
+  alvo?: ReturnType<typeof alvoDe>;
+  abrir?(): unknown;
+  ativar?(): unknown;
+}
+async function montar({ lista = [cto, front()], alvo = alvoDe(front()), abrir, ativar }: Inicio = {}) {
+  let ultima = 0;
+  let saida: Saida;
+  const abrir_terminal = (dados: { saida: Saida }) => {
+    saida = dados.saida;
+    return abrir ? abrir() : ++ultima;
+  };
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: lista }, abrir_terminal, ativar });
+  const tela = render(
+    <StrictMode><DuxProvider responderDepois={{}}><BlocoTerminal params={alvo} api={{ setTitle: () => {} } as never} /></DuxProvider></StrictMode>,
+  );
+  await passar();
+  /** O que o Rust manda pelo canal da última sessão aberta. */
+  const mandar = async (...mensagens: (string | Aviso)[]) => {
+    for (const m of mensagens) saida.onmessage(typeof m === "string" ? new Uint8Array(bytes(m)).buffer : m);
+    await passar();
+  };
+  const ativarTudo = async (paint = "") => {
+    tecla("x");
+    await passar();
+    await mandar({ tipo: "ativa" }, paint);
+    nucleo.chamadas.length = 0;
+  };
+  return { ...nucleo, ...tela, mandar, ativarTudo };
+}
+
+/** A janela do Dux perde ou ganha o foco. O campo segue sendo o `activeElement`, como no navegador. */
+const janela = async (comFoco: boolean) => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(comFoco);
+  fireEvent[comFoco ? "focus" : "blur"](campo());
+  await passar();
+  expect(document.activeElement).toBe(campo());
+};
+
+const area = () => document.querySelector(".xterm-screen")!;
+const campo = () => xterm().textarea!;
+const tecla = (key: string, mais: object = {}) =>
+  fireEvent.keyDown(campo(), { key, keyCode: { Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt: 18, CapsLock: 20, Escape: 27, Meta: 91, F4: 115, F5: 116, F6: 117, Insert: 45 }[key] ?? key.toUpperCase().charCodeAt(0), ...mais });
+/** Cada clique inteiro, como o navegador manda, e nunca mais de um botão. */
+const clicar = async (...detalhes: number[]) => {
+  for (const detail of detalhes) {
+    fireEvent.mouseDown(area(), { detail, buttons: 1 });
+    fireEvent.mouseMove(area(), { detail, buttons: 1 });
+    fireEvent.mouseUp(area(), { detail });
+    fireEvent.click(area(), { detail });
+    await passar();
+  }
+};
+/** O jsdom não mede as letras, e sem isto o xterm não manda relato nenhum do mouse. */
+const comLetras = () => {
+  const { _mouseService } = (xterm() as unknown as { _core: { _mouseService: { getMouseReportCoords(): object } } })._core;
+  vi.spyOn(_mouseService, "getMouseReportCoords").mockReturnValue({ col: 2, row: 3, x: 20, y: 30 });
+};
+const MOUSE = "\x1b[?1003h\x1b[?1006h";
+const colar = (texto: string) => fireEvent.paste(campo(), { clipboardData: { getData: () => texto } });
+const linha = (y: number) => xterm().buffer.active.getLine(y)?.translateToString(true);
+const ENVIOS = ["ativar", "digitar", "responder_automatico", "redimensionar", "focar"];
+const envios = (chamadas: [string, unknown][]) => chamadas.map(([c]) => c).filter((c) => ENVIOS.includes(c));
+const VENDO = "Só vendo. Clique ou digite para usar.";
+const CAIU = "A sessão caiu. Clique ou aperte Enter para voltar a usar.";
+/** O xterm trata o espaço no keypress. */
+const espaco = (mais: object = {}) => tecla(" ", { keyCode: 32, ...mais }) && fireEvent.keyPress(campo(), { key: " ", charCode: 32, ...mais });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+  Object.assign(medida, { cols: 100, rows: 30 });
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private mudou: () => void) {}
+    observe() { observados.add(this.mudou); }
+    unobserve() {}
+    disconnect() { observados.delete(this.mudou); }
+  });
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  // O jsdom não mede: sem isto todo bloco pareceria escondido.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  abertos.length = 0;
+  observados.clear();
+});
+
+describe("só vendo", () => {
+  test("o bloco muda de tamanho, também por um ajuste de Aparência: nada é enviado", async () => {
+    const { chamadas } = await montar();
+    for (const cabe of [{ cols: 60, rows: 12 }, { cols: 140, rows: 40 }]) {
+      Object.assign(medida, cabe);
+      document.documentElement.dataset.tamanho = "muito-maior";
+      observados.forEach((mudou) => mudou());
+      await passar(1000);
+    }
+    delete document.documentElement.dataset.tamanho;
+    expect(observados.size).toBeGreaterThan(0);
+    expect(envios(chamadas)).toEqual([]);
+    expect([xterm().cols, xterm().rows]).toEqual([80, 24]);
+  });
+
+  test("abre observando, do tamanho do terminal, e sem gesto nada sai", async () => {
+    const { de, chamadas, mandar } = await montar();
+    expect(de("abrir_terminal")[1]).toMatchObject({ terminal: "t2", criadoMs: 7, cols: 80, rows: 24, observar: true });
+    expect([xterm().cols, xterm().rows]).toEqual([80, 24]);
+    await mandar("oi, Padaria Ção");
+    expect(linha(0)).toBe("oi, Padaria Ção");
+    expect(de("confirmar")).toEqual([{ sessao: 2, bytes: bytes("oi, Padaria Ção").length }]);
+    campo().focus();
+    observados.forEach((mudou) => mudou());
+    await passar(1000);
+    expect(envios(chamadas)).toEqual([]);
+  });
+
+  test("o cabeçalho diz quem, de que time, o estado e o modo", async () => {
+    const { container } = await montar();
+    const texto = container.querySelector(".cabecalho")!.textContent;
+    for (const parte of ["Front, login", "loja (CTO)", "trabalhando", VENDO]) expect(texto).toContain(parte);
+    expect(campo().getAttribute("aria-label")).toContain("Ctrl+F6");
+  });
+
+  test("em grafite nos dois temas, com a letra de código", async () => {
+    await montar();
+    expect(xterm().options.theme).toMatchObject({ background: "#121317", foreground: "#f3f4f6" });
+    expect(xterm().options.fontFamily).toMatch(/^"Cascadia Mono"/);
+  });
+
+  test("perguntas do programa ficam sem resposta", async () => {
+    const { chamadas, mandar } = await montar();
+    campo().focus();
+    await mandar("\x1b[6n\x1b[c\x1b]11;?\x07\x1b[?1004h\x1b[?1004;2004h");
+    campo().blur();
+    await passar();
+    expect(envios(chamadas)).toEqual([]);
+  });
+
+  test("um RESIZE do core vale antes dos bytes seguintes, e depois dele a lista não manda", async () => {
+    const { mandar, emitir } = await montar();
+    await mandar("antes", { tipo: "tamanho", cols: 10, rows: 5 }, "\r\nabcdefghijKL");
+    expect([linha(0), linha(1), linha(2)]).toEqual(["antes", "abcdefghij", "KL"]);
+    await emitir("terminais", [cto, front({ cols: 60, rows: 20 })]);
+    expect(xterm().cols).toBe(10);
+  });
+
+  test("sem o RESIZE do core, segue o tamanho da lista", async () => {
+    const { emitir } = await montar();
+    await emitir("terminais", [cto, front({ cols: 60, rows: 20 })]);
+    await passar();
+    expect([xterm().cols, xterm().rows]).toEqual([60, 20]);
+  });
+
+  test("modificadores, copiar, sair do terminal, Tab e a roda não ativam", async () => {
+    const { chamadas, mandar } = await montar();
+    await mandar("\x1b[?1049hoi");
+    campo().focus();
+    for (const key of ["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"]) tecla(key);
+    tecla("Tab", { shiftKey: true });
+    fireEvent.wheel(area(), { deltaY: 100, deltaMode: 1 });
+    xterm().select(0, 0, 2);
+    tecla("c", { ctrlKey: true });
+    // Copiar de novo não pode virar um Ctrl+C no agente.
+    fireEvent.copy(campo(), { clipboardData: { setData() {} } });
+    tecla("c", { ctrlKey: true });
+    tecla("F6", { ctrlKey: true });
+    await passar();
+    expect(document.activeElement).not.toBe(campo());
+    expect(envios(chamadas)).toEqual([]);
+    expect(screen.getByText(VENDO)).toBeTruthy();
+  });
+
+  test("selecionar com o mouse não ativa, nem quando o programa pede o mouse", async () => {
+    const { chamadas, mandar } = await montar();
+    await mandar("oi tudo bem\x1b[?1003;1006h\x1b[?25;1000h");
+    expect(xterm().modes.mouseTrackingMode).toBe("none");
+    xterm().select(0, 0, 5);
+    fireEvent.click(area());
+    // Nem abrir um link.
+    xterm().clearSelection();
+    fireEvent.click(area(), { ctrlKey: true });
+    await passar();
+    expect(envios(chamadas)).toEqual([]);
+  });
+});
+
+describe("ativar", () => {
+  test("Esc e Ctrl+C interromperiam o agente: só vendo, não fazem nada", async () => {
+    const { chamadas, de } = await montar();
+    tecla("Escape");
+    tecla("c", { ctrlKey: true });
+    // O mesmo Esc por outro caminho.
+    fireEvent.keyDown(campo(), { key: "[", keyCode: 219, ctrlKey: true });
+    await passar();
+    expect(envios(chamadas)).toEqual([]);
+    expect(screen.getByText(VENDO)).toBeTruthy();
+    tecla("a");
+    tecla("Escape");
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([[97], [27]]);
+  });
+
+  test.each([
+    ["Enter", (mais?: object) => tecla("Enter", mais)],
+    ["Shift+Enter", (mais?: object) => tecla("Enter", { shiftKey: true, ...mais })],
+    ["Espaço", espaco],
+  ])("%s só vendo só ativa, como o clique, nem se fica apertado", async (_, apertar) => {
+    const { chamadas, de, mandar } = await montar();
+    apertar();
+    apertar({ repeat: true });
+    await passar();
+    await mandar({ tipo: "ativa" });
+    apertar({ repeat: true });
+    await passar();
+    expect(envios(chamadas)).toEqual(["ativar"]);
+    // Apertado de novo, já é do agente.
+    apertar();
+    await passar();
+    expect(de("digitar")).toHaveLength(1);
+  });
+
+  test("setas ativam e chegam", async () => {
+    const { de } = await montar();
+    tecla("ArrowDown", { keyCode: 40 });
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([bytes("\x1b[B")]);
+  });
+
+  test("a primeira tecla ativa, com o tamanho do bloco, e chega uma vez só, depois", async () => {
+    const { chamadas, de, mandar } = await montar();
+    tecla("a");
+    await passar();
+    expect(de("ativar")).toEqual([{ sessao: 2, cols: 100, rows: 30 }]);
+    expect(envios(chamadas)).toEqual(["ativar", "digitar"]);
+    expect(de("digitar")).toEqual([{ sessao: 2, bytes: [97] }]);
+    await mandar("velho", { tipo: "ativa" }, "novo");
+    // O crédito é de cada fluxo.
+    expect(de("confirmar")).toEqual([{ sessao: 2, bytes: 4 }]);
+    expect(screen.getByText("Em uso")).toBeTruthy();
+    expect([xterm().cols, xterm().rows, linha(0)]).toEqual([100, 30, "novo"]);
+  });
+
+  test("teclas rápidas esperam a ativação, em ordem", async () => {
+    let pronta!: () => void;
+    const { de } = await montar({ ativar: () => new Promise<void>((ok) => { pronta = ok; }) });
+    tecla("a");
+    tecla("b");
+    tecla("Enter");
+    await passar();
+    expect(de("ativar")).toHaveLength(1);
+    expect(de("digitar")).toEqual([]);
+    pronta();
+    await passar();
+    tecla("c");
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([[97], [98], [13], [99]]);
+  });
+
+  test("se falhar, a fila some e aparece o motivo", async () => {
+    const ativar = vi.fn().mockRejectedValueOnce({ motivo: "falhou", mensagem: "O Herdr recusou o pedido: no" });
+    const { de } = await montar({ ativar });
+    tecla("a");
+    tecla("b");
+    await passar();
+    expect(screen.getByRole("alert").textContent).toContain("O Herdr recusou o pedido: no");
+    fireEvent.click(screen.getByRole("button", { name: /^Tentar de novo/ }));
+    await passar(5000);
+    expect(de("abrir_terminal")[2]).toMatchObject({ observar: true });
+    expect(screen.getByText(VENDO)).toBeTruthy();
+    expect(de("digitar")).toEqual([]);
+    tecla("c");
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([[99]]);
+  });
+
+  test.each([[[1, 2]], [[1, 2, 3]]])("o clique que ativa não vai para o agente, nem os outros da sequência %j", async (detalhes) => {
+    const { chamadas, de, mandar } = await montar();
+    comLetras();
+    await clicar(detalhes[0]);
+    await mandar({ tipo: "ativa" }, MOUSE);
+    expect(xterm().modes.mouseTrackingMode).toBe("any");
+    await clicar(...detalhes.slice(1));
+    expect(envios(chamadas)).toEqual(["ativar", "focar"]);
+    expect(document.activeElement).toBe(campo());
+    // O próximo clique já é do agente, inteiro.
+    await clicar(1);
+    expect(de("digitar").map((d) => String.fromCharCode(...(d.bytes as number[])))).toEqual(["\x1b[<0;3;4M", "\x1b[<32;3;4M", "\x1b[<0;3;4m"]);
+  });
+
+  test("a sequência que começou fora do bloco e ativa no segundo clique também não vai", async () => {
+    const { chamadas, mandar } = await montar();
+    comLetras();
+    await clicar(2);
+    await mandar({ tipo: "ativa" }, MOUSE);
+    await clicar(3);
+    expect(envios(chamadas)).toEqual(["ativar", "focar"]);
+    await clicar(1);
+    expect(envios(chamadas).slice(2)).toEqual(["digitar", "digitar", "digitar"]);
+  });
+
+  test("ativada por uma tecla no meio do clique, o resto dele também não vai", async () => {
+    const { chamadas, mandar } = await montar();
+    comLetras();
+    fireEvent.mouseDown(area(), { detail: 1, buttons: 1 });
+    tecla("a");
+    await passar();
+    await mandar({ tipo: "ativa" }, MOUSE);
+    fireEvent.mouseUp(area(), { detail: 1 });
+    fireEvent.click(area(), { detail: 1 });
+    await clicar(2, 3);
+    expect(envios(chamadas)).toEqual(["ativar", "digitar", "focar"]);
+  });
+
+  test("sem o programa pedir o mouse, o duplo e o triplo ainda selecionam", async () => {
+    const { chamadas, mandar } = await montar();
+    const chegou = vi.fn((e: MouseEvent) => e.detail);
+    xterm().element!.addEventListener("mousedown", chegou);
+    await clicar(1);
+    await mandar({ tipo: "ativa" }, "oi tudo bem");
+    await clicar(2, 3);
+    expect(chegou.mock.results.map((r) => r.value)).toEqual([1, 2, 3]);
+    expect(envios(chamadas)).toEqual(["ativar", "focar"]);
+  });
+
+  test("Alt+F4 e F5 não ativam", async () => {
+    const { chamadas } = await montar();
+    // Seguiu: quem fecha a janela é o Windows.
+    expect(tecla("F4", { altKey: true })).toBe(true);
+    // Recarregar a janela fecharia os outros blocos.
+    expect(tecla("F5")).toBe(false);
+    await passar();
+    expect(envios(chamadas)).toEqual([]);
+    expect(screen.getByText(VENDO)).toBeTruthy();
+  });
+});
+
+describe("em uso", () => {
+  test("a resposta automática vai marcada, e nunca como digitação", async () => {
+    const { chamadas, de, mandar, ativarTudo } = await montar();
+    await ativarTudo();
+    await mandar("\x1b[6n");
+    expect(de("responder_automatico")).toEqual([{ sessao: 2, bytes: bytes("\x1b[1;1R") }]);
+    expect(envios(chamadas)).toEqual(["responder_automatico"]);
+  });
+
+  test("o foco vai por focar, sem texto", async () => {
+    const { chamadas, de, ativarTudo } = await montar();
+    await ativarTudo("\x1b[?1004h\x1b[?1004;2004h");
+    expect(xterm().modes.bracketedPasteMode).toBe(true);
+    campo().focus();
+    campo().blur();
+    await passar();
+    expect(de("focar").map((d) => d.ganhou)).toEqual([true, false]);
+    expect(envios(chamadas)).toEqual(["focar", "focar"]);
+  });
+
+  test("Ctrl+C sem seleção vai para o agente; Ctrl+F6 e colar, não", async () => {
+    const { de, ativarTudo } = await montar();
+    await ativarTudo("oi");
+    tecla("c", { ctrlKey: true });
+    tecla("v", { ctrlKey: true });
+    tecla("Insert", { shiftKey: true });
+    tecla("F6", { ctrlKey: true });
+    xterm().select(0, 0, 2);
+    tecla("c", { ctrlKey: true });
+    tecla("Tab");
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([[3], [9]]);
+  });
+
+  test("Esc e Enter vão para o agente, e Shift+Enter é uma quebra de linha", async () => {
+    const { de, ativarTudo } = await montar();
+    await ativarTudo();
+    tecla("Escape");
+    tecla("Enter");
+    tecla("Enter", { shiftKey: true });
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([[27], [13], [27, 13]]);
+  });
+
+  test("Alt+F4 é do Windows, e F5 é do programa, sem recarregar a janela", async () => {
+    const { de, ativarTudo } = await montar();
+    await ativarTudo();
+    expect(tecla("F4", { altKey: true })).toBe(true);
+    expect(tecla("F5")).toBe(false);
+    tecla("F4");
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([bytes("\x1b[15~"), bytes("\x1bOS")]);
+  });
+
+  test("cola com quebra de linha, entre marcas quando o programa pede", async () => {
+    const { de, mandar, ativarTudo } = await montar();
+    await ativarTudo();
+    colar("um\r\ndois\ntrês");
+    await mandar("\x1b[?2004h");
+    colar("um\ndois");
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([bytes("um\rdois\rtrês"), bytes("\x1b[200~um\rdois\x1b[201~")]);
+  });
+
+  test("colar só vendo ativa e entrega depois", async () => {
+    const { chamadas, de } = await montar();
+    tecla("v", { ctrlKey: true });
+    colar("Padaria Ção");
+    await passar();
+    expect(envios(chamadas)).toEqual(["ativar", "digitar"]);
+    expect(de("digitar")[0].bytes).toEqual(bytes("Padaria Ção"));
+  });
+
+  test("o tamanho espera 100 ms, e um bloco escondido não manda", async () => {
+    const { de, ativarTudo } = await montar();
+    await ativarTudo();
+    const mudar = (cols: number) => {
+      medida.cols = cols;
+      observados.forEach((mudou) => mudou());
+    };
+    mudar(90);
+    await passar(60);
+    mudar(70);
+    await passar(60);
+    expect(de("redimensionar")).toEqual([]);
+    await passar(60);
+    expect(de("redimensionar")).toEqual([{ sessao: 2, cols: 70, rows: 30 }]);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(0);
+    mudar(2);
+    await passar(200);
+    expect(de("redimensionar")).toHaveLength(1);
+  });
+});
+
+describe("outra janela muda o tamanho", () => {
+  /** Em uso, com a lista já no tamanho que este bloco mandou. */
+  async function emUso(paint?: string) {
+    const tudo = await montar();
+    await tudo.ativarTudo(paint);
+    const lista = (cols: number, rows: number) => tudo.emitir("terminais", [cto, front({ cols, rows })]);
+    await lista(100, 30);
+    await passar(1000);
+    tudo.chamadas.length = 0;
+    return { ...tudo, lista };
+  }
+  const tamanho = () => [xterm().cols, xterm().rows];
+
+  test("a tela segue sem mandar nada, e a próxima tecla volta ao tamanho do bloco", async () => {
+    const { chamadas, de, lista } = await emUso();
+    await lista(60, 20);
+    // Já: o programa redesenha logo, e no tamanho velho o desenho ficaria torto.
+    await passar(5);
+    expect(tamanho()).toEqual([60, 20]);
+    // Nem se o bloco muda de medida: ninguém pediu o tamanho de volta.
+    medida.cols = 90;
+    observados.forEach((mudou) => mudou());
+    await passar(1000);
+    expect(tamanho()).toEqual([60, 20]);
+    expect(envios(chamadas)).toEqual([]);
+    tecla("a");
+    tecla("b");
+    await passar();
+    expect(tamanho()).toEqual([90, 30]);
+    expect(envios(chamadas)).toEqual(["redimensionar", "digitar", "digitar"]);
+    expect(de("redimensionar")).toEqual([{ sessao: 2, cols: 90, rows: 30 }]);
+  });
+
+  test("se a outra janela larga o tamanho e o bloco mudou no meio, a próxima tecla acerta", async () => {
+    const { chamadas, lista } = await emUso();
+    await lista(60, 20);
+    await passar(1000);
+    medida.cols = 90;
+    observados.forEach((mudou) => mudou());
+    await passar(1000);
+    await lista(100, 30);
+    await passar(1000);
+    expect(envios(chamadas)).toEqual([]);
+    tecla("a");
+    await passar();
+    expect(tamanho()).toEqual([90, 30]);
+    expect(envios(chamadas)).toEqual(["redimensionar", "digitar"]);
+  });
+
+  test.each([[[1, 2]], [[1, 2, 3]]])("nada da sequência %j que toma o tamanho de volta vai para o agente", async (detalhes) => {
+    const { chamadas, lista } = await emUso(MOUSE);
+    comLetras();
+    await lista(60, 20);
+    await passar(1000);
+    await clicar(...detalhes);
+    expect(tamanho()).toEqual([100, 30]);
+    expect(envios(chamadas)).toEqual(["redimensionar", "focar"]);
+    await clicar(1);
+    expect(envios(chamadas).slice(2)).toEqual(["digitar", "digitar", "digitar"]);
+  });
+
+  test("o botão que já estava apertado solta sem relato, dentro ou fora do bloco", async () => {
+    const { chamadas, lista } = await emUso(MOUSE);
+    comLetras();
+    for (const onde of [area(), document.body]) {
+      await lista(100, 30);
+      await passar(1000);
+      fireEvent.mouseDown(area(), { detail: 1, buttons: 1 });
+      await lista(60, 20);
+      await passar(1000);
+      chamadas.length = 0;
+      fireEvent.mouseMove(onde, { buttons: 1 });
+      fireEvent.mouseUp(onde);
+      // Nem o de um clique em outro bloco, depois.
+      fireEvent.mouseUp(document.body);
+      await passar();
+      expect(envios(chamadas)).toEqual([]);
+      expect(tamanho()).toEqual([60, 20]);
+    }
+  });
+
+  test("a seleção fica: sem ela, o Ctrl+C seguinte interromperia o agente", async () => {
+    const { chamadas, lista } = await emUso(`oi tudo bem${MOUSE}`);
+    xterm().select(0, 0, 2);
+    // Nem quando é o próprio bloco que muda de medida.
+    medida.rows = 25;
+    observados.forEach((mudou) => mudou());
+    await passar(1000);
+    expect(envios(chamadas)).toEqual(["redimensionar"]);
+    chamadas.length = 0;
+    expect(xterm().getSelection()).toBe("oi");
+    await lista(60, 20);
+    await passar(1000);
+    expect(tamanho()).toEqual([60, 20]);
+    expect(xterm().getSelection()).toBe("oi");
+    tecla("c", { ctrlKey: true });
+    await passar();
+    expect(envios(chamadas)).toEqual([]);
+  });
+
+  test("voltar para a janela do Dux não retoma o tamanho; a tecla seguinte retoma", async () => {
+    const { chamadas, lista } = await emUso();
+    await lista(60, 20);
+    await passar(1000);
+    // Ao voltar, o navegador devolve o foco ao campo. Contar isso ao core já tomaria o tamanho.
+    campo().focus();
+    await passar();
+    campo().blur();
+    campo().focus();
+    await passar();
+    expect(envios(chamadas)).toEqual([]);
+    expect(tamanho()).toEqual([60, 20]);
+    tecla("a");
+    await passar();
+    expect(envios(chamadas)).toEqual(["redimensionar", "focar", "digitar"]);
+    expect(tamanho()).toEqual([100, 30]);
+  });
+
+  describe("com a janela do Dux em segundo plano", () => {
+    const mudarBloco = async (cols: number) => {
+      medida.cols = cols;
+      observados.forEach((mudou) => mudou());
+      await passar(1000);
+    };
+
+    test("outra janela toma o tamanho e devolve: o foco só volta com a pessoa", async () => {
+      const { chamadas, de, lista } = await emUso();
+      campo().focus();
+      await janela(false);
+      await lista(60, 20);
+      await passar(1000);
+      await lista(100, 30);
+      await passar(1000);
+      expect(de("focar").map((d) => d.ganhou)).toEqual([true, false]);
+      await janela(true);
+      tecla("a");
+      await passar();
+      expect(de("focar").map((d) => d.ganhou)).toEqual([true, false, true]);
+      expect(envios(chamadas).slice(3)).toEqual(["digitar"]);
+    });
+
+    test("quem sai logo depois de ativar não volta a ter o foco quando a lista chega", async () => {
+      const { de, emitir, mandar } = await montar();
+      campo().focus();
+      tecla("x");
+      await passar();
+      await mandar({ tipo: "ativa" });
+      await janela(false);
+      await emitir("terminais", [cto, front({ cols: 100, rows: 30 })]);
+      await passar(1000);
+      expect(de("focar").map((d) => d.ganhou)).toEqual([true, false]);
+      await janela(true);
+      expect(de("focar").map((d) => d.ganhou)).toEqual([true, false, true]);
+    });
+
+    test("quem sai enquanto a sessão ativa não ganha o foco nem muda o tamanho", async () => {
+      let pronta!: () => void;
+      const { chamadas } = await montar({ ativar: () => new Promise<void>((ok) => { pronta = ok; }) });
+      campo().focus();
+      tecla("x");
+      await passar();
+      await janela(false);
+      medida.cols = 90;
+      pronta();
+      await passar(1000);
+      expect(envios(chamadas)).toEqual(["ativar", "digitar"]);
+    });
+
+    test("o bloco muda de medida: nada sai, e a próxima tecla acerta", async () => {
+      const { chamadas, de, lista } = await emUso();
+      campo().focus();
+      await janela(false);
+      chamadas.length = 0;
+      await mudarBloco(90);
+      await lista(100, 30);
+      await janela(true);
+      expect(envios(chamadas)).toEqual([]);
+      expect(tamanho()).toEqual([100, 30]);
+      tecla("a");
+      await passar();
+      expect(envios(chamadas)).toEqual(["redimensionar", "focar", "digitar"]);
+      expect(de("redimensionar")).toEqual([{ sessao: 2, cols: 90, rows: 30 }]);
+    });
+
+    test("se o bloco volta à medida de antes, a volta da pessoa é como sempre", async () => {
+      const { chamadas } = await emUso();
+      campo().focus();
+      await janela(false);
+      chamadas.length = 0;
+      await mudarBloco(90);
+      await mudarBloco(100);
+      await janela(true);
+      expect(envios(chamadas)).toEqual(["focar"]);
+    });
+  });
+
+  test("o mouse não manda nada na tela do outro tamanho: o clique só volta ao do bloco", async () => {
+    const { chamadas, lista } = await emUso(MOUSE);
+    const chegou = vi.fn();
+    for (const evento of ["mousedown", "mousemove"]) xterm().element!.addEventListener(evento, chegou);
+    await lista(60, 20);
+    await passar(1000);
+    fireEvent.mouseMove(area());
+    await passar();
+    expect(envios(chamadas)).toEqual([]);
+    fireEvent.mouseDown(area(), { detail: 1 });
+    await passar();
+    expect(chegou).not.toHaveBeenCalled();
+    expect(envios(chamadas)).toEqual(["redimensionar", "focar"]);
+    fireEvent.mouseMove(area());
+    expect(chegou).toHaveBeenCalledTimes(1);
+  });
+
+  test("se a sessão acaba nesse tamanho, o mouse volta a ser da tela", async () => {
+    const { lista, mandar } = await emUso();
+    await lista(60, 20);
+    await passar(1000);
+    await mandar({ tipo: "fim", motivo: "atrasou", mensagem: "A tela ficou para trás. Reabrindo…" });
+    await passar(1500);
+    const chegou = vi.fn();
+    xterm().element!.addEventListener("mousedown", chegou);
+    fireEvent.mouseDown(area(), { detail: 1 });
+    expect(chegou).toHaveBeenCalled();
+  });
+
+  test("o eco atrasado do próprio tamanho não conta", async () => {
+    const { chamadas, lista } = await emUso();
+    const mudar = async (cols: number) => {
+      medida.cols = cols;
+      observados.forEach((mudou) => mudou());
+      await passar(150);
+    };
+    await mudar(90);
+    await mudar(70);
+    await lista(100, 30);
+    // A lista chega ao primeiro tamanho só depois de o segundo sair.
+    await lista(90, 30);
+    await passar(100);
+    expect(tamanho()).toEqual([70, 30]);
+    await lista(70, 30);
+    await passar(1000);
+    expect(tamanho()).toEqual([70, 30]);
+    expect(envios(chamadas)).toEqual(["redimensionar", "redimensionar"]);
+  });
+});
+
+describe("o fim", () => {
+  const fim = (motivo: string, mensagem: string) => ({ tipo: "fim", motivo, mensagem });
+
+  test("o agente terminou: diz e não reabre", async () => {
+    const { de, mandar } = await montar();
+    const antes = de("abrir_terminal").length;
+    await mandar("tchau", fim("terminou", "O agente terminou."));
+    await passar(10_000);
+    expect(screen.getByText("O agente terminou.")).toBeTruthy();
+    expect(linha(0)).toBe("tchau");
+    expect(de("abrir_terminal")).toHaveLength(antes);
+  });
+
+  test("a conexão cai em uso: volta só vendo, e nada é enviado sozinho", async () => {
+    const { chamadas, de, mandar, emitir, ativarTudo } = await montar();
+    await ativarTudo("\x1b[?1000h");
+    campo().focus();
+    await passar();
+    chamadas.length = 0;
+    await emitir("conexao", { ok: false, erro: "caiu" });
+    await mandar(fim("caiu", "Reconectando…"));
+    // Senão, mover o mouse sobre a sessão nova já a ativaria.
+    expect(xterm().modes.mouseTrackingMode).toBe("none");
+    tecla("a");
+    await passar(10_000);
+    expect(screen.getByText("Reconectando…")).toBeTruthy();
+    expect(chamadas).toEqual([]);
+    await emitir("conexao", conectado);
+    await passar(1500);
+    expect(de("abrir_terminal")).toMatchObject([{ observar: true }]);
+    await mandar("de volta");
+    expect(screen.getByText(CAIU)).toBeTruthy();
+    expect(envios(chamadas)).toEqual([]);
+  });
+
+  test.each(["perdido", "caiu", "atrasou"])("%s no meio de uma frase: depois da queda nada chega, nem com o Enter do fim", async (motivo) => {
+    const { chamadas, de, mandar, ativarTudo } = await montar();
+    await ativarTudo();
+    tecla("a");
+    await passar();
+    await mandar(fim(motivo, "Reconectando…"));
+    tecla("b");
+    await passar(1500);
+    expect(screen.getByText(CAIU)).toBeTruthy();
+    for (const key of ["c", "Escape", "Tab"]) tecla(key);
+    espaco();
+    tecla("Enter", { shiftKey: true });
+    colar("resto da frase");
+    await passar();
+    expect(envios(chamadas)).toEqual(["digitar"]);
+    tecla("Enter");
+    await passar();
+    expect(envios(chamadas)).toEqual(["digitar", "ativar"]);
+    expect(de("digitar").map((d) => d.bytes)).toEqual([[97]]);
+    // Retomada, volta a valer como antes.
+    tecla("d");
+    await passar();
+    expect(de("digitar").map((d) => d.bytes)).toEqual([[97], [100]]);
+  });
+
+  test("a queda enquanto ativa também pede a retomada, e uma segunda queda não a esquece", async () => {
+    const ativar = vi.fn().mockRejectedValueOnce({ motivo: "caiu", mensagem: "Reconectando…" });
+    const { de, mandar } = await montar({ ativar });
+    tecla("a");
+    await passar(1500);
+    expect(screen.getByText(CAIU)).toBeTruthy();
+    await mandar(fim("caiu", "Reconectando…"));
+    await passar(5000);
+    expect(screen.getByText(CAIU)).toBeTruthy();
+    tecla("b");
+    await passar();
+    expect(ativar).toHaveBeenCalledTimes(1);
+    await clicar(1);
+    expect(ativar).toHaveBeenCalledTimes(2);
+    expect(de("digitar")).toEqual([]);
+  });
+
+  test("tenta de novo em 1, 2, 5 e 10 s, e recomeça de 1 s depois de abrir", async () => {
+    let falha = false;
+    const { de, mandar } = await montar({ abrir: () => { if (falha) throw { motivo: "caiu", mensagem: "Reconectando…" }; } });
+    const aberturas = () => de("abrir_terminal").length;
+    const antes = aberturas();
+    falha = true;
+    await mandar(fim("caiu", "Reconectando…"));
+    let vezes = 0;
+    for (const s of [1, 2, 5, 10, 10]) {
+      await passar(s * 1000 - 100);
+      expect(aberturas()).toBe(antes + vezes);
+      if (vezes === 4) falha = false;
+      await passar(100);
+      expect(aberturas()).toBe(antes + ++vezes);
+    }
+    await mandar(fim("caiu", "Reconectando…"));
+    await passar(1000);
+    expect(aberturas()).toBe(antes + 6);
+  });
+
+  test("perdido: espera a lista dizer que voltou", async () => {
+    const { de, mandar, emitir } = await montar();
+    const antes = de("abrir_terminal").length;
+    await emitir("terminais", [cto, front({ lost: true })]);
+    await mandar(fim("perdido", "O terminal deste agente caiu."));
+    await passar(10_000);
+    expect(de("abrir_terminal")).toHaveLength(antes);
+    await emitir("terminais", [cto, front()]);
+    await passar(1500);
+    expect(de("abrir_terminal")).toHaveLength(antes + 1);
+  });
+
+  test("a tela ficou para trás: reabre só vendo", async () => {
+    const { de, mandar } = await montar();
+    const antes = de("abrir_terminal").length;
+    await mandar(fim("atrasou", "A tela ficou para trás. Reabrindo…"), "tarde", fim("terminou", "O agente terminou."));
+    expect(screen.getByText("A tela ficou para trás. Reabrindo…")).toBeTruthy();
+    expect(linha(0)).toBe("");
+    await passar(1500);
+    expect(de("abrir_terminal")).toHaveLength(antes + 1);
+    expect(screen.getByText(VENDO)).toBeTruthy();
+  });
+});
+
+describe("quem é", () => {
+  test("abrir pelo Dux leva o foco para a aba, nunca para o campo de digitação", async () => {
+    const { chamadas } = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto, front({ status: "blocked", status_msg: "answer: Pode?" })] }, abrir_terminal: 1 });
+    render(<DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={() => {}} /></DuxProvider>);
+    await passar();
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: /^Abrir terminal: Front/ }));
+      await passar(1000);
+      expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Terminal: Front, login" }));
+      // Uma tecla solta aqui não chega ao agente.
+      for (const key of ["a", "Enter", " "]) fireEvent.keyDown(document.activeElement!, { key });
+      await passar(1000);
+      act(() => (document.activeElement as HTMLElement).blur());
+    }
+    expect(abertos.length).toBeGreaterThan(0);
+    expect(envios(chamadas)).toEqual([]);
+  });
+
+  test.each([
+    ["outro agente no endereço", [cto, front({ created_ms: 8 })]],
+    ["outro nome", [cto, front({ name: "ajudante" })]],
+    ["não está na lista", [cto]],
+  ])("%s: não abre", async (_, lista) => {
+    const { chamadas } = await montar({ lista });
+    expect(screen.getByText("Este agente não existe mais. Feche este bloco.")).toBeTruthy();
+    expect(chamadas.map(([c]) => c)).not.toContain("abrir_terminal");
+  });
+
+  test("um arranjo salvo sem a identidade também não abre", async () => {
+    const { chamadas } = await montar({ alvo: { terminal: "t2" } as never });
+    expect(screen.getByText("Este agente não existe mais. Feche este bloco.")).toBeTruthy();
+    expect(chamadas.map(([c]) => c)).not.toContain("abrir_terminal");
+  });
+
+  test("o endereço passa a ser de outro com o bloco em uso: a sessão fecha", async () => {
+    const { de, emitir, ativarTudo } = await montar();
+    await ativarTudo();
+    await emitir("terminais", [cto, front({ created_ms: 8 })]);
+    await passar();
+    expect(de("fechar_terminal")).toEqual([{ sessao: 2 }]);
+    expect(screen.getByText("Este agente não existe mais. Feche este bloco.")).toBeTruthy();
+  });
+});
+
+describe("nada fica para trás", () => {
+  test("cada sessão aberta é fechada, mesmo se o bloco fecha enquanto ela abre", async () => {
+    const prontas: ((id: number) => void)[] = [];
+    const { de, unmount } = await montar({ abrir: () => new Promise<number>((ok) => prontas.push(ok)) });
+    unmount();
+    // O StrictMode monta duas vezes.
+    expect(prontas).toHaveLength(2);
+    prontas.forEach((ok, i) => ok(i + 1));
+    await passar();
+    expect(de("fechar_terminal")).toEqual([{ sessao: 1 }, { sessao: 2 }]);
+    expect(observados.size).toBe(0);
+  });
+
+  test("aberto, só uma sessão fica de pé; fechado, nenhuma", async () => {
+    const { de, unmount } = await montar();
+    expect(de("fechar_terminal")).toEqual([{ sessao: 1 }]);
+    unmount();
+    await passar();
+    expect(de("fechar_terminal")).toEqual([{ sessao: 1 }, { sessao: 2 }]);
+  });
+});
+
+describe("a saída não é de confiança", () => {
+  test("links: só http(s), só com Ctrl, pelo sistema", async () => {
+    const { de } = await montar();
+    const abrir = vi.spyOn(window, "open");
+    const { activate } = xterm().options.linkHandler!;
+    const clique = (uri: string, ctrlKey: boolean) => activate(new MouseEvent("click", { ctrlKey }), uri, undefined as never);
+    clique("https://exemplo.com/", false);
+    for (const uri of ["file:///C:/x.exe", "javascript:alert(1)", "ms-settings:", "não é link"]) clique(uri, true);
+    expect(de("plugin:opener|open_url")).toEqual([]);
+    clique("https://exemplo.com/", true);
+    expect(de("plugin:opener|open_url")).toMatchObject([{ url: "https://exemplo.com/" }]);
+    expect(abrir).not.toHaveBeenCalled();
+  });
+
+  test("um link que não abre diz o que fazer, com o endereço para copiar", async () => {
+    const { respostas } = await montar();
+    respostas["plugin:opener|open_url"] = () => { throw "sem navegador"; };
+    xterm().options.linkHandler!.activate(new MouseEvent("click", { ctrlKey: true }), "https://exemplo.com/", undefined as never);
+    await passar();
+    expect(screen.getByRole("alert").textContent).toContain("Copie o endereço e abra no navegador.");
+    expect(screen.getByText("https://exemplo.com/")).toBeTruthy();
+  });
+
+  test("não escreve na área de transferência", async () => {
+    const writeText = vi.fn();
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    const { chamadas, mandar, ativarTudo } = await montar();
+    await ativarTudo();
+    await mandar(`\x1b]52;c;${btoa("mal")}\x07ok`);
+    expect(linha(0)).toBe("ok");
+    expect(writeText).not.toHaveBeenCalled();
+    expect(envios(chamadas)).toEqual([]);
+  });
+});

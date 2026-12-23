@@ -1,0 +1,833 @@
+.bloco {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--e2);
+  /* O anel de foco não encosta na borda. */
+  scroll-padding: calc(var(--anel) + var(--anel-fora));
+}
+
+/* `:where`: qualquer classe abaixo vale mais. */
+.bloco :where(h2, h3, h4, p, ul) {
+  font-size: inherit;
+  margin: 0;
+}
+
+.bloco :where(h2, h3, h4) {
+  line-height: var(--altura-titulo);
+}
+
+.bloco :where(ul) {
+  list-style: none;
+  padding: 0;
+}
+
+.menor {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.so-leitor {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.cabecalho {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1) var(--e2);
+  justify-content: space-between;
+  margin-bottom: var(--e2);
+}
+
+.botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1);
+}
+
+/* Só o que responde à pessoa que espera tem a cor de destaque. */
+.bloco button[data-responde]:not([aria-disabled="true"]) {
+  background: var(--destaque);
+  border-color: transparent;
+  color: var(--sobre-destaque);
+  font-weight: var(--peso-forte);
+}
+
+.bloco button[data-responde]:not([aria-disabled="true"]):hover {
+  background: var(--destaque-mouse);
+}
+
+.bloco button[data-responde]:not([aria-disabled="true"]):active {
+  background: var(--destaque-apertado);
+}
+
+[role="alert"] .titulo {
+  color: var(--ruim);
+  font-weight: var(--peso-forte);
+}
+
+/* Uma frase solta não encosta no que vem depois. */
+[role="alert"] + p,
+.times > p {
+  margin-bottom: var(--e2);
+}
+
+[role="alert"] button {
+  margin-top: var(--e1);
+}
+
+/* O estado sempre está escrito: a cor só reforça. */
+.estado {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  font-weight: var(--peso-forte);
+}
+
+.estado[data-estado="entregue"] {
+  color: var(--ok);
+}
+
+.estado[data-estado="falhou"] {
+  color: var(--ruim);
+}
+
+.estado[data-estado="esperando você"] {
+  background: var(--destaque);
+  border-radius: var(--canto-menor);
+  color: var(--sobre-destaque);
+  display: inline-block;
+  padding-inline: var(--e1);
+}
+
+.estado[data-estado="esperando você"]::first-letter {
+  text-transform: uppercase;
+}
+
+/* Esperando você. */
+.situacao {
+  align-items: center;
+  display: flex;
+  gap: var(--e2);
+}
+
+.situacao img {
+  height: var(--polvo);
+}
+
+.bloco section:not(.time) h2 {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  font-weight: var(--peso-forte);
+}
+
+.bloco section + section {
+  margin-top: var(--e3);
+}
+
+.pedido {
+  background: var(--superficie);
+  border-radius: var(--canto);
+  display: grid;
+  gap: var(--e1);
+  margin-top: var(--e1);
+  padding: var(--e2);
+  transition: background-color var(--rapido);
+}
+
+.pedido.abre {
+  cursor: pointer;
+}
+
+.pedido.abre:hover {
+  background: var(--linha);
+}
+
+.quem {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e2);
+  justify-content: space-between;
+}
+
+.quem h3 {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--t-texto);
+  font-weight: 400;
+  gap: 0 var(--e1);
+  /* A hora desce antes de a maior palavra do nome quebrar no meio, e só quebra a que não cabe na linha inteira. */
+  flex: 1 1 min-content;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.quem h3 > * {
+  min-width: 0;
+}
+
+.quem b {
+  font-weight: var(--peso-titulo);
+}
+
+.quem > .menor {
+  flex: none;
+}
+
+.pergunta {
+  font-size: var(--t-pergunta);
+  font-weight: var(--peso-forte);
+}
+
+/* Vazia, ela só não abre espaço: uma região que nasce junto com o texto não é lida. */
+.pedido [role="status"]:empty {
+  margin-top: calc(-1 * var(--e1));
+}
+
+.recusa {
+  background: var(--fundo);
+  border: var(--traco) solid var(--tinta);
+  border-radius: var(--canto-menor);
+  font-weight: var(--peso-forte);
+  inset: var(--e1) var(--e1) auto;
+  margin: 0;
+  padding: var(--e1) var(--e2);
+  position: absolute;
+}
+
+.recusa[data-embaixo="true"] {
+  inset-block: auto var(--e1);
+}
+
+/* Continua na árvore, sem cobrir nada. */
+.recusa:empty {
+  border: 0;
+  padding: 0;
+}
+
+/* Poucas linhas de altura (a janela mínima com a maior letra): a primeira resposta vale mais que o nome do grupo e as folgas. */
+@container conteudo (max-height: 13em) {
+  .bloco:has(.pedido) {
+    /* A folga menor de "Compacto". */
+    --e1: 4px;
+    padding-top: var(--e1);
+    /* Senão o nome escondido rola o bloco por fora. Aqui, e não na seção: o lugar dos botões é medido até o bloco. */
+    position: relative;
+  }
+
+  .bloco section:not(.time) h2 {
+    clip-path: inset(50%);
+    position: absolute;
+  }
+
+  .pedido {
+    margin-top: 0;
+    padding-top: var(--e1);
+  }
+}
+
+.modelos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1);
+}
+
+:is(.modelos, .modelos > p) {
+  width: 100%;
+}
+
+/* Limites. */
+.modelo {
+  display: flex;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  gap: 0 var(--e2);
+  justify-content: space-between;
+}
+
+.modelo + .modelo {
+  margin-top: var(--e2);
+}
+
+.modelo .nome {
+  font-weight: var(--peso-forte);
+}
+
+.modelo .usos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e2);
+}
+
+.modelo > :nth-child(n + 3) {
+  color: var(--tinta-2);
+  width: 100%;
+}
+
+/* Times: a largura do bloco decide o formato, não a da janela. */
+.times {
+  container: times / inline-size;
+}
+
+.time {
+  column-gap: var(--e1);
+  display: grid;
+  grid-template-columns: var(--lider) var(--chave-largura) minmax(0, 1fr);
+}
+
+.bloco p + .time {
+  margin-top: var(--e2);
+}
+
+.bloco .time + .time {
+  margin-top: calc(2 * var(--e3));
+}
+
+/* O mais alto dos dois dá a altura da chave, e o outro fica no meio dela, onde está o bico. */
+.lider,
+.tarefas {
+  align-self: center;
+  display: grid;
+  gap: var(--e1);
+}
+
+.tarefas > ul {
+  display: grid;
+  gap: var(--e1);
+}
+
+.bloco .time h2 {
+  color: var(--tinta);
+  font-size: var(--t-time);
+  font-weight: var(--peso-titulo);
+}
+
+.resumo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
+}
+
+:is(.tarefas, .tarefas > ul) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.vistas {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e2);
+  padding-inline: var(--e2);
+}
+
+/* A chave: só os traços esticam. A mudança de cor é o único movimento. */
+.chave {
+  align-items: center;
+  color: var(--borda);
+  display: flex;
+  flex-direction: column;
+  transition: color var(--chave);
+}
+
+.time[data-espera] > .chave {
+  color: var(--destaque);
+}
+
+.chave svg {
+  display: block;
+  fill: none;
+  flex: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: var(--chave-traco);
+  width: var(--chave-largura);
+}
+
+.chave > :last-child {
+  transform: scaleY(-1);
+}
+
+.chave i {
+  background: currentColor;
+  flex: 1;
+  width: var(--chave-traco);
+}
+
+.tarefa {
+  --recuo: var(--e2);
+}
+
+/* O nome é o botão que abre, e a linha toda vale o clique. */
+.linha {
+  --seta: calc(var(--t-tarefa) * 0.625);
+  align-items: baseline;
+  border-radius: var(--canto);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e2);
+  justify-content: space-between;
+  padding: var(--e1) var(--recuo);
+  position: relative;
+  transition: background-color var(--rapido);
+}
+
+.linha:hover {
+  background: var(--linha);
+}
+
+/* Sobre o fundo de quando o mouse passa, a cor do estado perderia contraste. */
+.linha:hover .estado:not([data-estado="esperando você"]),
+.linha:hover .menor {
+  color: var(--tinta);
+}
+
+.linha h3 {
+  flex: 1 1 10ch;
+}
+
+.bloco .linha h3 > button {
+  align-items: baseline;
+  background: none;
+  border: 0;
+  display: flex;
+  font-size: var(--t-tarefa);
+  font-weight: var(--peso-forte);
+  gap: var(--e1);
+  min-height: 0;
+  padding: 0;
+  text-align: start;
+}
+
+.linha h3 > button::after {
+  border-radius: var(--canto);
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.linha h3 > button:focus-visible {
+  outline: none;
+}
+
+.linha h3 > button:focus-visible::after {
+  outline: var(--anel) solid var(--tinta);
+  outline-offset: var(--anel-fora);
+}
+
+.situacao-tarefa {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
+}
+
+.fechada {
+  width: 100%;
+}
+
+/* Até duas linhas: o texto inteiro fica a um clique. */
+.cortado {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.retorno {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e2);
+  justify-content: space-between;
+}
+
+.retorno > p {
+  flex: 1 1 20ch;
+}
+
+.retorno .hora {
+  flex: none;
+}
+
+.seta {
+  fill: none;
+  flex: none;
+  height: var(--seta);
+  stroke: var(--tinta-2);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  transition: transform var(--rapido);
+  width: var(--seta);
+}
+
+[aria-expanded="true"] > .seta {
+  transform: rotate(90deg);
+}
+
+.motivo {
+  width: 100%;
+}
+
+/* Embaixo do nome, e não da seta. */
+.fechada,
+.motivo {
+  padding-left: calc(var(--seta) + var(--e1));
+}
+
+.novo {
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto-menor);
+  font-size: var(--t-detalhe);
+  font-weight: var(--peso-titulo);
+  padding-inline: var(--e1);
+}
+
+.bloco .tarefa h4 {
+  font-size: var(--t-texto);
+  font-weight: var(--peso-forte);
+}
+
+.tarefa > div:not(.linha) {
+  margin: var(--e2) var(--recuo) 0;
+}
+
+.papeis {
+  background: var(--superficie);
+  border-radius: var(--canto);
+  display: grid;
+  gap: var(--e3);
+  margin: var(--e1) 0;
+}
+
+.bloco .papeis {
+  padding: var(--e2);
+}
+
+.papel {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
+}
+
+.papel b {
+  font-weight: var(--peso-forte);
+}
+
+.papel .hora {
+  margin-inline-start: auto;
+}
+
+.papeis .botoes {
+  gap: 0 var(--e2);
+}
+
+.bloco button[data-texto] {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+}
+
+/* A forma dos times: as chaves são o padrão. */
+:is([data-forma="cartoes"], [data-forma="linhas"]) .chave {
+  display: none;
+}
+
+:is([data-forma="cartoes"], [data-forma="linhas"]) .time {
+  grid-template-columns: var(--lider) minmax(0, 1fr);
+  column-gap: var(--e3);
+}
+
+[data-forma="cartoes"] .time {
+  background: var(--superficie);
+  border-radius: var(--canto);
+  padding: var(--e2);
+}
+
+[data-forma="cartoes"] .papeis {
+  background: var(--fundo);
+}
+
+[data-forma="linhas"] .tarefas {
+  align-content: center;
+  align-self: stretch;
+  border-inline-start: var(--traco) solid var(--borda);
+  padding-inline-start: var(--e2);
+}
+
+/* Uma variável não vale aqui. */
+@container times (max-width: 520px) {
+  .time,
+  :is([data-forma="cartoes"], [data-forma="linhas"]) .time {
+    grid-template-columns: var(--chave-largura) minmax(0, 1fr);
+    row-gap: var(--e1);
+  }
+
+  .lider {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--e1) var(--e2);
+    grid-column: 1 / -1;
+  }
+
+  .lider h2 {
+    width: 100%;
+  }
+
+  :is([data-forma="cartoes"], [data-forma="linhas"]) .tarefas {
+    grid-column: 1 / -1;
+  }
+
+  /* O nome está em cima, não ao lado. */
+  .chave .bico {
+    display: none;
+  }
+
+  .tarefa {
+    --recuo: var(--e1);
+  }
+}
+
+.origem {
+  flex: 1 1 20ch;
+}
+
+/* O Markdown de um relatório. */
+.texto {
+  max-width: 70ch;
+}
+
+.bloco .texto > * {
+  margin-block: var(--e1);
+}
+
+.bloco .texto :is(h3, h4, h5, h6) {
+  font-size: var(--t-texto);
+  font-weight: var(--peso-forte);
+  margin-block: var(--e3) var(--e1);
+}
+
+.bloco .texto h3 {
+  font-size: var(--t-time);
+  font-weight: var(--peso-titulo);
+}
+
+.bloco .texto h4 {
+  font-size: var(--t-tarefa);
+}
+
+.bloco .texto :is(ul, ol) {
+  list-style: revert;
+  padding-inline-start: var(--e3);
+}
+
+.bloco .texto :is(code, pre) {
+  font-family: var(--letra-codigo);
+  font-size: var(--t-detalhe);
+}
+
+.bloco .texto pre {
+  background: var(--superficie);
+  border-radius: var(--canto-menor);
+  padding: var(--e2);
+}
+
+.bloco .texto :is(pre, .tabela) {
+  overflow: auto;
+}
+
+.bloco .texto table {
+  border-collapse: collapse;
+}
+
+.bloco .texto :is(th, td) {
+  border: var(--traco) solid var(--borda);
+  font-variant-numeric: tabular-nums;
+  min-width: 6ch;
+  padding: var(--e1) var(--e2);
+  text-align: start;
+}
+
+.bloco .texto button {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: inline;
+  font: inherit;
+  min-height: 0;
+  padding: 0;
+  text-decoration: underline;
+}
+
+/* Um relatório sem formatação. */
+.bloco > pre {
+  font-family: var(--letra-codigo);
+  font-size: var(--t-detalhe);
+  white-space: pre-wrap;
+}
+
+/* O xterm decide o tamanho de dentro; em observação ele pode ser maior que o bloco. */
+.bloco.terminal {
+  background: var(--fundo);
+  color: var(--tinta);
+  /* Grafite nos dois temas: os agentes escolhem as próprias cores para fundo escuro. */
+  color-scheme: dark;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Sempre duas linhas: com o texto curto de "Ativando…", o terminal mudaria de tamanho à toa. */
+.bloco.terminal > .cabecalho {
+  display: block;
+  margin: 0;
+}
+
+.terminal > .cabecalho span {
+  margin-inline-end: var(--e1);
+}
+
+.terminal > .tela {
+  flex: 1;
+  margin-top: var(--e1);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.terminal > .tela.vendo {
+  overflow: auto;
+}
+
+/* Aparência. */
+.ajuste {
+  border: 0;
+  margin: 0 0 var(--e3);
+  min-width: 0;
+  padding: 0;
+}
+
+.ajuste legend {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  font-weight: var(--peso-forte);
+  margin-bottom: var(--e1);
+  padding: 0;
+}
+
+.opcoes,
+.outra {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1);
+}
+
+.outra {
+  margin-top: var(--e1);
+}
+
+.opcoes label {
+  align-items: center;
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto-menor);
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  gap: var(--e1);
+  min-height: var(--controle);
+  padding: var(--e1) var(--e2);
+  transition: background-color var(--rapido);
+}
+
+.opcoes label:hover {
+  background: var(--linha);
+}
+
+/* Uma escolha marcada não espera ninguém: não usa o destaque. */
+.opcoes label:has(:checked) {
+  background: var(--superficie);
+  border-color: var(--tinta);
+}
+
+.opcoes input {
+  accent-color: var(--tinta);
+  margin: 0;
+}
+
+/* O anel fica em volta da opção inteira. */
+.opcoes input:focus-visible {
+  outline: none;
+}
+
+.opcoes label:has(:focus-visible) {
+  outline: var(--anel) solid var(--tinta);
+  outline-offset: var(--anel-fora);
+}
+
+.amostra {
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
+  box-sizing: border-box;
+  height: var(--t-time);
+  width: var(--t-time);
+}
+
+.amostra[data-destaque] {
+  background: var(--destaque);
+  border-color: transparent;
+  border-radius: 50%;
+}
+
+/* Só um canto: num quadrado inteiro deste tamanho, "suaves" e "redondos" seriam o mesmo círculo. */
+.amostra[data-cantos] {
+  border-color: var(--tinta-2);
+  border-radius: var(--canto) 0 0;
+  border-width: var(--anel-fora) 0 0 var(--anel-fora);
+}
+
+/* A conta do `--t-texto`, que no `:root` já foi feita com o tamanho da janela. */
+.exemplo {
+  font-family: var(--letra);
+  font-size: calc(0.9375rem * var(--tamanho));
+}
+
+.outra label {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1);
+  max-width: 100%;
+}
+
+.outra input {
+  background: var(--fundo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto-menor);
+  box-sizing: border-box;
+  color: var(--tinta);
+  font: inherit;
+  min-height: var(--controle);
+  min-width: 0;
+  padding: var(--e1);
+}
+
+.outra input[type="color"] {
+  cursor: pointer;
+  padding: var(--anel-fora);
+  width: calc(2 * var(--controle));
+}

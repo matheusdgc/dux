@@ -1,0 +1,641 @@
+//! O que a interface mostra além dos terminais: projetos, tarefas dos times e limites dos modelos.
+
+pub mod estado;
+pub mod observador;
+pub mod projetos;
+pub mod scripts;
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+use tokio::sync::{Notify, mpsc, watch};
+use tokio::time::{MissedTickBehavior, interval};
+
+use crate::hc::terminais::Terminal;
+use observador::observar;
+use scripts::ErroScript;
+
+const RELER_LIMITES: Duration = Duration::from_secs(5 * 60);
+
+/// Em segundos, com a fração: o `mtime` das tarefas também a tem.
+pub fn agora() -> f64 {
+    UNIX_EPOCH.elapsed().unwrap_or_default().as_secs_f64()
+}
+
+fn ou_erro(lido: Result<Value, ErroScript>) -> Value {
+    lido.unwrap_or_else(|e| json!({"erro": e.to_string()}))
+}
+
+/// O que, nos terminais, indica que uma tarefa pode ter andado: `turn`, `finished` e `status`.
+fn andamento(terminais: &[Terminal]) -> BTreeMap<String, (String, Option<String>, u64)> {
+    let chave = |t: &Terminal| (t.state.clone(), t.status.clone(), t.turn);
+    terminais
+        .iter()
+        .map(|t| (t.address.clone(), chave(t)))
+        .collect()
+}
+
+/// Lê as tarefas ao abrir e depois só quando algo indica mudança: um arquivo dos times, um terminal,
+/// a lista de pastas ou o `gatilho`. Emite o objeto que o `rodar` deu, com a hora em `lido_em`. Termina
+/// quando some quem manda as pastas ou os terminais.
+pub async fn seguir_tarefas<Fut>(
+    mut pastas: watch::Receiver<Vec<String>>,
+    mut terminais: watch::Receiver<Vec<Terminal>>,
+    gatilho: &Notify,
+    rodar: impl Fn(Vec<String>) -> Fut,
+    emitir: impl Fn(Value),
+) where
+    Fut: Future<Output = Result<Value, ErroScript>>,
+{
+    let atuais = pastas.clone();
+    let vigiar = |pastas: &[String]| observar(pastas.iter().map(Into::into).collect());
+    let mudancas = async {
+        let mut arquivos = vigiar(&pastas.borrow_and_update());
+        let mut antes = andamento(&terminais.borrow_and_update());
+        loop {
+            tokio::select! {
+                Some(()) = arquivos.recv() => {}
+                viva = pastas.changed() => {
+                    if viva.is_err() {
+                        return;
+                    }
+                    arquivos = vigiar(&pastas.borrow_and_update());
+                }
+                viva = terminais.changed() => {
+                    if viva.is_err() {
+                        return;
+                    }
+                    let depois = andamento(&terminais.borrow_and_update());
+                    if depois == antes {
+                        continue;
+                    }
+                    antes = depois;
+                }
+            }
+            gatilho.notify_one();
+        }
+    };
+    let leituras = async {
+        loop {
+            let pastas = atuais.borrow().clone();
+            // Antes de rodar: o que for entregue daí em diante pode não estar no resultado.
+            let lido_em = agora();
+            let lido = rodar(pastas).await;
+            emitir(ou_erro(lido.map(|mut tarefas| {
+                tarefas["lido_em"] = json!(lido_em);
+                tarefas
+            })));
+            // O `Notify` guarda no máximo um aviso: uma rajada durante a leitura vira uma só a mais.
+            gatilho.notified().await;
+        }
+    };
+    // `biased`: já vigia as pastas antes da primeira leitura, para nada mudar entre as duas.
+    tokio::select! {
+        biased;
+        _ = mudancas => {}
+        _ = leituras => {}
+    }
+}
+
+/// O último valor de um script e o erro da última leitura, se falhou.
+#[derive(Default)]
+struct Lido {
+    valor: Value,
+    erro: Option<String>,
+}
+
+impl Lido {
+    /// Um erro não apaga o que já se sabia.
+    fn guardar(&mut self, lido: Result<Value, ErroScript>) {
+        match lido {
+            Ok(valor) => (self.valor, self.erro) = (valor, None),
+            Err(e) => self.erro = Some(e.to_string()),
+        }
+    }
+}
+
+/// Lê o uso e as pendências ao abrir, a cada 5 min e quando o `gatilho` pede; um aviso de `pausas`
+/// relê só as pendências. Cada um chega por si: o uso demora e pode falhar sem segurar o outro.
+pub async fn seguir_limites<Uso, Pendentes>(
+    mut pausas: mpsc::Receiver<()>,
+    gatilho: &Notify,
+    uso: impl Fn() -> Uso,
+    pendentes: impl Fn() -> Pendentes,
+    emitir: impl Fn(Value),
+) where
+    Uso: Future<Output = Result<Value, ErroScript>>,
+    Pendentes: Future<Output = Result<Value, ErroScript>>,
+{
+    let (ler_uso, ler_pendentes) = (Notify::new(), Notify::new());
+    let lidos = Mutex::new([Lido::default(), Lido::default()]);
+    let contar = |qual: usize, lido| {
+        let mut lidos = lidos.lock().unwrap();
+        lidos[qual].guardar(lido);
+        let [uso, pendentes] = &*lidos;
+        let mut erros: Vec<_> = lidos.iter().filter_map(|l| l.erro.as_deref()).collect();
+        erros.dedup();
+        let erro = (!erros.is_empty()).then(|| erros.join(" "));
+        emitir(json!({"uso": uso.valor, "pendentes": pendentes.valor, "erro": erro}));
+    };
+    let pedidos = async {
+        // O primeiro toque vem na hora: é a leitura ao abrir.
+        let mut relogio = interval(RELER_LIMITES);
+        relogio.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                Some(()) = pausas.recv() => {}
+                _ = relogio.tick() => ler_uso.notify_one(),
+                _ = gatilho.notified() => ler_uso.notify_one(),
+            }
+            ler_pendentes.notify_one();
+        }
+    };
+    let leituras_uso = async {
+        loop {
+            ler_uso.notified().await;
+            contar(0, uso().await);
+        }
+    };
+    let leituras_pendentes = async {
+        loop {
+            ler_pendentes.notified().await;
+            contar(1, pendentes().await);
+        }
+    };
+    tokio::join!(pedidos, leituras_uso, leituras_pendentes);
+}
+
+/// A pasta de dados do herdr-core, pela regra do `herdr-uso`: `HERDR_CORE_DIR` ou `herdr-core` na
+/// pasta de configuração da pessoa.
+pub fn pasta_core(
+    var: impl Fn(&str) -> Option<OsString>,
+    config: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let core = var("HERDR_CORE_DIR").filter(|c| !c.is_empty());
+    let padrao = || {
+        Some(
+            var("APPDATA")
+                .map(PathBuf::from)
+                .or(config)?
+                .join("herdr-core"),
+        )
+    };
+    core.map(PathBuf::from).or_else(padrao)
+}
+
+#[cfg(test)]
+pub(crate) mod teste {
+    use std::fs;
+    use std::ops::Deref;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use serde_json::{Value, json};
+
+    use crate::hc::terminais::{Terminais, Terminal};
+
+    /// Uma pasta temporária só do teste, apagada no fim.
+    pub struct Pasta(PathBuf);
+
+    impl Pasta {
+        pub fn nova() -> Pasta {
+            static PROXIMA: AtomicU32 = AtomicU32::new(0);
+            let n = PROXIMA.fetch_add(1, Ordering::Relaxed);
+            let pasta = std::env::temp_dir().join(format!("dux-teste-{}-{n}", std::process::id()));
+            fs::create_dir_all(&pasta).unwrap();
+            Pasta(pasta)
+        }
+    }
+
+    impl Deref for Pasta {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Pasta {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Um terminal vivo com os campos dados por cima.
+    pub fn terminal(campos: Value) -> Terminal {
+        let mut registro = json!({"address": "t1", "state": "live"});
+        let campos = campos.as_object().unwrap().clone();
+        registro.as_object_mut().unwrap().extend(campos);
+        Terminais::da_foto(&json!({"terminals": [registro]}))
+            .lista()
+            .remove(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::fs;
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tokio::time::{Instant, sleep, timeout};
+
+    use super::observador::observar_pasta;
+    use super::teste::{Pasta, terminal};
+    use super::*;
+
+    const SEGUNDO: Duration = Duration::from_secs(1);
+
+    #[tokio::test(start_paused = true)]
+    async fn rajada_vira_uma_leitura_a_mais() {
+        let (_pastas, pastas) = watch::channel(vec![]);
+        let (terminais, ouvir) = watch::channel(vec![]);
+        let gatilho = Notify::new();
+        let (vezes, juntas) = (Cell::new(0), Cell::new(0));
+        let rodar = |_| async {
+            vezes.set(vezes.get() + 1);
+            juntas.set(juntas.get() + 1);
+            assert_eq!(juntas.get(), 1, "duas leituras ao mesmo tempo");
+            sleep(SEGUNDO).await;
+            juntas.set(juntas.get() - 1);
+            Ok(json!({"runs": []}))
+        };
+        let rajada = async {
+            sleep(SEGUNDO / 10).await;
+            for turn in 1..=20 {
+                terminais.send_replace(vec![terminal(json!({"turn": turn}))]);
+                gatilho.notify_one();
+                sleep(SEGUNDO / 100).await;
+            }
+            assert_eq!(vezes.get(), 1);
+            // Bem depois, para mostrar que não há laço fixo.
+            sleep(SEGUNDO * 3600).await;
+        };
+        tokio::select! {
+            _ = seguir_tarefas(pastas, ouvir, &gatilho, rodar, |_| {}) => panic!("parou"),
+            _ = rajada => {}
+        }
+        assert_eq!(vezes.get(), 2);
+    }
+
+    #[tokio::test]
+    async fn as_tarefas_dizem_quando_a_leitura_comecou() {
+        let (_pastas, pastas) = watch::channel(vec![]);
+        let (_terminais, terminais) = watch::channel(vec![]);
+        let gatilho = Notify::new();
+        let comecos = RefCell::new(Vec::new());
+        let rodar = |_| {
+            comecos.borrow_mut().push(agora());
+            let primeira = comecos.borrow().len() == 1;
+            async move {
+                sleep(SEGUNDO / 5).await;
+                if primeira {
+                    return Ok(json!({"runs": []}));
+                }
+                Err(ErroScript::Tempo)
+            }
+        };
+        let emitidos = RefCell::new(Vec::new());
+        let antes = agora();
+        let duas = async {
+            while emitidos.borrow().len() < 2 {
+                gatilho.notify_one();
+                sleep(SEGUNDO / 50).await;
+            }
+        };
+        tokio::select! {
+            _ = seguir_tarefas(pastas, terminais, &gatilho, rodar, |v| emitidos.borrow_mut().push(v)) => panic!("parou"),
+            _ = duas => {}
+        }
+        let emitidos = emitidos.borrow();
+        let lido_em = emitidos[0]["lido_em"].as_f64().expect("falta a hora");
+        assert!(
+            antes <= lido_em && lido_em <= comecos.borrow()[0],
+            "{lido_em}"
+        );
+        // Uma falha não traz hora: vale a da leitura que está na tela.
+        assert!(emitidos[1]["erro"].is_string());
+        assert_eq!(emitidos[1].get("lido_em"), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn o_que_pede_leitura() {
+        let (mudar_pastas, pastas) = watch::channel(vec!["C:/projetos/loja".to_owned()]);
+        let (terminais, ouvir) = watch::channel(vec![terminal(json!({}))]);
+        let gatilho = Notify::new();
+        let lidas = RefCell::new(Vec::new());
+        let rodar = |pastas: Vec<String>| {
+            lidas.borrow_mut().push(pastas.len());
+            async { Ok(json!({"runs": []})) }
+        };
+        let passos = async {
+            let mudar = async |campos: Value| {
+                terminais.send_replace(vec![terminal(campos)]);
+                sleep(SEGUNDO).await;
+                lidas.borrow().len()
+            };
+            sleep(SEGUNDO).await;
+            assert_eq!(lidas.borrow().len(), 1, "ao abrir");
+            assert_eq!(mudar(json!({"cols": 90, "name": "x"})).await, 1);
+            assert_eq!(mudar(json!({"turn": 1})).await, 2);
+            let status = json!({"turn": 1, "status": {"state": "working"}});
+            assert_eq!(mudar(status).await, 3);
+            assert_eq!(mudar(json!({"turn": 1, "state": "finished"})).await, 4);
+            mudar_pastas.send_modify(|p| p.push("C:/projetos/padaria".into()));
+            sleep(SEGUNDO).await;
+        };
+        tokio::select! {
+            _ = seguir_tarefas(pastas, ouvir, &gatilho, rodar, |_| {}) => panic!("parou"),
+            _ = passos => {}
+        }
+        assert_eq!(*lidas.borrow(), [1, 1, 1, 1, 2]);
+    }
+
+    #[tokio::test]
+    async fn arquivo_novo_pede_leitura() {
+        let loja = Pasta::nova();
+        fs::create_dir_all(loja.join(".herdr/runs")).unwrap();
+        let (_pastas, pastas) = watch::channel(vec![loja.to_str().unwrap().to_owned()]);
+        let (_terminais, terminais) = watch::channel(vec![]);
+        let gatilho = Notify::new();
+        let vezes = Cell::new(0);
+        let emitir = |_| {
+            vezes.set(vezes.get() + 1);
+            if vezes.get() == 1 {
+                fs::write(loja.join(".herdr/runs/a.md"), "x").unwrap();
+            }
+        };
+        let rodar = |_| async { Ok(json!({"runs": []})) };
+        let ate_a_segunda = async {
+            while vezes.get() < 2 {
+                sleep(SEGUNDO / 50).await;
+            }
+        };
+        timeout(SEGUNDO * 5, async {
+            tokio::select! {
+                _ = seguir_tarefas(pastas, terminais, &gatilho, rodar, emitir) => panic!("parou"),
+                _ = ate_a_segunda => {}
+            }
+        })
+        .await
+        .expect("o arquivo novo não pediu leitura");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tarefas_com_erro_e_de_novo() {
+        let (fechar, pastas) = watch::channel(vec![]);
+        let (_terminais, terminais) = watch::channel(vec![]);
+        let gatilho = Notify::new();
+        let vistos = RefCell::new(Vec::new());
+        let rodar = |_| {
+            let primeira = vistos.borrow().is_empty();
+            async move {
+                match primeira {
+                    true => Err(ErroScript::Tempo),
+                    false => Ok(json!({"runs": [{"run": "r1"}]})),
+                }
+            }
+        };
+        let de_novo = async {
+            sleep(SEGUNDO).await;
+            gatilho.notify_one();
+            sleep(SEGUNDO).await;
+            drop(fechar);
+        };
+        let emitir = |v| vistos.borrow_mut().push(v);
+        // Sem quem mande as pastas, o app está fechando: termina em vez de girar em falso.
+        tokio::join!(
+            seguir_tarefas(pastas, terminais, &gatilho, rodar, emitir),
+            de_novo
+        );
+        let erro = ErroScript::Tempo.to_string();
+        let vistos = vistos.borrow();
+        assert_eq!(vistos.len(), 2);
+        assert_eq!(vistos[0], json!({"erro": erro}));
+        assert_eq!(vistos[1]["runs"], json!([{"run": "r1"}]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn limites_ao_abrir_e_a_cada_5_min() {
+        let inicio = Instant::now();
+        let (avisar, pausas) = mpsc::channel(1);
+        let gatilho = Notify::new();
+        let (usos, pendencias) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let anotar = |onde: &RefCell<Vec<u64>>| {
+            onde.borrow_mut().push(inicio.elapsed().as_secs());
+            async { Ok(json!([])) }
+        };
+        let passos = async {
+            sleep(SEGUNDO * 100).await;
+            avisar.send(()).await.unwrap();
+            sleep(SEGUNDO * 210).await;
+            gatilho.notify_one();
+            sleep(SEGUNDO * 400).await;
+        };
+        tokio::select! {
+            _ = seguir_limites(pausas, &gatilho, || anotar(&usos), || anotar(&pendencias), |_| {}) => panic!("parou"),
+            _ = passos => {}
+        }
+        // A mudança nas pausas não adia nem adianta o uso.
+        assert_eq!(*usos.borrow(), [0, 300, 310, 600]);
+        assert_eq!(*pendencias.borrow(), [0, 100, 300, 310, 600]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn erro_de_um_nao_esconde_o_outro() {
+        let (avisar, pausas) = mpsc::channel(1);
+        let gatilho = Notify::new();
+        let (usos, pendencias) = (Cell::new(0), Cell::new(0));
+        let vistos = RefCell::new(Vec::new());
+        // Cada leitura dá o próximo da lista.
+        let uso = || {
+            usos.set(usos.get() + 1);
+            let n = usos.get();
+            async move {
+                sleep(SEGUNDO).await;
+                if n == 1 {
+                    Err(ErroScript::Tempo)
+                } else {
+                    Ok(json!(["uso"]))
+                }
+            }
+        };
+        let pendentes = || {
+            pendencias.set(pendencias.get() + 1);
+            let n = pendencias.get();
+            async move {
+                if n == 3 {
+                    Err(ErroScript::NaoEncontrado)
+                } else {
+                    Ok(json!([n]))
+                }
+            }
+        };
+        let passos = async {
+            sleep(SEGUNDO * 2).await;
+            avisar.send(()).await.unwrap();
+            sleep(SEGUNDO).await;
+            gatilho.notify_one();
+            sleep(SEGUNDO * 2).await;
+        };
+        tokio::select! {
+            _ = seguir_limites(pausas, &gatilho, uso, pendentes, |v| vistos.borrow_mut().push(v)) => panic!("parou"),
+            _ = passos => {}
+        }
+        let (tempo, ausente) = (
+            ErroScript::Tempo.to_string(),
+            ErroScript::NaoEncontrado.to_string(),
+        );
+        let esperado = [
+            json!({"uso": null, "pendentes": [1], "erro": null}),
+            json!({"uso": null, "pendentes": [1], "erro": tempo}),
+            json!({"uso": null, "pendentes": [2], "erro": tempo}),
+            // O que já se sabia continua na tela, com o erro do lado.
+            json!({"uso": null, "pendentes": [2], "erro": format!("{tempo} {ausente}")}),
+            json!({"uso": ["uso"], "pendentes": [2], "erro": ausente}),
+        ];
+        assert_eq!(*vistos.borrow(), esperado);
+    }
+
+    /// `pendentes` lista os arquivos de `pausas`, ao lado dele; sem argumento, roda `uso`.
+    fn herdr_uso_falso(core: &Pasta, uso: &str) -> PathBuf {
+        let caminho = core.join("falso.py");
+        let codigo = format!(
+            "import json, sys, time
+from pathlib import Path
+core = Path(sys.argv[0]).parent
+if sys.argv[1:] == ['pendentes']:
+    print(json.dumps(sorted(f.stem for f in (core / 'pausas').glob('*.json'))))
+else:
+    open(core / 'usos', 'a').write('x')
+    {uso}"
+        );
+        fs::write(&caminho, codigo).unwrap();
+        caminho
+    }
+
+    /// Segue os limites de `core` com scripts de verdade até `passos` acabar.
+    async fn com_falso(
+        core: &Pasta,
+        uso: &str,
+        passos: impl AsyncFn(&mut mpsc::UnboundedReceiver<Value>),
+    ) {
+        let script = herdr_uso_falso(core, uso);
+        let (tx, mut vistos) = mpsc::unbounded_channel();
+        let gatilho = Notify::new();
+        let seguir = seguir_limites(
+            observar_pasta(core.join("pausas")),
+            &gatilho,
+            || scripts::uso_por(&script),
+            || scripts::pendentes_por(&script),
+            |v| tx.send(v).unwrap(),
+        );
+        tokio::select! {
+            _ = seguir => panic!("parou"),
+            _ = passos(&mut vistos) => {}
+        }
+    }
+
+    /// Espera a emissão que `serve`, até `prazo`.
+    async fn ate(
+        vistos: &mut mpsc::UnboundedReceiver<Value>,
+        prazo: Duration,
+        serve: impl Fn(&Value) -> bool,
+    ) -> Value {
+        timeout(prazo, async {
+            loop {
+                let v = vistos.recv().await.unwrap();
+                if serve(&v) {
+                    return v;
+                }
+            }
+        })
+        .await
+        .expect("não emitiu a tempo")
+    }
+
+    /// Quanto o Python dos scripts falsos pode demorar numa máquina ocupada. Os 2 s do aviso são
+    /// medidos em `observador.rs`, sem ele.
+    const FOLGA: Duration = Duration::from_secs(30);
+
+    #[tokio::test]
+    async fn pausa_nova_chega_aos_pendentes() {
+        let core = Pasta::nova();
+        let pausas = core.join("pausas");
+        com_falso(&core, "print('[]')", async |vistos| {
+            ate(vistos, FOLGA, |v| {
+                v["uso"].is_array() && v["pendentes"] == json!([])
+            })
+            .await;
+            // A pasta nem existia, e depois some e volta.
+            for _ in 0..2 {
+                fs::create_dir(&pausas).unwrap();
+                for nome in ["t1", "t2"] {
+                    fs::write(pausas.join(format!("{nome}.json")), "{}").unwrap();
+                    let achou =
+                        |v: &Value| v["pendentes"].as_array().unwrap().contains(&json!(nome));
+                    let v = ate(vistos, FOLGA, achou).await;
+                    assert!(v["uso"].is_array(), "perdeu o uso: {v}");
+                }
+                fs::remove_dir_all(&pausas).unwrap();
+                ate(vistos, FOLGA, |v| v["pendentes"] == json!([])).await;
+            }
+        })
+        .await;
+        assert_eq!(fs::read_to_string(core.join("usos")).unwrap(), "x");
+    }
+
+    #[tokio::test]
+    async fn pendentes_nao_esperam_o_uso() {
+        let core = Pasta::nova();
+        fs::create_dir(core.join("pausas")).unwrap();
+        fs::write(core.join("pausas/t1.json"), "{}").unwrap();
+        com_falso(&core, "time.sleep(60)", async |vistos| {
+            let v = ate(vistos, FOLGA, |_| true).await;
+            assert_eq!(v, json!({"uso": null, "pendentes": ["t1"], "erro": null}));
+            fs::write(core.join("pausas/t2.json"), "{}").unwrap();
+            ate(vistos, FOLGA, |v| v["pendentes"] == json!(["t1", "t2"])).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn uso_que_falha_entrega_pendentes() {
+        let core = Pasta::nova();
+        fs::create_dir(core.join("pausas")).unwrap();
+        fs::write(core.join("pausas/t1.json"), "{}").unwrap();
+        com_falso(&core, "sys.exit('sem uso')", async |vistos| {
+            let completo = |v: &Value| v["erro"].is_string() && v["pendentes"].is_array();
+            let v = ate(vistos, FOLGA, completo).await;
+            assert_eq!(v["pendentes"], json!(["t1"]));
+            assert_eq!(v["uso"], Value::Null);
+            assert!(v["erro"].as_str().unwrap().ends_with("sem uso"), "{v}");
+        })
+        .await;
+    }
+
+    #[test]
+    fn onde_fica_o_core() {
+        let com = |pares: &[(&str, &str)], config: Option<&str>| {
+            let var = |nome: &str| {
+                let par = pares.iter().find(|(n, _)| *n == nome);
+                par.map(|(_, valor)| OsString::from(valor))
+            };
+            pasta_core(var, config.map(PathBuf::from))
+        };
+        let (core, appdata) = (("HERDR_CORE_DIR", "/core"), ("APPDATA", "/roaming"));
+        assert_eq!(com(&[core, appdata], None), Some("/core".into()));
+        // Vazia vale como ausente, como no herdr-uso.
+        let vazia = ("HERDR_CORE_DIR", "");
+        assert_eq!(
+            com(&[vazia, appdata], Some("/config")),
+            Some("/roaming/herdr-core".into())
+        );
+        assert_eq!(com(&[], Some("/config")), Some("/config/herdr-core".into()));
+        assert_eq!(com(&[], None), None);
+    }
+}

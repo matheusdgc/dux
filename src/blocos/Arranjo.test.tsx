@@ -1,0 +1,289 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createDockview, Orientation } from "dockview-react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { nucleoFalso } from "../../tests/nucleo";
+import { AparenciaProvider } from "../estado/aparencia";
+import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
+import { Arranjo } from "./Arranjo";
+import { abrir, alargar, arranjoInicial, mover } from "./registro";
+
+const INICIAIS = ["Esperando você", "Limites", "Times"];
+
+const abas = () => screen.queryAllByRole("tab").map((aba) => aba.getAttribute("aria-label"));
+// O jsdom não abre um `popover`: para ele, os itens do menu estão sempre escondidos.
+const escolher = (item: string) => fireEvent.click(within(document.getElementById("menu-blocos")!).getByRole("button", { name: item, hidden: true }));
+const alvo = { terminal: "t1", nome: "cto-loja", created_ms: 1 };
+const fechar = (bloco: string) => fireEvent.click(screen.getByRole("button", { name: `Fechar ${bloco}` }));
+
+function montar(salvo: unknown = null) {
+  const aoMudar = vi.fn<(arranjo: unknown) => void>();
+  nucleoFalso({ estado_atual: () => new Promise(() => {}) });
+  const tela = render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={aoMudar} /></DuxProvider></AparenciaProvider>);
+  return { ...tela, aoMudar };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("Arranjo", () => {
+  test("começa com os 3 blocos à vista", () => {
+    montar();
+    expect(abas()).toEqual(INICIAIS);
+    expect(screen.getByRole("tabpanel", { name: "Esperando você" }).textContent).toBe("Carregando…");
+    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toContain("Lendo as tarefas dos times…");
+    expect(screen.getByRole("tabpanel", { name: "Limites" }).textContent).toBe("Lendo os limites…");
+  });
+
+  test("o que aoMudar recebe restaura os mesmos blocos", async () => {
+    const { aoMudar, unmount } = montar();
+    fechar("Times");
+    await waitFor(() => expect(aoMudar).toHaveBeenCalled());
+    // Vai e volta como texto, como no arquivo.
+    const salvo = JSON.parse(JSON.stringify(aoMudar.mock.lastCall![0]));
+    unmount();
+    montar(salvo);
+    expect(abas()).toEqual(["Esperando você", "Limites"]);
+  });
+
+  test("um salvo inválido cai no arranjo inicial", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const deOutraVersao = arranjoInicial();
+    deOutraVersao.panels.times.contentComponent = "canvas";
+    const semTamanho = { grid: { root: { type: "branch", data: [{}] } }, panels: {} };
+    for (const salvo of [{ x: 1 }, "texto", 7, semTamanho, deOutraVersao]) {
+      const { unmount } = montar(salvo);
+      expect(abas()).toEqual(INICIAIS);
+      unmount();
+    }
+  });
+
+  test("Voltar ao arranjo inicial recria os 3 blocos", () => {
+    montar();
+    INICIAIS.forEach(fechar);
+    expect(abas()).toEqual([]);
+    escolher("Voltar ao arranjo inicial");
+    expect(abas()).toEqual(INICIAIS);
+  });
+
+  test("o menu reabre um bloco fechado e só mostra um que está aberto", () => {
+    montar();
+    fechar("Limites");
+    escolher("Limites");
+    escolher("Limites");
+    expect(abas()).toEqual(INICIAIS);
+  });
+
+  test("Desfazer devolve o arranjo de antes, com os relatórios e terminais", async () => {
+    const de = dock();
+    abrir(de, "relatorio", { caminho: "C:/loja/qa.md", titulo: "QA da vitrine", time: "loja (CTO)" });
+    abrir(de, "terminal", alvo);
+    de.removePanel(de.getPanel("limites")!);
+    const { aoMudar } = montar(de.toJSON());
+    const antes = abas();
+    expect(antes).toEqual(["Esperando você", "Times", "QA da vitrine", "Terminal: cto-loja"]);
+    escolher("Voltar ao arranjo inicial");
+    expect(abas()).toEqual(INICIAIS);
+    expect(screen.getByText(/^Arranjo inicial aplicado\./).closest("[aria-live]")?.getAttribute("aria-live")).toBe("polite");
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer: arranjo inicial" }));
+    expect(abas()).toEqual(antes);
+    expect(screen.queryByText(/^Arranjo inicial aplicado/)).toBeNull();
+    // O botão sumiu com o aviso.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Blocos" }));
+    await waitFor(() => expect(Object.keys((aoMudar.mock.lastCall![0] as { panels: object }).panels)).toHaveLength(4));
+  });
+
+  test("voltar ao inicial duas vezes: Desfazer devolve o de antes da primeira", () => {
+    montar();
+    fechar("Limites");
+    const antes = abas();
+    escolher("Voltar ao arranjo inicial");
+    fechar("Times");
+    escolher("Voltar ao arranjo inicial");
+    expect(abas()).toEqual(INICIAIS);
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer: arranjo inicial" }));
+    expect(abas()).toEqual(antes);
+    // Desfeito, o próximo guarda o de agora.
+    fechar("Times");
+    escolher("Voltar ao arranjo inicial");
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer: arranjo inicial" }));
+    expect(abas()).toEqual(["Esperando você"]);
+  });
+
+  test("Backspace na aba não fecha o bloco: a pessoa abre o terminal e começa a digitar. Delete fecha", () => {
+    const de = dock();
+    abrir(de, "terminal", alvo);
+    montar(de.toJSON());
+    for (const nome of ["Terminal: cto-loja", "Limites"]) {
+      const aba = screen.getByRole("tab", { name: nome });
+      aba.focus();
+      fireEvent.keyDown(aba, { key: "Backspace" });
+      expect(abas()).toContain(nome);
+      expect(document.activeElement).toBe(aba);
+      fireEvent.keyDown(aba, { key: "Delete" });
+      expect(abas()).not.toContain(nome);
+    }
+  });
+
+  test("abrir outro bloco depois do arranjo inicial tira o Desfazer, que o perderia", () => {
+    montar();
+    escolher("Voltar ao arranjo inicial");
+    escolher("Aparência");
+    expect(screen.queryByText(/^Arranjo inicial aplicado/)).toBeNull();
+  });
+
+  test("abrir um bloco leva o foco para ele; em Aparência, para o primeiro ajuste", () => {
+    montar();
+    escolher("Times");
+    expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Times" }));
+    fechar("Limites");
+    escolher("Limites");
+    expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Limites" }));
+    escolher("Aparência");
+    expect(document.activeElement).toBe(screen.getAllByRole("radio")[0]);
+    screen.getByRole("button", { name: "Blocos" }).focus();
+    escolher("Aparência");
+    expect(document.activeElement).toBe(screen.getAllByRole("radio")[0]);
+  });
+
+  test("o botão do menu tem nome e aponta para o menu", () => {
+    montar();
+    const botao = screen.getByRole("button", { name: "Blocos" });
+    expect(document.getElementById(botao.getAttribute("popovertarget")!)?.textContent).toContain("Times");
+  });
+});
+
+function dock() {
+  const api = createDockview(document.createElement("div"), {
+    createComponent: () => ({ element: document.createElement("div"), init: () => {} }),
+  });
+  api.fromJSON(arranjoInicial());
+  return api;
+}
+
+describe("mover e redimensionar pelo teclado", () => {
+  const colunas = (api: ReturnType<typeof dock>) => api.toJSON().grid.root.data as { type: string; data: { views?: string[] } }[];
+  const passo = (nome: string, bloco: string) => screen.getByRole("button", { name: `${nome}: ${bloco}`, hidden: true });
+
+  test("cada bloco vai para uma ponta da janela, sem se perder", () => {
+    const api = dock();
+    api.layout(1300, 800);
+    abrir(api, "terminal", alvo);
+    abrir(api, "relatorio", { caminho: "C:/loja/qa.md", titulo: "QA", time: "loja" });
+    const qa = api.getPanel("relatorio:C:/loja/qa.md")!;
+    expect(mover(api, qa, "left")).toBe("QA: foi para a ponta esquerda.");
+    expect(colunas(api)[0].data.views).toEqual([qa.id]);
+    expect(mover(api, qa, "left")).toBe("QA: já está na ponta esquerda.");
+    expect(mover(api, api.getPanel("esperando")!, "right")).toBe("Esperando você: foi para a ponta direita.");
+    expect(colunas(api)[colunas(api).length - 1].data.views).toEqual(["esperando"]);
+    expect(api.totalPanels).toBe(5);
+  });
+
+  test("mais largo e mais estreito dizem a largura nova, e onde não dá", () => {
+    const api = dock();
+    api.layout(1000, 800);
+    const times = api.getPanel("times")!, antes = times.group.width;
+    expect(alargar(api, times, 1)).toBe(`Times: ${Math.round((antes + 80) / 10)}% da largura.`);
+    expect(times.group.width).toBe(antes + 80);
+    expect(alargar(api, times, -1)).toBe(`Times: ${Math.round(antes / 10)}% da largura.`);
+    for (let i = 0; i < 20; i++) alargar(api, times, 1);
+    expect(alargar(api, times, 1)).toBe("Times: não dá para ficar mais largo.");
+    for (let i = 0; i < 20; i++) alargar(api, times, -1);
+    expect(alargar(api, times, -1)).toBe("Times: não dá para ficar mais estreito.");
+  });
+
+  test("no menu, o foco fica no botão usado, o resultado é anunciado e o arranjo é guardado", async () => {
+    const { aoMudar } = montar();
+    const botao = passo("Mover para a esquerda", "Times");
+    // O jsdom não abre um `popover`, e o que está escondido nele não recebe o foco.
+    document.getElementById("menu-blocos")!.removeAttribute("popover");
+    botao.focus();
+    expect(document.activeElement).toBe(botao);
+    aoMudar.mockClear();
+    const ordem = () => screen.getAllByRole("button", { name: /^Mais largo: / }).map((b) => b.getAttribute("aria-label"));
+    const antes = ordem();
+    fireEvent.click(botao);
+    // A lista não troca de ordem debaixo de quem a usa.
+    expect(ordem()).toEqual(antes);
+    expect(document.activeElement).toBe(botao);
+    expect(botao.isConnected).toBe(true);
+    fireEvent.click(passo("Mover para a direita", "Esperando você"));
+    expect(ordem()).toEqual(antes);
+    fireEvent.click(passo("Mover para a direita", "Times"));
+    expect(ordem()).toEqual(antes);
+    fireEvent.click(botao);
+    expect(screen.getByText("Times: foi para a ponta esquerda.").getAttribute("aria-live")).toBe("polite");
+    await waitFor(() => expect(aoMudar).toHaveBeenCalled());
+  });
+
+  test("ao abrir o menu, a lista é a dos blocos abertos agora", () => {
+    montar();
+    fechar("Limites");
+    escolher("Aparência");
+    fireEvent(document.getElementById("menu-blocos")!, new Event("beforetoggle"));
+    expect(screen.queryByRole("button", { name: "Mais largo: Limites", hidden: true })).toBeNull();
+    expect(passo("Mais largo", "Aparência")).toBeTruthy();
+  });
+});
+
+describe("abrir", () => {
+  test("um relatório por caminho e um terminal por agente", () => {
+    const api = dock();
+    abrir(api, "relatorio", { caminho: "C:/loja/qa.md", titulo: "QA da vitrine", time: "loja (CTO)" });
+    abrir(api, "relatorio", { caminho: "C:/loja/front.md", titulo: "Front da vitrine", time: "loja (CTO)" });
+    abrir(api, "terminal", alvo);
+    expect(api.totalPanels).toBe(6);
+    abrir(api, "relatorio", { caminho: "C:/loja/qa.md", titulo: "QA da vitrine", time: "loja (CTO)" });
+    expect(api.totalPanels).toBe(6);
+    expect(api.activePanel?.title).toBe("QA da vitrine");
+    expect(api.activePanel?.params).toEqual({ caminho: "C:/loja/qa.md", titulo: "QA da vitrine", time: "loja (CTO)" });
+    abrir(api, "terminal", alvo);
+    // O endereço é só a chave.
+    expect(api.activePanel?.title).toBe("Terminal: cto-loja");
+    expect(api.activePanel?.params).toEqual(alvo);
+    expect(api.totalPanels).toBe(6);
+    // O core reiniciou e o endereço agora é de outro: o bloco velho não serve para ele.
+    abrir(api, "terminal", { ...alvo, created_ms: 2 });
+    expect(api.totalPanels).toBe(7);
+  });
+
+  const colunasDe = (api: ReturnType<typeof dock>) => (api.toJSON().grid.root.data as { data: { activeView: string } }[]).map((f) => f.data.activeView);
+  const lugar = (api: ReturnType<typeof dock>, id: string) => api.getPanel(id)!.group;
+
+  test("Esperando você e, embaixo, Limites; Times à direita, na proporção 5 para 8", () => {
+    const api = dock();
+    api.layout(1300, 800);
+    expect([lugar(api, "esperando").width, lugar(api, "limites").width, lugar(api, "times").width]).toEqual([500, 500, 800]);
+    expect(lugar(api, "times").height).toBe(800);
+    expect(lugar(api, "esperando").height + lugar(api, "limites").height).toBe(800);
+  });
+
+  test("um bloco reaberto volta para o lado dele, também com um terminal aberto", () => {
+    const api = dock();
+    abrir(api, "terminal", alvo);
+    const ordem = () => api.groups.length && JSON.stringify(api.toJSON().grid.root).match(/"activeView":"[^":]+/g)!.map((v) => v.split('"')[3]);
+    const antes = ordem();
+    expect(antes).toEqual(["esperando", "limites", "times", "terminal"]);
+    for (const tipo of ["esperando", "limites", "times"] as const) {
+      api.removePanel(api.getPanel(tipo)!);
+      abrir(api, tipo);
+      expect(ordem()).toEqual(antes);
+    }
+  });
+
+  test("num arranjo antigo, empilhado, Esperando você volta acima de Times", () => {
+    const api = dock();
+    const { grid, panels } = arranjoInicial();
+    const folha = (id: string) => ({ type: "leaf" as const, size: 260, data: { id, views: [id], activeView: id } });
+    api.fromJSON({ panels, grid: { ...grid, orientation: Orientation.VERTICAL, root: { type: "branch", size: 1300, data: ["esperando", "times", "limites"].map(folha) } } });
+    api.removePanel(api.getPanel("esperando")!);
+    abrir(api, "esperando");
+    expect(colunasDe(api)).toEqual(["esperando", "times", "limites"]);
+  });
+
+  test("relatório e terminal abrem ao lado, sem cobrir a lista", () => {
+    const api = dock();
+    abrir(api, "terminal", alvo);
+    abrir(api, "relatorio", { caminho: "C:/loja/qa.md", titulo: "QA", time: "loja" });
+    expect(api.groups.map((g) => g.panels.length)).toEqual([1, 1, 1, 2]);
+  });
+});

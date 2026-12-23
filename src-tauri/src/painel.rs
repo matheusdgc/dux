@@ -1,0 +1,561 @@
+//! O que alimenta a tela: liga os laços na abertura e guarda o último valor de cada um.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::{Notify, watch};
+
+use crate::comandos::Guarda;
+use crate::dados::estado::EstadoDux;
+use crate::dados::observador::observar_pasta;
+use crate::dados::projetos::{juntar, semear, tem_lider, tirar};
+use crate::dados::{scripts, seguir_limites, seguir_tarefas};
+use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
+use crate::hc::terminais::{Novidade, Terminal, vigiar};
+
+/// O último valor de cada evento, `null` antes do primeiro.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct EstadoAtual {
+    pub conexao: Value,
+    pub terminais: Value,
+    pub tarefas: Value,
+    pub limites: Value,
+    /// Os projetos que a pessoa tirou da lista.
+    pub tirados: Value,
+}
+
+/// Um laço que a pessoa pode acordar.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Laco {
+    Conexao,
+    Tarefas,
+    Limites,
+}
+
+/// De onde vêm as tarefas e os limites.
+pub struct Fontes {
+    pub herdr_runs: PathBuf,
+    pub herdr_uso: PathBuf,
+    /// A pasta de dados do herdr-core.
+    pub core: PathBuf,
+}
+
+pub struct Painel {
+    pub ligacao: Ligacao,
+    atual: Mutex<EstadoAtual>,
+    pastas: Mutex<Vec<String>>,
+    /// Os projetos para quem lê as tarefas: cada mudança roda o herdr-runs.
+    projetos: watch::Sender<Vec<String>>,
+    /// Os da última lista que chegou.
+    terminais: watch::Sender<Vec<Terminal>>,
+    /// Um `mudar_projetos` por vez: senão o aviso mais velho poderia sair por último.
+    mudando: Mutex<()>,
+    conexao: Notify,
+    tarefas: Notify,
+    limites: Notify,
+}
+
+impl Painel {
+    pub fn novo(nucleo: Nucleo) -> Painel {
+        Painel {
+            ligacao: Ligacao::nova(nucleo),
+            atual: Default::default(),
+            pastas: Default::default(),
+            projetos: Default::default(),
+            terminais: Default::default(),
+            mudando: Default::default(),
+            conexao: Default::default(),
+            tarefas: Default::default(),
+            limites: Default::default(),
+        }
+    }
+
+    /// Onde ficam as tarefas da última leitura que deu certo: os projetos e as worktrees deles.
+    pub fn pastas_das_tarefas(&self) -> Vec<String> {
+        self.pastas.lock().unwrap().clone()
+    }
+
+    pub fn atual(&self) -> EstadoAtual {
+        self.atual.lock().unwrap().clone()
+    }
+
+    /// Acorda o laço na hora. Em `Conexao`, a tentativa pode ligar um core parado.
+    pub fn tentar_de_novo(&self, qual: Laco) {
+        let laco = match qual {
+            Laco::Conexao => &self.conexao,
+            Laco::Tarefas => &self.tarefas,
+            Laco::Limites => &self.limites,
+        };
+        laco.notify_one();
+    }
+
+    /// Guarda o valor e só depois o emite: quem perdeu o evento o acha no `atual`.
+    fn publicar(
+        &self,
+        evento: &str,
+        valor: Value,
+        campo: impl Fn(&mut EstadoAtual) -> &mut Value,
+        emitir: &impl Fn(&str, &Value),
+    ) {
+        *campo(&mut self.atual.lock().unwrap()) = valor.clone();
+        emitir(evento, &valor);
+    }
+
+    fn publicar_tarefas(&self, valor: Value, emitir: &impl Fn(&str, &Value)) {
+        // Num erro a tela segue com as tarefas de antes, e os relatórios delas ainda têm de abrir.
+        if let Some(runs) = valor["runs"].as_array() {
+            let pastas = runs.iter().filter_map(|r| r["folder"].as_str());
+            *self.pastas.lock().unwrap() = pastas.map(str::to_owned).collect();
+        }
+        self.publicar("dux://tarefas", valor, |a| &mut a.tarefas, emitir);
+    }
+
+    /// Muda os projetos, conhecidos e tirados. Só grava e só avisa se algo mudou.
+    pub fn mudar_projetos(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        mudar: impl Fn(&mut EstadoDux),
+    ) -> Result<(), String> {
+        let _vez = self.mudando.lock().unwrap();
+        let antes = guarda.estado();
+        let mut depois = antes.clone();
+        mudar(&mut depois);
+        if (&antes.projetos, &antes.tirados) == (&depois.projetos, &depois.tirados) {
+            return Ok(());
+        }
+        let salvou = guarda.alterar(mudar);
+        self.projetos.send_if_modified(|atuais| {
+            let mudou = *atuais != depois.projetos;
+            *atuais = depois.projetos;
+            mudou
+        });
+        if antes.tirados != depois.tirados {
+            self.publicar_tirados(json!(depois.tirados), emitir);
+        }
+        salvou
+    }
+
+    /// O "Tirar da lista". Recusa com um líder vivo, mesmo que a tela ainda não saiba dele.
+    pub fn tirar_projeto(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        pasta: &str,
+        agora_ms: u64,
+    ) -> Result<(), String> {
+        if tem_lider(&self.terminais.borrow(), pasta) {
+            return Err("Há um líder aberto neste projeto ou numa frente dele. Feche-o antes de tirar o projeto da lista.".into());
+        }
+        self.mudar_projetos(guarda, emitir, |e| tirar(e, pasta, agora_ms))
+    }
+
+    fn publicar_tirados(&self, tirados: Value, emitir: &impl Fn(&str, &Value)) {
+        self.publicar("dux://tirados", tirados, |a| &mut a.tirados, emitir);
+    }
+
+    /// Roda todos os laços, para sempre. `emitir` recebe o nome do evento e o valor.
+    pub async fn acompanhar(
+        &self,
+        guarda: &Guarda,
+        fontes: &Fontes,
+        emitir: impl Fn(&str, &Value),
+    ) {
+        let ouvir_pastas = {
+            let _vez = self.mudando.lock().unwrap();
+            let estado = guarda.estado();
+            self.projetos.send_replace(estado.projetos);
+            self.publicar_tirados(json!(estado.tirados), &emitir);
+            // Depois da lista: assim a primeira leitura já a tem, e não há uma segunda.
+            self.projetos.subscribe()
+        };
+        let ouvir_terminais = self.terminais.subscribe();
+        let conectou = Notify::new();
+        let incluir = |mudar: &dyn Fn(&mut EstadoDux)| {
+            if let Err(e) = self.mudar_projetos(guarda, &emitir, mudar) {
+                eprintln!("{e}");
+            }
+        };
+
+        let ao_mudar = |novidade| match novidade {
+            Novidade::Conexao(estado) => {
+                if estado.ok {
+                    conectou.notify_one();
+                }
+                let valor = json!(estado);
+                // Com o core parado, cada tentativa dá o mesmo erro.
+                if self.atual().conexao != valor {
+                    self.publicar("dux://conexao", valor, |a| &mut a.conexao, &emitir);
+                }
+            }
+            Novidade::Terminais(lista) => {
+                let valor = json!(lista);
+                incluir(&|estado| juntar(estado, &lista));
+                // A lista só chega com a conexão de pé.
+                if let Err(e) = guarda.esquecer_adiados(&lista) {
+                    eprintln!("{e}");
+                }
+                self.terminais.send_replace(lista);
+                self.publicar("dux://terminais", valor, |a| &mut a.terminais, &emitir);
+            }
+        };
+        let espacos = async {
+            loop {
+                conectou.notified().await;
+                let nome = json!({"name": "herdr-app"});
+                match self.ligacao.chamar("doc.get", nome, PRAZO).await {
+                    Ok(doc) => incluir(&|estado| semear(estado, &doc)),
+                    Err(e) => eprintln!("Não deu para ler os espaços do Herdr: {e}"),
+                }
+            }
+        };
+        let vez = &scripts::VezDeDatar::default();
+        let ler_runs = |pastas: Vec<String>| async move {
+            scripts::runs_por(&fontes.herdr_runs, &pastas, vez).await
+        };
+        tokio::join!(
+            vigiar(
+                |ligar| self.ligacao.nucleo.conectar(ligar),
+                &self.conexao,
+                ao_mudar
+            ),
+            espacos,
+            seguir_tarefas(
+                ouvir_pastas,
+                ouvir_terminais,
+                &self.tarefas,
+                ler_runs,
+                |v| self.publicar_tarefas(v, &emitir),
+            ),
+            seguir_limites(
+                observar_pasta(fontes.core.join("pausas")),
+                &self.limites,
+                || scripts::uso_por(&fontes.herdr_uso),
+                || scripts::pendentes_por(&fontes.herdr_uso),
+                |v| self.publicar("dux://limites", v, |a| &mut a.limites, &emitir),
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::path::Path;
+    use std::time::Duration;
+
+    use tokio::time::{sleep, timeout};
+
+    use super::*;
+    use crate::dados::estado::salvar;
+    use crate::dados::projetos::{acrescentar, devolver, tirar};
+    use crate::dados::teste::Pasta;
+    use crate::hc::ligacao::teste::{falso, registro};
+
+    /// Roda o painel inteiro com o hc e os scripts falsos até `passos` acabar. Os `passos` recebem
+    /// os eventos emitidos até agora.
+    async fn com_falsos(
+        pasta: &Path,
+        roteiro: Value,
+        passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
+    ) {
+        let script = |nome: &str, codigo: &str| {
+            let caminho = pasta.join(nome);
+            let codigo =
+                format!("import json, sys\nopen(sys.argv[0] + '.vezes', 'a').write('x')\n{codigo}");
+            fs::write(&caminho, codigo).unwrap();
+            caminho
+        };
+        let fontes = Fontes {
+            herdr_runs: script("runs.py", "print(json.dumps(sys.argv[1:]))"),
+            herdr_uso: script("uso.py", "print('[]')"),
+            core: pasta.join("core"),
+        };
+        let painel = Painel::novo(falso(pasta, roteiro));
+        let guarda = Guarda::abrir(pasta.join("estado.json"));
+        assert_eq!(painel.atual(), EstadoAtual::default());
+        let vistos = RefCell::new(Vec::new());
+        let emitir = |evento: &str, valor: &Value| {
+            // Quem ouve o evento e pergunta o estado atual já o encontra lá.
+            let atual = json!(painel.atual());
+            assert_eq!(&atual[&evento["dux://".len()..]], valor, "{evento}");
+            vistos.borrow_mut().push((evento.to_owned(), valor.clone()));
+        };
+        tokio::select! {
+            _ = painel.acompanhar(&guarda, &fontes, emitir) => panic!("parou"),
+            _ = passos(&painel, &guarda, &vistos) => {}
+        }
+    }
+
+    async fn ate(o_que: &str, serve: impl Fn() -> bool) {
+        let espera = async {
+            while !serve() {
+                sleep(Duration::from_millis(20)).await;
+            }
+        };
+        // Folga para o Python dos falsos numa máquina ocupada.
+        let fim = timeout(Duration::from_secs(30), espera).await;
+        assert!(fim.is_ok(), "não aconteceu: {o_que}");
+    }
+
+    fn conexoes(vistos: &RefCell<Vec<(String, Value)>>) -> Vec<Value> {
+        let vistos = vistos.borrow();
+        let so = vistos.iter().filter(|(e, _)| e == "dux://conexao");
+        so.map(|(_, v)| v["ok"].clone()).collect()
+    }
+
+    fn vezes(pasta: &Path) -> usize {
+        fs::read(pasta.join("runs.py.vezes")).map_or(0, |v| v.len())
+    }
+
+    #[tokio::test]
+    async fn abre_com_tudo_ligado() {
+        let pasta = Pasta::nova();
+        let [loja, padaria] = ["loja", "padaria"].map(|nome| {
+            let projeto = pasta.join(nome);
+            fs::create_dir(&projeto).unwrap();
+            projeto.to_str().unwrap().to_owned()
+        });
+        let lider = json!({"address": "t1", "name": "cto-loja", "state": "live", "cwd": loja});
+        let foto = json!({"channel": 5, "seq": 1, "terminals": [lider]});
+        let sumiu = "C:/projetos/nao-existe";
+        let espacos = json!([{"folder": padaria}, {"folder": sumiu}]);
+        let doc = json!({"version": 1, "value": {"spaces": espacos}});
+        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}, "doc.get": {"result": doc}}});
+        com_falsos(&pasta, roteiro, async |painel, guarda, vistos| {
+            ate("os dois projetos nas tarefas", || {
+                let runs = &painel.atual().tarefas["runs"];
+                runs.as_array().is_some_and(|r| r.len() == 2)
+            })
+            .await;
+            assert!(painel.atual().tarefas["lido_em"].is_f64());
+            assert_eq!(painel.atual().tarefas["ausentes"], json!([sumiu]));
+            ate("os limites", || painel.atual().limites["uso"].is_array()).await;
+            let atual = painel.atual();
+            assert_eq!(atual.conexao, json!({"ok": true, "erro": null}));
+            assert_eq!(atual.terminais[0]["name"], "cto-loja");
+            assert_eq!(guarda.estado().projetos, [&loja, &padaria, sumiu]);
+            assert_eq!(conexoes(vistos), [true]);
+
+            sleep(Duration::from_millis(500)).await;
+            let antes = vezes(&pasta);
+            painel.tentar_de_novo(Laco::Tarefas);
+            ate("a leitura pedida", || vezes(&pasta) == antes + 1).await;
+        })
+        .await;
+        // A conexão dos comandos é outra, e só pergunta o que precisa.
+        let linhas = registro(&pasta);
+        assert_eq!(linhas.iter().filter(|l| *l == "connect").count(), 2);
+        let pedidos = linhas.iter().filter(|l| l.contains('{'));
+        let mut pedidos: Vec<_> = pedidos.map(String::as_str).collect();
+        pedidos.sort();
+        assert_eq!(
+            pedidos,
+            [r#"doc.get {"name": "herdr-app"}"#, "events.subscribe {}"]
+        );
+    }
+
+    #[test]
+    fn um_erro_nao_esquece_as_pastas_das_tarefas() {
+        let painel = Painel::novo(Nucleo::do_sistema());
+        assert!(painel.pastas_das_tarefas().is_empty());
+        let runs = json!([
+            {"run": "login", "folder": "C:/projetos/loja"},
+            {"run": "login-2", "folder": "C:/worktrees/loja-2"},
+            {"run": "sem-pasta"},
+        ]);
+        painel.publicar_tarefas(json!({"runs": runs}), &|_, _| {});
+        painel.publicar_tarefas(json!({"erro": "sem Python"}), &|_, _| {});
+        assert_eq!(
+            painel.pastas_das_tarefas(),
+            ["C:/projetos/loja", "C:/worktrees/loja-2"]
+        );
+        assert_eq!(painel.atual().tarefas, json!({"erro": "sem Python"}));
+        painel.publicar_tarefas(json!({"runs": []}), &|_, _| {});
+        assert!(painel.pastas_das_tarefas().is_empty());
+    }
+
+    #[tokio::test]
+    async fn core_parado_espera_o_clique() {
+        let pasta = Pasta::nova();
+        fs::write(pasta.join("parado"), "").unwrap();
+        let foto = json!({"channel": 5, "seq": 1, "terminals": []});
+        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}}});
+        com_falsos(&pasta, roteiro, async |painel, _, vistos| {
+            ate("a segunda tentativa", || registro(&pasta).len() == 2).await;
+            sleep(Duration::from_millis(500)).await;
+            assert_eq!(registro(&pasta), ["server status", "server status"]);
+            assert_eq!(conexoes(vistos), [false], "repetiu o mesmo aviso");
+            let erro = painel.atual().conexao["erro"].clone();
+            assert!(
+                erro.as_str()
+                    .unwrap()
+                    .starts_with("O Herdr core está parado.")
+            );
+
+            painel.tentar_de_novo(Laco::Conexao);
+            ate("a conexão", || painel.atual().conexao["ok"] == true).await;
+            assert_eq!(registro(&pasta)[2], "connect");
+            assert_eq!(conexoes(vistos), [false, true]);
+        })
+        .await;
+    }
+
+    #[test]
+    fn so_avisa_e_grava_se_a_lista_mudou() {
+        let pasta = Pasta::nova();
+        let arquivo = pasta.join("estado.json");
+        let guarda = Guarda::abrir(arquivo.clone());
+        let painel = Painel::novo(Nucleo::do_sistema());
+        let mut ouvir = painel.projetos.subscribe();
+        let emitidos = RefCell::new(Vec::new());
+        // Se avisou quem lê as tarefas, com quantos projetos, e o que foi emitido.
+        let mut mudar = |mudar: &dyn Fn(&mut EstadoDux)| {
+            let emitir = |evento: &str, valor: &Value| {
+                assert_eq!(evento, "dux://tirados");
+                emitidos.borrow_mut().push(valor.clone());
+            };
+            painel.mudar_projetos(&guarda, &emitir, mudar).unwrap();
+            let avisou = ouvir.has_changed().unwrap();
+            let quantos = ouvir.borrow_and_update().len();
+            (avisou, quantos, emitidos.take())
+        };
+        let somar =
+            |pasta: &'static str| move |e: &mut EstadoDux| acrescentar(&mut e.projetos, pasta);
+        assert_eq!(mudar(&somar("C:/loja")), (true, 1, vec![]));
+        fs::remove_file(&arquivo).unwrap();
+        assert_eq!(mudar(&somar("c:\\Loja\\")), (false, 1, vec![]));
+        assert!(!arquivo.exists(), "gravou sem mudança");
+        assert_eq!(mudar(&somar("C:/padaria")), (true, 2, vec![]));
+
+        let tirados = json!({"c:/loja": 5000});
+        let tirou = mudar(&|e| tirar(e, "C:/loja", 5000));
+        assert_eq!(tirou, (true, 1, vec![tirados.clone()]));
+        assert_eq!(painel.atual().tirados, tirados);
+        // Um que só aparece pelas worktrees nunca esteve na lista.
+        let tirou = mudar(&|e| tirar(e, "C:/doca", 6000));
+        assert_eq!(
+            tirou,
+            (false, 1, vec![json!({"c:/doca": 6000, "c:/loja": 5000})])
+        );
+        assert_eq!(
+            mudar(&|e| devolver(e, "C:/loja")),
+            (true, 2, vec![json!({"c:/doca": 6000})])
+        );
+        let gravado = Guarda::abrir(arquivo).estado();
+        assert_eq!(gravado.projetos, ["C:/padaria", "C:/loja"]);
+        assert_eq!(gravado.tirados, BTreeMap::from([("c:/doca".into(), 6000)]));
+    }
+
+    #[tokio::test]
+    async fn um_tirado_nao_volta_com_os_espacos_ao_abrir() {
+        let pasta = Pasta::nova();
+        let projeto = pasta.join("loja");
+        fs::create_dir(&projeto).unwrap();
+        let projeto = projeto.to_str().unwrap();
+        let mut estado = EstadoDux::default();
+        tirar(&mut estado, projeto, 5000);
+        salvar(&pasta.join("estado.json"), &estado).unwrap();
+        let foto = json!({"channel": 5, "seq": 1, "terminals": []});
+        let doc = json!({"version": 1, "value": {"spaces": [{"folder": projeto}]}});
+        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}, "doc.get": {"result": doc}}});
+        com_falsos(&pasta, roteiro, async |painel, guarda, _| {
+            let tirados = json!(estado.tirados);
+            ate("os tirados", || painel.atual().tirados == tirados).await;
+            ate("os espaços", || {
+                registro(&pasta).iter().any(|l| l.starts_with("doc.get"))
+            })
+            .await;
+            sleep(Duration::from_millis(500)).await;
+            assert!(guarda.estado().projetos.is_empty());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn um_projeto_com_lider_vivo_nao_sai() {
+        let pasta = Pasta::nova();
+        let estado = EstadoDux {
+            projetos: vec!["C:/loja".into(), "C:/padaria".into(), "C:/doca".into()],
+            ..Default::default()
+        };
+        salvar(&pasta.join("estado.json"), &estado).unwrap();
+        let terminais = json!([
+            {"address": "t1", "state": "live", "name": "cmo-loja", "cwd": "C:\\Loja\\marketing"},
+            {"address": "t2", "state": "finished", "name": "cto-padaria", "cwd": "C:/padaria"},
+            // Só a pasta dela começa igual.
+            {"address": "t3", "state": "live", "name": "cto-doca", "cwd": "C:/x", "labels": {"herdr.project": "C:/doca-2"}},
+        ]);
+        let foto = json!({"channel": 5, "seq": 1, "terminals": terminais});
+        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}}});
+        com_falsos(&pasta, roteiro, async |painel, guarda, _| {
+            ate("os terminais", || painel.atual().terminais.is_array()).await;
+            let tirar = |pasta| painel.tirar_projeto(guarda, &|_, _| {}, pasta, 5000);
+            for recusado in ["C:/loja", "c:\\loja\\Marketing\\", "C:/doca-2"] {
+                let erro = tirar(recusado).unwrap_err();
+                assert!(erro.contains("líder"), "{erro}");
+            }
+            assert!(guarda.estado().tirados.is_empty());
+            for sai in ["C:/padaria", "C:/doca"] {
+                tirar(sai).unwrap();
+            }
+            assert_eq!(guarda.estado().tirados.len(), 2);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn esquece_os_adiados_de_quem_nao_existe_mais() {
+        let pasta = Pasta::nova();
+        let depois = [("t1", 1), ("t2", 2), ("t9", 9), ("modelo:login-back", 3)];
+        let estado = EstadoDux {
+            responder_depois: depois.map(|(c, n)| (c.to_owned(), n)).into(),
+            ..Default::default()
+        };
+        salvar(&pasta.join("estado.json"), &estado).unwrap();
+        let terminais = json!([
+            {"address": "t1", "state": "live"},
+            {"address": "t2", "state": "finished"},
+        ]);
+        let foto = json!({"channel": 5, "seq": 1, "terminals": terminais});
+        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}}});
+        fs::write(pasta.join("parado"), "").unwrap();
+        com_falsos(&pasta, roteiro, async |painel, guarda, _| {
+            // Sem conexão ninguém sabe quem existe.
+            ate("a falha", || painel.atual().conexao["ok"] == false).await;
+            assert_eq!(guarda.estado(), estado);
+            painel.tentar_de_novo(Laco::Conexao);
+            ate("a lista", || painel.atual().terminais.is_array()).await;
+            let ficam: Vec<_> = guarda.estado().responder_depois.into_keys().collect();
+            assert_eq!(ficam, ["modelo:login-back", "t1", "t2"]);
+        })
+        .await;
+        let gravado = Guarda::abrir(pasta.join("estado.json")).estado();
+        assert_eq!(gravado.responder_depois.len(), 3);
+    }
+
+    /// O runtime do Tauri exige `Send`.
+    #[test]
+    fn acompanhar_e_send() {
+        fn exige_send(_: impl Future + Send) {}
+        let _ = |painel: &Painel, guarda: &Guarda, fontes: &Fontes| {
+            exige_send(painel.acompanhar(guarda, fontes, |_, _| {}));
+        };
+    }
+
+    #[test]
+    fn nomes_dos_lacos() {
+        for nome in ["conexao", "tarefas", "limites"] {
+            assert!(
+                serde_json::from_value::<Laco>(json!(nome)).is_ok(),
+                "{nome}"
+            );
+        }
+        assert!(serde_json::from_value::<Laco>(json!("terminais")).is_err());
+    }
+}

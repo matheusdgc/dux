@@ -1,0 +1,16 @@
+[
+  {
+    "nome": "codex", "rotulo": "Codex", "agente": "codex", "plano": "plano de exemplo", "unidade": "tok",
+    "hoje": 1200, "semana": 34000, "dias": [100, 200, 300], "custo": null, "saldo": null,
+    "estado": { "tipo": "ok", "texto": "ok", "em": 1790000000 },
+    "limites": { "em": 1790000000, "janelas": [{ "nome": "5 horas", "usado": 55, "volta": 1790007200 }, { "nome": "semana", "usado": 41, "volta": 1790300000 }] },
+    "time": null, "pausa": { "on": true, "5 horas": 80, "semana": 80 }
+  },
+  {
+    "nome": "modelo-a", "rotulo": "Modelo A", "agente": "modelo-a", "plano": null, "unidade": "tok",
+    "hoje": 0, "semana": 0, "dias": null, "custo": null, "saldo": { "usado": 0.4, "texto": "R$ 12,00 de R$ 20,00" },
+    "estado": { "tipo": "limite", "texto": "pulado às 15:01: sem cota", "em": 1789999000 },
+    "limites": null, "time": null, "pausa": null
+  },
+  { "nome": "modelo-b" }
+]

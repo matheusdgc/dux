@@ -1,0 +1,60 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import uso from "../../tests/fixtures/uso.json";
+import { nucleoFalso, tudoLido } from "../../tests/nucleo";
+import { DuxProvider } from "../estado/useDux";
+import { Arranjo } from "./Arranjo";
+
+afterEach(() => vi.restoreAllMocks());
+
+const comUso = { uso, pendentes: [], erro: null };
+async function montar(limites: unknown = comUso) {
+  vi.useFakeTimers({ now: 1790000060_000 });
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, limites } });
+  await act(async () => { render(<DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider>); });
+  return nucleo;
+}
+const painel = () => screen.getByRole("tabpanel", { name: "Limites" });
+const bloco = () => within(painel());
+const linhas = () => bloco().queryAllByRole("listitem").map((l) => l.textContent);
+
+test("uma linha por modelo, com cada janela e o estado em palavras", async () => {
+  await montar();
+  expect(bloco().getByRole("list", { name: "Uso de cada modelo" })).toBeTruthy();
+  expect(linhas()).toEqual([
+    "Codex5 h: 55% usado semana: 41% usado ",
+    "Modelo Asaldo R$ 12,00 de R$ 20,00 pulado às 15:01: sem cota",
+    "modelo-bsem limite informado ",
+  ]);
+});
+
+test("a idade do dado cresce com o relógio", async () => {
+  await montar();
+  await act(() => vi.advanceTimersByTimeAsync(20 * 60_000));
+  expect(linhas()[0]).toContain("lido há 21 min");
+});
+
+test("carregando, depois vazio", async () => {
+  const { emitir } = await montar(null);
+  expect(painel().textContent).toBe("Lendo os limites…");
+  await emitir("limites", { ...comUso, uso: [] });
+  expect(painel().textContent).toBe("Nenhum modelo com uso para mostrar.");
+});
+
+test("com erro, a mensagem, Tentar de novo e o último dado marcado como antigo", async () => {
+  const { de, emitir } = await montar();
+  await emitir("limites", { ...comUso, erro: "O herdr-uso não respondeu." });
+  expect(bloco().getByRole("alert").textContent).toContain("O herdr-uso não respondeu.");
+  expect(linhas()).toHaveLength(3);
+  expect(painel().textContent).toContain("da última leitura que deu certo");
+  await act(async () => { fireEvent.click(bloco().getByRole("button", { name: /^Tentar de novo/ })); });
+  expect(de("tentar_de_novo")).toEqual([{ qual: "limites" }]);
+  await emitir("limites", comUso);
+  expect(bloco().queryByRole("alert")).toBeNull();
+});
+
+test("um erro sem dado nenhum não diz que está vazio nem carregando", async () => {
+  await montar({ uso: null, pendentes: null, erro: "Falta o Python." });
+  expect(bloco().getByRole("alert").textContent).toContain("Falta o Python.");
+  expect(painel().textContent).not.toMatch(/Nenhum|Lendo|última leitura/);
+});

@@ -1,0 +1,163 @@
+/** Os times que a pessoa vê: cada líder com as tarefas dele. */
+import type { Run, Terminal } from "../tipos";
+import { lideresVivos, nomeDoProjeto, nomeDoTime, pastaDe } from "./espera";
+import { leaderKind, leaderType, LEADERS, norm } from "./painel";
+import { retornos, type Retorno } from "./retornos";
+import {
+  cartoes, chaveDoCartao, desdeUltimaVisita, estadoCartao, estadoVivo, type ContextoTarefa, type EstadoTarefa, type SituacaoTarefa,
+} from "./tarefas";
+
+export interface CartaoTime {
+  /** A mesma enquanto a tarefa existir. */
+  chave: string;
+  /** A base primeiro, depois os complementos. */
+  runs: Run[];
+  situacao: SituacaoTarefa & { run: Run };
+  /** De todos os runs, do mais novo ao mais velho. */
+  retornos: Retorno[];
+  /** Quem delegou já fechou, e a tarefa está com outro líder do mesmo time. */
+  liderFechado: boolean;
+}
+
+export interface Time {
+  chave: string;
+  /** "loja (CTO)", "loja/marketing (CMO)" */
+  nome: string;
+  /** O mesmo, sem o líder. */
+  projeto: string;
+  /** A do projeto, como veio. */
+  pasta: string;
+  /** Ver `podeTirar`. */
+  tiravel: boolean;
+  /** Vivo; sem ele, o líder deste time fechou. */
+  lider?: Terminal;
+  cartoes: CartaoTime[];
+  /** As entregas que a pessoa já viu, da mais nova à mais velha. */
+  vistas: CartaoTime[];
+}
+
+/** Quantas tarefas não arquivadas o herdr-runs devolve, de todos os projetos juntos: com tantas, pode haver outras. */
+export const MAXIMO_DE_TAREFAS = 8;
+/** Pode haver tarefas mais antigas fora de `runs`. As guardadas têm outro limite, e não esperam ninguém. */
+export const listaCortada = (runs: Run[]) => runs.filter((r) => !r.archived).length >= MAXIMO_DE_TAREFAS;
+
+/** Na ordem do resumo e, depois do que tem retorno novo, dos cartões. */
+const ESTADOS: [EstadoTarefa, string, string][] = [
+  ["Esperando você", "esperando você", "esperando você"],
+  ["Falhou", "falhou", "falharam"],
+  ["Refazendo", "refazendo", "refazendo"],
+  ["Em revisão", "em revisão", "em revisão"],
+  ["Rodando", "rodando", "rodando"],
+  ["Entregue", "entregue", "entregues"],
+];
+const ordem = (c: CartaoTime) => ESTADOS.findIndex(([estado]) => estado === c.situacao.estado);
+
+const contar = (n: number, um: string, varios: string) => (n ? [`${n} ${n === 1 ? um : varios}`] : []);
+/** ["3 novos", "1 falhou", "2 entregues"]: os retornos novos e as tarefas em cada estado. */
+export const resumo = (lista: CartaoTime[]) => [
+  ...contar(lista.flatMap((c) => c.retornos).filter((r) => r.novo).length, "novo", "novos"),
+  ...ESTADOS.flatMap(([estado, um, varios]) => contar(lista.filter((c) => c.situacao.estado === estado).length, um, varios)),
+];
+
+interface Dono {
+  pasta: string;
+  /** "CTO", "CMO" ou o nome da frente; `null` se ninguém gravou quem delegou. */
+  tipo: string | null;
+  lider?: Terminal;
+  fechado: boolean;
+}
+
+const terminou = ({ situacao: { estado } }: CartaoTime) => estado === "Entregue" || estado === "Falhou";
+
+/** Uma tarefa ou o próprio líder espera a pessoa. `esperando`: o de `ContextoTarefa`. */
+export const timeEspera = ({ lider, cartoes }: Pick<Time, "lider" | "cartoes">, esperando: Set<string>) =>
+  cartoes.some((c) => c.situacao.estado === "Esperando você") || (!!lider && estadoVivo(lider, esperando) === "esperando você");
+
+/** O nome de uma tarefa na tela. */
+export const nomeDoRun = (r: Run) => r.objetivo ?? r.run;
+
+/** O time e a tarefa de uma que está segurada, que só diz `<run>-<papel>`. Nada se dois projetos têm, ou podem ter, uma com este nome. */
+export function donoDaSegurada(terminal: string, runs: Run[], all: Terminal[], ctx: ContextoTarefa): { time: string; tarefa: string } | undefined {
+  if (listaCortada(runs)) return undefined;
+  const donos = times(runs, all, 0, ctx).flatMap((t) => [...t.cartoes, ...t.vistas].flatMap((c) => c.runs)
+    .filter((r) => r.roles.some((x) => `${r.run}-${x.role}` === terminal))
+    .map((r) => ({ time: t.nome, tarefa: nomeDoRun(r) })));
+  return donos.length === 1 ? donos[0] : undefined;
+}
+
+/** Dá para tirar o projeto da lista: nem nele nem numa subpasta direta, onde ficam as frentes, há um líder vivo ou uma tarefa por terminar. */
+export const podeTirar = (pasta: string, lista: Time[]) =>
+  !!pasta && !lista.some((t) => (t.lider || !t.cartoes.every(terminou)) && [norm(t.pasta), norm(t.pasta).replace(/\/[^/]*$/, "")].includes(norm(pasta)));
+
+/**
+ * De que time é um cartão. O painel usa `ctoOfProject`, que aceita um líder de qualquer subpasta e de qualquer
+ * frente: aqui o CMO de `loja/marketing` ficaria com as tarefas da loja.
+ */
+function donoDe(card: Run[], all: Terminal[], lideres: Terminal[]): Dono {
+  const { cto: gravado, project, folder } = card.find((r) => r.cto?.address || r.cto?.name) ?? card[0];
+  const cto = gravado ?? {};
+  const pasta = project || folder;
+  const dele = lideres.find((t) => t.address === cto.address);
+  if (dele) return { pasta, tipo: leaderKind(dele), lider: dele, fechado: false };
+  // Um que terminou ainda pode estar na lista, com o rótulo da frente; o nome só diz o tipo.
+  const tipo = leaderKind(all.find((t) => t.address === cto.address) ?? {}) ?? leaderKind({ name: cto.name });
+  const lider = lideres.find((t) => norm(pastaDe(t)) === norm(pasta)
+    && (!tipo || leaderKind(t) === tipo || (tipo === LEADERS.lider && leaderType(t) === "lider")));
+  return { pasta, tipo: lider ? leaderKind(lider) : tipo, lider, fechado: !!(cto.address || cto.name) };
+}
+
+/**
+ * `desde` e `ctx.agora` em segundos: as entregas até `desde` já foram vistas, menos as de `emAndamento`. `tirados`: os
+ * projetos que a pessoa tirou da lista, por `norm`, e quando, em ms.
+ */
+export function times(
+  runs: Run[], all: Terminal[], desde: number, ctx: ContextoTarefa, emAndamento: string[] = [], tirados: Record<string, number> = {},
+): Time[] {
+  const lideres = lideresVivos(all);
+  const todos = cartoes(runs);
+  const donos = new Map(todos.map((card) => [card, donoDe(card, all, lideres)]));
+  const conhecidas = new Set([...[...donos.values()].map((d) => d.pasta), ...lideres.map(pastaDe)].map(norm));
+
+  const grupos = new Map<string, Time>();
+  function grupo({ pasta, tipo, lider }: Omit<Dono, "fechado">): Time {
+    const chave = `${norm(pasta)}|${lider?.address ?? tipo}`;
+    const projeto = nomeDoProjeto(pasta, tipo, conhecidas);
+    const time = grupos.get(chave) ?? { chave, nome: nomeDoTime(projeto, tipo), projeto, pasta, tiravel: false, lider, cartoes: [], vistas: [] };
+    grupos.set(chave, time);
+    return time;
+  }
+
+  const visiveis = new Set(desdeUltimaVisita(todos, all, desde, ctx.agora, ctx, emAndamento));
+  for (const card of todos) {
+    const dono = donos.get(card)!;
+    // Ninguém gravou quem delegou: vale o time fechado que o projeto tiver.
+    const { tipo } = dono.tipo ? dono : [...donos.values()].find((d) => d.tipo && !d.lider && norm(d.pasta) === norm(dono.pasta)) ?? dono;
+    grupo({ ...dono, tipo })[visiveis.has(card) ? "cartoes" : "vistas"].push({
+      chave: chaveDoCartao(card[0]), runs: card, situacao: estadoCartao(card, all, ctx), liderFechado: !!dono.lider && dono.fechado,
+      retornos: retornos(card, desde, ctx.agora),
+    });
+  }
+  for (const lider of lideres) {
+    if ([...grupos.values()].some((g) => g.lider === lider)) continue;
+    const ja = [...donos.values()].find((d) => d.lider === lider);
+    grupo({ pasta: ja?.pasta ?? pastaDe(lider), tipo: leaderKind(lider), lider });
+  }
+
+  for (const t of grupos.values()) t.tiravel = podeTirar(t.pasta, [...grupos.values()]);
+  // As tarefas de um tirado ainda chegam: o herdr-runs lê sempre as worktrees.
+  const naLista = ({ pasta, lider }: Time) => !(norm(pasta) in tirados) || (lider?.created_ms ?? 0) > tirados[norm(pasta)];
+
+  // Quem espera a pessoa, depois o que ela ainda não leu, depois o resto.
+  const mudou = (c: CartaoTime) => c.situacao.run.mtime;
+  const pede = (c: CartaoTime) => Number(c.situacao.estado === "Esperando você");
+  const naoLido = ({ retornos: [r] }: CartaoTime) => (r?.novo ? r.em! : 0);
+  for (const { cartoes, vistas } of grupos.values()) {
+    cartoes.sort((a, b) => pede(b) - pede(a) || naoLido(b) - naoLido(a) || ordem(a) - ordem(b) || mudou(b) - mudou(a));
+    vistas.sort((a, b) => mudou(b) - mudou(a));
+  }
+  const espera = (t: Time) => Number(timeEspera(t, ctx.esperando));
+  const maior = (t: Time, de: (c: CartaoTime) => number) => Math.max(0, ...t.cartoes.map(de));
+  const retornou = (c: CartaoTime) => c.retornos[0]?.em ?? 0;
+  return [...grupos.values()].filter(naLista)
+    .sort((a, b) => espera(b) - espera(a) || maior(b, retornou) - maior(a, retornou) || maior(b, mudou) - maior(a, mudou));
+}

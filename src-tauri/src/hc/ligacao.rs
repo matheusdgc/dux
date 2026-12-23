@@ -1,0 +1,961 @@
+//! Como o Dux chega ao core: sem ligá-lo sozinho, e com uma conexão própria para os comandos da tela.
+
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::time::{Instant, sleep, timeout};
+
+use super::conexao::{ErroHc, HcConexao, conectar, nao_abriu};
+use super::dialogo::{self, limpo};
+use super::terminais::ler_terminal;
+use crate::processo::comando;
+
+pub const PRAZO: Duration = Duration::from_secs(10);
+/// O hc só aperta a tecla 3 s depois de a pessoa parar de digitar naquele terminal.
+const PRAZO_TECLA: Duration = Duration::from_secs(20);
+/// Quanto a tela tem para mudar depois da tecla, e de quanto em quanto tempo olhar.
+const ESPERA_TELA: Duration = Duration::from_secs(1);
+const PASSO: Duration = Duration::from_millis(200);
+
+const NAO_CONFERIU: &str =
+    "A opção foi enviada, mas a pergunta pode continuar na tela. Confira no terminal.";
+
+const CONTINUA_ABERTA: &str =
+    "Resposta enviada, mas a pergunta continua aberta. Confira no terminal.";
+
+const MAIS_PERGUNTAS: &str = "Resposta enviada. O agente tem mais perguntas: continue no terminal.";
+
+const PERMISSAO: &str = "Permissão se responde no terminal.";
+
+/// O programa `hc`.
+pub struct Nucleo {
+    programa: OsString,
+    /// O que vem antes do subcomando.
+    antes: Vec<String>,
+}
+
+impl Nucleo {
+    pub fn do_sistema() -> Nucleo {
+        Nucleo::novo("hc", Vec::new())
+    }
+
+    /// Outro programa no lugar do `hc`, para os testes.
+    pub fn novo(programa: &str, antes: Vec<String>) -> Nucleo {
+        let programa = programa.into();
+        Nucleo { programa, antes }
+    }
+
+    /// Uma conexão nova. O `hc connect` liga um core parado, então sem `ligar` só o chama com o
+    /// core já de pé.
+    pub async fn conectar(&self, ligar: bool) -> Result<HcConexao, ErroHc> {
+        if !ligar {
+            self.exigir_ligado().await?;
+        }
+        let antes = self.antes.iter().map(String::as_str);
+        let args: Vec<&str> = antes.chain(["connect"]).collect();
+        conectar(&self.programa, &args).await
+    }
+
+    /// O `hc server status` é o que pergunta pelo core sem ligá-lo.
+    async fn exigir_ligado(&self) -> Result<(), ErroHc> {
+        let mut status = comando(&self.programa);
+        status.args(&self.antes).args(["server", "status"]);
+        let saida = timeout(PRAZO, status.stdin(Stdio::null()).output())
+            .await
+            .map_err(|_| ErroHc::Protocolo("o hc não disse se o core está ligado".into()))?
+            .map_err(nao_abriu)?;
+        if saida.status.success() {
+            return Ok(());
+        }
+        let erro: Value = serde_json::from_slice(&saida.stderr).unwrap_or_default();
+        let erro = &erro["error"];
+        if erro["kind"] == "unavailable" {
+            return Err(ErroHc::Parado);
+        }
+        let mensagem = erro["message"].as_str().unwrap_or("sem explicação");
+        Err(ErroHc::Protocolo(format!(
+            "o status do core falhou: {mensagem}"
+        )))
+    }
+}
+
+/// A conexão dos comandos da tela, feita no primeiro uso e refeita quando cai. Nunca liga o core.
+pub struct Ligacao {
+    pub nucleo: Nucleo,
+    atual: tokio::sync::Mutex<Option<HcConexao>>,
+    /// Os terminais que estão recebendo uma resposta agora.
+    ocupados: Mutex<HashSet<String>>,
+}
+
+/// A vez de um terminal, devolvida quando sai de cena.
+struct Vez<'a> {
+    ocupados: &'a Mutex<HashSet<String>>,
+    terminal: &'a str,
+}
+
+impl<'a> Vez<'a> {
+    fn pegar(ocupados: &'a Mutex<HashSet<String>>, terminal: &'a str) -> Option<Vez<'a>> {
+        let livre = ocupados.lock().unwrap().insert(terminal.to_owned());
+        livre.then(|| Vez { ocupados, terminal })
+    }
+}
+
+impl Drop for Vez<'_> {
+    fn drop(&mut self) {
+        self.ocupados.lock().unwrap().remove(self.terminal);
+    }
+}
+
+/// O pedido que a pessoa viu ao clicar, com os campos do `Terminal` que a tela recebeu.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Pedido {
+    pub status_ms: Option<u64>,
+    pub turn: u64,
+    pub status_msg: Option<String>,
+}
+
+impl Pedido {
+    /// A pergunta e as opções de `answer: <pergunta> (<opção> · <opção>)`, como o `partir` de
+    /// `espera.ts`. O hc guarda a mensagem como o agente a mandou, sem cortar.
+    fn partir(&self) -> (&str, &str) {
+        let texto = self.status_msg.as_deref().unwrap_or_default();
+        let texto = texto.strip_prefix("answer:").unwrap_or(texto).trim();
+        if !texto.ends_with(')') {
+            return (texto, "");
+        }
+        // O parêntese das opções pode ter outros dentro, como `(Recommended)`.
+        let mut abertos = 0;
+        let abre = texto.char_indices().rev().find(|(_, c)| {
+            abertos += match c {
+                ')' => 1,
+                '(' => -1,
+                _ => 0,
+            };
+            abertos == 0
+        });
+        match abre {
+            Some((i, _)) if texto[i..].contains('·') => {
+                (texto[..i].trim(), &texto[i + 1..texto.len() - 1])
+            }
+            _ => (texto, ""),
+        }
+    }
+
+    /// Se a opção `numero` da mensagem é `rotulo`. Na tela, a descrição se confunde com a opção; aqui,
+    /// não. Separa como o `separarOpcoes` de `espera.ts`: só nos `·` fora de parênteses.
+    fn oferece(&self, numero: usize, rotulo: &str) -> bool {
+        let mut abertos = 0;
+        let mut opcoes = self.partir().1.split(|c| {
+            abertos += match c {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            c == '·' && abertos == 0
+        });
+        let opcao = numero.checked_sub(1).and_then(|n| opcoes.nth(n));
+        opcao.is_some_and(|o| limpo(o) == limpo(rotulo))
+    }
+
+    /// `Ok` se o registro do hc é deste terminal e ainda espera a resposta a esta pergunta. O erro
+    /// vai para a tela.
+    fn conferir(&self, terminal: &str, registro: &Value) -> Result<(), &'static str> {
+        const NAO_ESPERA: &str = "O agente não espera mais esta resposta.";
+        // Um nome pode passar de um terminal para outro; o endereço, não.
+        if registro["address"] != terminal {
+            return Err("O Herdr respondeu por outro terminal. Confira no terminal.");
+        }
+        let t = ler_terminal(registro).ok_or(NAO_ESPERA)?;
+        if t.state != "live" || t.status.as_deref() != Some("blocked") {
+            return Err(NAO_ESPERA);
+        }
+        // O status efetivo mostra um bloqueio só, e o diálogo na tela pode ser o de outro.
+        let filhos = registro["records"].as_object().into_iter().flatten();
+        let todos = filhos.map(|(_, s)| s).chain([&registro["status"]]);
+        for status in todos.filter(|s| s["state"] == "blocked") {
+            // A regra do `tipoDoBloqueio`, em `espera.ts`, mas um tipo desconhecido não é pergunta.
+            let msg = status["msg"].as_str().unwrap_or_default();
+            match (&status["kind"], status["kind"].as_str()) {
+                (_, Some("question")) => {}
+                (Value::Null, _) if msg.starts_with("answer:") => {}
+                (Value::Null, _) | (_, Some("permission")) => return Err(PERMISSAO),
+                (_, Some("auth")) => return Err("Login se responde no terminal."),
+                _ => return Err("Este pedido se responde no terminal."),
+            }
+        }
+        let agora = Pedido {
+            status_ms: t.status_ms,
+            turn: t.turn,
+            status_msg: t.status_msg,
+        };
+        match agora == *self {
+            true => Ok(()),
+            false => Err("O pedido mudou. Confira no terminal."),
+        }
+    }
+}
+
+/// O que houve com uma resposta, ou com uma escolha de modelo. O `motivo` vai para a tela.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Resposta {
+    /// O hc confirmou a tecla.
+    pub enviado: bool,
+    /// A tecla pode ter ido, mas o hc não confirmou: outra cairia na pergunta seguinte.
+    pub incerto: bool,
+    pub motivo: Option<String>,
+}
+
+impl Ligacao {
+    pub fn nova(nucleo: Nucleo) -> Ligacao {
+        Ligacao {
+            nucleo,
+            atual: Default::default(),
+            ocupados: Default::default(),
+        }
+    }
+
+    /// A conexão dos comandos, nunca a do laço de eventos.
+    pub async fn conexao(&self) -> Result<HcConexao, ErroHc> {
+        let mut atual = self.atual.lock().await;
+        if let Some(hc) = atual.as_ref().filter(|hc| !*hc.fechada().borrow()) {
+            return Ok(hc.clone());
+        }
+        *atual = None;
+        let nova = self.nucleo.conectar(false).await?;
+        Ok(atual.insert(nova).clone())
+    }
+
+    pub async fn chamar(
+        &self,
+        metodo: &str,
+        params: Value,
+        prazo: Duration,
+    ) -> Result<Value, ErroHc> {
+        let hc = self.conexao().await?;
+        self.pedir(&hc, metodo, params, prazo).await
+    }
+
+    /// Como `chamar`, só por esta conexão.
+    async fn pedir(
+        &self,
+        hc: &HcConexao,
+        metodo: &str,
+        params: Value,
+        prazo: Duration,
+    ) -> Result<Value, ErroHc> {
+        if let Ok(resposta) = timeout(prazo, hc.chamar(metodo, params)).await {
+            return resposta;
+        }
+        // Uma conexão que não responde não serve para o próximo pedido. A que já entrou no lugar dela, sim.
+        self.atual.lock().await.take_if(|atual| atual.mesma(hc));
+        hc.derrubar().await;
+        Err(ErroHc::Protocolo("o hc não respondeu".into()))
+    }
+
+    /// A tela e até `linhas` do histórico acima dela.
+    pub async fn ler_tela(&self, terminal: &str, linhas: u32) -> Result<String, ErroHc> {
+        let hc = self.conexao().await?;
+        self.ler(&hc, terminal, linhas.clamp(1, 200)).await
+    }
+
+    async fn ler(&self, hc: &HcConexao, terminal: &str, linhas: u32) -> Result<String, ErroHc> {
+        let params = json!({"terminal": terminal, "lines": linhas});
+        let lido = self.pedir(hc, "terminal.read", params, PRAZO).await?;
+        Ok(lido["text"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// O registro do terminal agora, direto do core.
+    async fn registro(&self, hc: &HcConexao, terminal: &str) -> Result<Value, ErroHc> {
+        let params = json!({"terminal": terminal});
+        self.pedir(hc, "terminal.get", params, PRAZO).await
+    }
+
+    /// Responde ao `pedido`, uma pergunta com opções numeradas. Só a partir de um clique da pessoa,
+    /// e nunca a uma permissão ou a um login. `terminal` é o endereço, não o nome.
+    pub async fn responder(
+        &self,
+        terminal: &str,
+        numero: usize,
+        rotulo: &str,
+        pedido: &Pedido,
+    ) -> Resposta {
+        self.tentar_responder(terminal, numero, rotulo, pedido)
+            .await
+            .unwrap_or_else(|motivo| Resposta {
+                enviado: false,
+                incerto: false,
+                motivo: Some(motivo),
+            })
+    }
+
+    /// `Err` é uma recusa: tecla nenhuma foi. No `Ok`, o motivo é o que ainda há para fazer no terminal.
+    async fn tentar_responder(
+        &self,
+        terminal: &str,
+        numero: usize,
+        rotulo: &str,
+        pedido: &Pedido,
+    ) -> Result<Resposta, String> {
+        // Um segundo clique não espera a vez: responderia ao pedido seguinte.
+        let _vez = Vez::pegar(&self.ocupados, terminal)
+            .ok_or("Este terminal já está recebendo uma resposta.")?;
+        // Uma conexão só, do começo ao fim: se ela cai, o que foi conferido não vale mais.
+        let hc = &self.conexao().await.map_err(|e| e.to_string())?;
+        let tela = self.ler(hc, terminal, 0).await;
+        let tela = tela.map_err(|e| e.to_string())?;
+        let dialogo = dialogo::ler(&tela)
+            .ok_or("Não há uma pergunta com opções na tela. Confira no terminal.")?;
+        dialogo.conferir(numero, rotulo)?;
+        let (pergunta, _) = pedido.partir();
+        if !dialogo.pergunta_e(pergunta) || !pedido.oferece(numero, rotulo) {
+            return Err(dialogo::OUTRA_PERGUNTA.into());
+        }
+        // Por último, colado na tecla: é o que diz se o pedido ainda é o que a pessoa viu.
+        let registro = self.registro(hc, terminal).await;
+        pedido.conferir(terminal, &registro.map_err(|e| e.to_string())?)?;
+
+        // Uma tecla só, e mais nenhuma: o número já confirma, e um enter cairia na pergunta seguinte.
+        let params = json!({"terminal": terminal, "keys": [numero.to_string()]});
+        match self.pedir(hc, "terminal.keys", params, PRAZO_TECLA).await {
+            Ok(_) => {}
+            Err(e @ ErroHc::Rpc { .. }) => return Err(e.to_string()),
+            Err(e) => {
+                let motivo =
+                    format!("Não deu para saber se a resposta chegou. Confira no terminal. {e}");
+                return Ok(Resposta {
+                    enviado: false,
+                    incerto: true,
+                    motivo: Some(motivo),
+                });
+            }
+        }
+
+        // Daqui em diante só se olha a tela, para dizer à pessoa o que sobrou. A mesma pergunta pode ser
+        // só atraso até o fim do prazo.
+        let prazo = Instant::now() + ESPERA_TELA;
+        let aviso = loop {
+            sleep(PASSO).await;
+            let Ok(tela) = self.ler(hc, terminal, 0).await else {
+                break Some(NAO_CONFERIU);
+            };
+            match dialogo::ler(&tela) {
+                None => break None,
+                Some(agora) if !agora.pergunta_e(pergunta) => break Some(MAIS_PERGUNTAS),
+                Some(_) if Instant::now() >= prazo => break Some(CONTINUA_ABERTA),
+                Some(_) => {}
+            }
+        };
+        Ok(Resposta {
+            enviado: true,
+            incerto: false,
+            motivo: aviso.map(Into::into),
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod teste {
+    use std::fs;
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use super::Nucleo;
+
+    /// O hc falso com esse roteiro. O arquivo `parado` na pasta quer dizer core parado.
+    pub fn falso(pasta: &Path, mut roteiro: Value) -> Nucleo {
+        roteiro["registro"] = json!(pasta.join("registro"));
+        roteiro["parado"] = json!(pasta.join("parado"));
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/falso_hc.py");
+        Nucleo::novo("python", vec![script.into(), roteiro.to_string()])
+    }
+
+    /// Os comandos e os pedidos que o falso recebeu.
+    pub fn registro(pasta: &Path) -> Vec<String> {
+        let texto = fs::read_to_string(pasta.join("registro")).unwrap_or_default();
+        let linhas: Vec<_> = texto.lines().map(str::to_owned).collect();
+        // Um enter cairia na pergunta seguinte.
+        let enter = |l: &String| l.starts_with("terminal.keys") && l.contains("enter");
+        assert!(!linhas.iter().any(enter), "{linhas:?}");
+        linhas
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::teste::{falso, registro};
+    use super::*;
+    use crate::dados::teste::Pasta;
+
+    const PERGUNTA: &str =
+        "────\n  Ask  Site   Submit\n\nPosso publicar?\n\n❯ 1. Sim\n  2. Não\n\nEsc to cancel";
+    const SEGUNDA: &str =
+        "────\n  Ask  Site   Submit\n\nPosso publicar?\n\n  1. Sim\n❯ 2. Não\n\nEsc to cancel";
+    const OUTRA: &str =
+        "────\n  Ask  Site   Submit\n\nPosso apagar tudo?\n\n❯ 1. Sim\n  2. Não\n\nEsc to cancel";
+    const NADA: &str = "Publicado.";
+
+    const MSG: &str = "answer: Posso publicar? (Sim · Não)";
+
+    /// Um AskUserQuestion do Claude Code 2.1.356 com duas perguntas de mesmas opções: a primeira, a
+    /// segunda e a revisão. São as telas do `terminal.read`: a linha `[hc] only its screen` é só do CLI.
+    const REAIS: [&str; 3] = [
+        include_str!("../../tests/fixtures/perguntas-1.txt"),
+        include_str!("../../tests/fixtures/perguntas-2.txt"),
+        include_str!("../../tests/fixtures/perguntas-3.txt"),
+    ];
+
+    /// Uma pergunta só, também de verdade: a tela, a pergunta e as opções. Na última, com 64 colunas, a
+    /// opção 2 quebra e a descrição dela vem na mesma coluna.
+    const SOZINHAS: [(&str, &str, [&str; 2]); 3] = [
+        (
+            include_str!("../../tests/fixtures/pergunta-curta.txt"),
+            "Posso publicar a versão nova?",
+            ["Sim", "Não"],
+        ),
+        (
+            include_str!("../../tests/fixtures/pergunta-larga.txt"),
+            "A Padaria Ção pediu desconto de 1,5% no plano anual e também quer trocar a cor do botão de compra, o que muda a página inicial, a página de preços e o rodapé, além de exigir uma nova revisão do contrato antes da publicação de sexta-feira. Posso seguir com as duas mudanças juntas nesta mesma versão?",
+            [
+                "Sim, as duas juntas (Recomendado)",
+                "Só o desconto agora, a cor do botão fica para a próxima versão",
+            ],
+        ),
+        (
+            include_str!("../../tests/fixtures/pergunta-estreita.txt"),
+            "A Padaria Ção pediu desconto de 1,5% no plano anual e também quer trocar a cor do botão de compra. Posso seguir com as duas mudanças juntas nesta mesma versão?",
+            [
+                "Sim, as duas juntas (Recomendado)",
+                "Só o desconto agora, a cor do botão fica para a próxima versão do site inteiro",
+            ],
+        ),
+    ];
+
+    /// O pedido do registro `esperando`.
+    fn pedido() -> Pedido {
+        Pedido {
+            status_ms: Some(10),
+            turn: 3,
+            status_msg: Some(MSG.into()),
+        }
+    }
+
+    /// O registro de um terminal parado numa pergunta, com os campos dados por cima.
+    fn esperando(campos: Value) -> Value {
+        let mut registro = json!({"address": "t1", "state": "live", "turn": 3, "status_ms": 10,
+            "status": {"state": "blocked", "kind": "question", "msg": MSG}, "records": {}});
+        let campos = campos.as_object().unwrap().clone();
+        registro.as_object_mut().unwrap().extend(campos);
+        registro
+    }
+
+    #[test]
+    fn pergunta_da_mensagem() {
+        let casos = [
+            ("answer: Qual? (A (Recommended) · B)", "Qual?"),
+            ("answer: Onde (na loja)? (A · B (x))", "Onde (na loja)?"),
+            ("answer: Publicar (de novo)", "Publicar (de novo)"),
+            ("Posso\n  publicar?", "Posso\n  publicar?"),
+            // Sem o parêntese do fim, a mensagem está incompleta, e as opções ficam na pergunta.
+            ("answer: Qual? (A · B", "Qual? (A · B"),
+            ("answer: a) · b)", "a) · b)"),
+            ("answer: (A · B)", ""),
+            ("answer:", ""),
+        ];
+        for (msg, pergunta) in casos {
+            let pedido = Pedido {
+                status_msg: Some(msg.into()),
+                ..pedido()
+            };
+            assert_eq!(pedido.partir().0, pergunta, "{msg}");
+        }
+    }
+
+    /// Responde num terminal falso e devolve também as teclas que chegaram a ele.
+    async fn responder(roteiro: Value, numero: usize, rotulo: &str) -> (Resposta, Vec<String>) {
+        responder_a(&pedido(), roteiro, numero, rotulo).await
+    }
+
+    async fn responder_a(
+        pedido: &Pedido,
+        mut roteiro: Value,
+        numero: usize,
+        rotulo: &str,
+    ) -> (Resposta, Vec<String>) {
+        let pasta = Pasta::nova();
+        if roteiro["registros"].is_null() {
+            roteiro["registros"] = json!({"": esperando(json!({}))});
+        }
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        let resposta = ligacao.responder("t1", numero, rotulo, pedido).await;
+        (resposta, teclas(&pasta))
+    }
+
+    fn teclas(pasta: &Pasta) -> Vec<String> {
+        let linhas = registro(pasta);
+        let pedidos = linhas
+            .iter()
+            .filter_map(|l| l.strip_prefix("terminal.keys "));
+        pedidos
+            .map(|p| {
+                let p: Value = serde_json::from_str(p).unwrap();
+                assert_eq!(p["terminal"], "t1");
+                let teclas = p["keys"].as_array().unwrap().iter();
+                teclas
+                    .map(|t| t.as_str().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("+")
+            })
+            .collect()
+    }
+
+    fn com_aviso(motivo: &str) -> Resposta {
+        Resposta {
+            enviado: true,
+            incerto: false,
+            motivo: Some(motivo.into()),
+        }
+    }
+
+    fn enviado() -> Resposta {
+        Resposta {
+            enviado: true,
+            incerto: false,
+            motivo: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_tecla_basta() {
+        let telas = json!({"": PERGUNTA, "1": NADA});
+        let (resposta, teclas) = responder(json!({"telas": telas}), 1, "Sim").await;
+        assert_eq!((resposta, teclas), (enviado(), vec!["1".into()]));
+    }
+
+    /// O número confirmou e veio a pergunta seguinte da mesma lista: a primeira foi respondida.
+    /// Antes do fim do prazo, a mesma pergunta na tela pode ser só atraso.
+    #[tokio::test]
+    async fn tela_atrasada() {
+        for (depois, resposta) in [(NADA, enviado()), (OUTRA, com_aviso(MAIS_PERGUNTAS))] {
+            let roteiro = json!({"telas": {"": PERGUNTA, "1": depois}, "atraso": 0.6});
+            let fim = responder(roteiro, 1, "Sim").await;
+            assert_eq!(fim, (resposta, vec!["1".into()]), "{depois}");
+        }
+    }
+
+    /// O registro do hc fica igual nas três telas: só a comparação com a tela separa as perguntas.
+    #[tokio::test]
+    async fn perguntas_de_verdade() {
+        let msg =
+            "answer: Posso publicar a versão nova do site da Padaria Ção ainda hoje? (Sim · Não)";
+        let pedido = Pedido {
+            status_msg: Some(msg.into()),
+            ..pedido()
+        };
+        let status = json!({"state": "blocked", "kind": "question", "msg": msg});
+        let registro = esperando(json!({"status": status, "records": null}));
+        let roteiro = |antes: &str, depois: &str| json!({"telas": {"": antes, "1": depois}, "registros": {"": registro}});
+        let [primeira, segunda, revisao] = REAIS;
+        for (depois, resposta) in [
+            (NADA, enviado()),
+            (segunda, com_aviso(MAIS_PERGUNTAS)),
+            (revisao, com_aviso(MAIS_PERGUNTAS)),
+        ] {
+            let fim = responder_a(&pedido, roteiro(primeira, depois), 1, "Sim").await;
+            assert_eq!(fim, (resposta, vec!["1".into()]), "{depois}");
+        }
+        for tela in [segunda, revisao] {
+            for rotulo in ["Sim", "Submit answers"] {
+                let (resposta, teclas) = responder_a(&pedido, roteiro(tela, NADA), 1, rotulo).await;
+                assert!(!resposta.enviado && teclas.is_empty(), "{teclas:?} {tela}");
+                assert_eq!(resposta.motivo.unwrap(), dialogo::OUTRA_PERGUNTA);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn pergunta_sozinha_de_verdade() {
+        for (tela, pergunta, opcoes) in SOZINHAS {
+            let msg = format!("answer: {pergunta} ({})", opcoes.join(" · "));
+            let pedido = Pedido {
+                status_msg: Some(msg.clone()),
+                ..pedido()
+            };
+            let status = json!({"state": "blocked", "kind": "question", "msg": msg});
+            let registro = esperando(json!({"status": status, "records": null}));
+            let roteiro =
+                json!({"telas": {"": tela, "1": NADA, "2": NADA}, "registros": {"": registro}});
+            for (numero, rotulo) in (1..).zip(opcoes) {
+                let fim = responder_a(&pedido, roteiro.clone(), numero, rotulo).await;
+                assert_eq!(fim, (enviado(), vec![numero.to_string()]), "{rotulo}");
+            }
+            for (numero, rotulo) in [
+                (1, opcoes[1]),
+                (2, opcoes[0]),
+                // Está na tela, mas não no pedido: a opção de escrever, e o texto com a descrição, que
+                // na tela não dá para separar.
+                (3, "Type something else"),
+                (1, "Sim publica agora"),
+                (1, "Sim, as duas juntas"),
+                (2, "Só o desconto agora, a cor do botão fica"),
+                (2, "Só o desconto agora, a cor do botão fica para a próxima"),
+                (
+                    2,
+                    "Só o desconto agora, a cor do botão fica para a próxima versão do site inteiro Aplica só o desconto de 1,5% agora; a cor do botão fica",
+                ),
+            ] {
+                let (resposta, teclas) =
+                    responder_a(&pedido, roteiro.clone(), numero, rotulo).await;
+                assert!(
+                    !resposta.enviado && teclas.is_empty(),
+                    "{rotulo}: {teclas:?}"
+                );
+                assert_eq!(resposta.motivo.unwrap(), dialogo::OUTRA_PERGUNTA);
+            }
+        }
+    }
+
+    #[test]
+    fn opcoes_da_mensagem() {
+        let msg = "answer: Qual (hoje)? (A (x · y) · B, com C++ ·  D )";
+        let pedido = Pedido {
+            status_msg: Some(msg.into()),
+            ..pedido()
+        };
+        for (numero, rotulo) in [(1, "A (x · y)"), (2, "B, com C++"), (3, "D")] {
+            assert!(pedido.oferece(numero, rotulo), "{rotulo}");
+        }
+        for (numero, rotulo) in [(0, "D"), (4, "D"), (1, "A"), (2, "B, com C#"), (3, "")] {
+            assert!(!pedido.oferece(numero, rotulo), "{rotulo}");
+        }
+    }
+
+    /// O número só marcou a opção, ou nem isso: a pessoa termina no terminal.
+    #[tokio::test]
+    async fn pergunta_que_continua_aberta() {
+        let com_relogio = |hora: &str, tela: &str| format!("{hora}\n\n{tela}");
+        for depois in [PERGUNTA, SEGUNDA] {
+            let telas =
+                json!({"": com_relogio("10h01", PERGUNTA), "2": com_relogio("10h02", depois)});
+            let fim = responder(json!({"telas": telas}), 2, "Não").await;
+            assert_eq!(fim, (com_aviso(CONTINUA_ABERTA), vec!["2".into()]));
+        }
+    }
+
+    /// Só um sinal separa as duas perguntas.
+    #[tokio::test]
+    async fn perguntas_quase_iguais() {
+        for (a, b) in [
+            ("Usar C++?", "Usar C#?"),
+            ("Dar desconto de 1,5%?", "Dar desconto de 15%?"),
+            ("Apagar pedidos > 30 dias?", "Apagar pedidos < 30 dias?"),
+        ] {
+            let msg = format!("answer: {a} (Sim · Não)");
+            let pedido = Pedido {
+                status_msg: Some(msg.clone()),
+                ..pedido()
+            };
+            let status = json!({"state": "blocked", "kind": "question", "msg": msg});
+            let registro = esperando(json!({"status": status}));
+            let tela = |pergunta| PERGUNTA.replace("Posso publicar?", pergunta);
+            let roteiro = |antes, depois| json!({"telas": {"": tela(antes), "1": tela(depois)}, "registros": {"": registro}});
+            let (resposta, teclas) = responder_a(&pedido, roteiro(b, b), 1, "Sim").await;
+            assert!(!resposta.enviado && teclas.is_empty(), "{b}: {teclas:?}");
+            assert_eq!(resposta.motivo.unwrap(), dialogo::OUTRA_PERGUNTA);
+            let fim = responder_a(&pedido, roteiro(a, b), 1, "Sim").await;
+            assert_eq!(fim, (com_aviso(MAIS_PERGUNTAS), vec!["1".into()]), "{b}");
+        }
+    }
+
+    /// As opções são as mesmas, mas a pergunta em cima delas não é a que a pessoa viu.
+    #[tokio::test]
+    async fn pergunta_da_tela_tem_de_ser_a_do_pedido() {
+        let permissao =
+            "────\n Bash command\n\nDo you want to proceed?\n❯ 1. Sim\n  2. Não\n\nEsc to cancel";
+        let citada =
+            "────\nPosso publicar?\n\nPosso apagar tudo?\n\n❯ 1. Sim\n  2. Não\n\nEsc to cancel";
+        let com_aviso = PERGUNTA.replace("Posso", "Vou apagar o banco.\n\nPosso");
+        for tela in [OUTRA, permissao, citada, &com_aviso] {
+            let roteiro = json!({"telas": {"": tela, "1": NADA}});
+            let (resposta, teclas) = responder(roteiro, 1, "Sim").await;
+            assert!(teclas.is_empty(), "{tela}: {teclas:?}");
+            assert!(!resposta.enviado, "{tela}");
+            let motivo = resposta.motivo.unwrap();
+            assert!(motivo.contains("não é mais esta"), "{motivo}");
+        }
+    }
+
+    /// A conexão cai no meio: outra conexão não termina o serviço. Se cai logo antes da tecla, só se
+    /// descobre ao mandá-la, e não dá para dizer que ela não foi.
+    #[tokio::test]
+    async fn conexao_que_cai_no_meio() {
+        for (cai, mudo, esperado, enviado, incerto) in [
+            ("terminal.read", "", vec![], false, false),
+            ("terminal.get", "", vec![], false, true),
+            ("terminal.keys", "terminal.keys", vec!["2"], false, true),
+            // O hc confirmou a tecla antes de cair: só faltou olhar a tela.
+            ("terminal.keys", "", vec!["2"], true, false),
+        ] {
+            let pasta = Pasta::nova();
+            let roteiro = json!({"telas": {"": PERGUNTA, "2": SEGUNDA},
+                "registros": {"": esperando(json!({}))}, "fim_apos": cai, "mudo": mudo});
+            let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+            let resposta = ligacao.responder("t1", 2, "Não", &pedido()).await;
+            let fim = (resposta.enviado, resposta.incerto);
+            assert_eq!(fim, (enviado, incerto), "{cai} {mudo}");
+            assert!(resposta.motivo.is_some(), "{cai}");
+            assert_eq!(teclas(&pasta), esperado, "{cai}");
+            let conexoes = registro(&pasta).iter().filter(|l| *l == "connect").count();
+            assert_eq!(conexoes, 1, "{cai}");
+        }
+    }
+
+    /// O hc recebeu a tecla e não respondeu até o fim do prazo.
+    #[tokio::test]
+    async fn tecla_sem_resposta_e_incerta() {
+        let pasta = Pasta::nova();
+        let roteiro = json!({"telas": {"": PERGUNTA}, "mudo": "terminal.keys",
+            "registros": {"": esperando(json!({}))}});
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        let passar_o_prazo = async {
+            while teclas(&pasta).is_empty() {
+                sleep(PASSO).await;
+            }
+            tokio::time::pause();
+            tokio::time::advance(PRAZO_TECLA).await;
+        };
+        let pedido = pedido();
+        let (resposta, ()) =
+            tokio::join!(ligacao.responder("t1", 1, "Sim", &pedido), passar_o_prazo);
+        assert_eq!((resposta.enviado, resposta.incerto), (false, true));
+        assert!(resposta.motivo.unwrap().contains("não respondeu"));
+        assert_eq!(teclas(&pasta), ["1"]);
+    }
+
+    /// Os nomes que a tela lê.
+    #[test]
+    fn resposta_para_a_tela() {
+        let valor = serde_json::to_value(com_aviso("a")).unwrap();
+        assert_eq!(
+            valor,
+            json!({"enviado": true, "incerto": false, "motivo": "a"})
+        );
+    }
+
+    #[tokio::test]
+    async fn nao_manda_nada() {
+        let multipla = "────\nPosso publicar?\n\n❯ 1. [ ] Sim\n  2. [ ] Não\n\nEnter to select · Esc to cancel";
+        let casos = [
+            (OUTRA, 1, "Publicar"),
+            (PERGUNTA, 2, "Sim"),
+            (PERGUNTA, 3, "Sim"),
+            (NADA, 1, "Sim"),
+            (multipla, 1, "Sim"),
+        ];
+        for (tela, numero, rotulo) in casos {
+            let roteiro = json!({"telas": {"": tela}});
+            let (resposta, teclas) = responder(roteiro, numero, rotulo).await;
+            assert!(!resposta.enviado && !resposta.incerto, "{tela}");
+            assert!(resposta.motivo.is_some(), "{tela}");
+            assert!(teclas.is_empty(), "{tela}: {teclas:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn so_responde_perguntas() {
+        let status = |kind: Value, msg: &str| json!({"status": {"state": "blocked", "kind": kind, "msg": msg}});
+        let outro = |campo: &str, valor: Value| json!({campo: valor});
+        let filho = json!({"a": {"state": "blocked", "kind": "permission", "msg": "Bash"}});
+        let casos = [
+            (status(json!("permission"), MSG), "Permissão"),
+            (status(json!("auth"), MSG), "Login"),
+            (status(Value::Null, "Posso publicar?"), "Permissão"),
+            (status(json!("plan"), MSG), "no terminal"),
+            (status(json!(7), MSG), "no terminal"),
+            (outro("address", json!("t2")), "outro terminal"),
+            (outro("address", Value::Null), "outro terminal"),
+            // A pergunta é a que aparece, mas um agente filho pede permissão ao mesmo tempo.
+            (outro("records", filho), "Permissão"),
+            (outro("status", Value::Null), "não espera"),
+            (
+                outro("status", json!({"state": "working", "msg": MSG})),
+                "não espera",
+            ),
+            (
+                outro("status", json!({"state": "error", "msg": MSG})),
+                "não espera",
+            ),
+            (outro("state", json!("finished")), "não espera"),
+            (outro("status_ms", json!(11)), "mudou"),
+            (outro("status_ms", Value::Null), "mudou"),
+            (outro("turn", json!(4)), "mudou"),
+            (
+                status(json!("question"), "answer: Posso apagar? (Sim · Não)"),
+                "mudou",
+            ),
+        ];
+        for (campos, motivo) in casos {
+            let roteiro = json!({"telas": {"": PERGUNTA, "1": NADA},
+                "registros": {"": esperando(campos.clone())}});
+            let (resposta, teclas) = responder(roteiro, 1, "Sim").await;
+            assert!(teclas.is_empty(), "{campos}: {teclas:?}");
+            assert!(!resposta.enviado && !resposta.incerto, "{campos}");
+            assert!(resposta.motivo.unwrap().contains(motivo), "{campos}");
+        }
+    }
+
+    #[tokio::test]
+    async fn pergunta_sem_tipo() {
+        let registro = esperando(json!({"status": {"state": "blocked", "msg": MSG}}));
+        let roteiro = json!({"telas": {"": PERGUNTA, "1": NADA}, "registros": {"": registro}});
+        let (resposta, teclas) = responder(roteiro, 1, "Sim").await;
+        assert_eq!((resposta, teclas), (enviado(), vec!["1".into()]));
+    }
+
+    /// O estado é o último conferido antes da tecla, e depois dela só se lê a tela.
+    #[tokio::test]
+    async fn ordem_dos_pedidos() {
+        let pasta = Pasta::nova();
+        let roteiro = json!({"telas": {"": PERGUNTA, "2": SEGUNDA},
+            "registros": {"": esperando(json!({}))}});
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        assert!(ligacao.responder("t1", 2, "Não", &pedido()).await.enviado);
+        let linhas = registro(&pasta);
+        let metodos = linhas.iter().map(|l| l.split(' ').next().unwrap());
+        let mut metodos: Vec<_> = metodos.skip(2).collect();
+        metodos.dedup();
+        let ordem = [
+            "terminal.read",
+            "terminal.get",
+            "terminal.keys",
+            "terminal.read",
+        ];
+        assert_eq!(metodos, ordem);
+    }
+
+    #[tokio::test]
+    async fn terminal_que_recusa_a_tecla() {
+        let erro = json!({"code": -32000, "message": "acabou", "data": {"kind": "finished"}});
+        let roteiro =
+            json!({"telas": {"": PERGUNTA}, "respostas": {"terminal.keys": {"error": erro}}});
+        let (resposta, _) = responder(roteiro, 1, "Sim").await;
+        assert!(!resposta.enviado && !resposta.incerto);
+        assert!(resposta.motivo.unwrap().contains("acabou"));
+    }
+
+    #[tokio::test]
+    async fn uma_resposta_por_vez() {
+        let pasta = Pasta::nova();
+        // O pedido seguinte tem as mesmas opções: o segundo clique o aprovaria.
+        let roteiro = json!({"telas": {"": PERGUNTA, "1": OUTRA}, "atraso": 0.3,
+            "registros": {"": esperando(json!({}))}});
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        let pedido = pedido();
+        let clique = || ligacao.responder("t1", 1, "Sim", &pedido);
+        let (a, b, c) = tokio::join!(clique(), clique(), clique());
+        assert!(a.enviado && !b.enviado && !c.enviado, "{a:?} {b:?} {c:?}");
+        assert_eq!(teclas(&pasta), ["1"]);
+        // Depois da primeira, a vez volta, e quem recusa é a conferência: a tela já é de outra.
+        let depois = clique().await;
+        assert!(!depois.enviado);
+        assert!(depois.motivo.unwrap().contains("não é mais esta"));
+        assert_eq!(teclas(&pasta), ["1"]);
+    }
+
+    #[tokio::test]
+    async fn ler_tela_so_le() {
+        let pasta = Pasta::nova();
+        let ligacao = Ligacao::nova(falso(&pasta, json!({"telas": {"": NADA}})));
+        for linhas in [0, 30, 900] {
+            assert_eq!(ligacao.ler_tela("t1", linhas).await.unwrap(), NADA);
+        }
+        let ler = |n| format!(r#"terminal.read {{"lines": {n}, "terminal": "t1"}}"#);
+        assert_eq!(
+            registro(&pasta),
+            [
+                "server status".into(),
+                "connect".into(),
+                ler(1),
+                ler(30),
+                ler(200)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn conexao_refeita_quando_cai() {
+        let pasta = Pasta::nova();
+        let roteiro = json!({"respostas": {"doc.get": {"result": 1}}, "fim_apos": "doc.get"});
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        for _ in 0..2 {
+            let valor = ligacao.chamar("doc.get", json!({}), PRAZO).await;
+            assert_eq!(valor.unwrap(), 1);
+            let mut fechada = ligacao.conexao().await.unwrap().fechada();
+            let _ = timeout(PRAZO, fechada.wait_for(|f| *f)).await.unwrap();
+        }
+        let conexoes = registro(&pasta).iter().filter(|l| *l == "connect").count();
+        assert_eq!(conexoes, 2);
+    }
+
+    #[tokio::test]
+    async fn sem_resposta_troca_a_conexao() {
+        let pasta = Pasta::nova();
+        let ligacao = Ligacao::nova(falso(&pasta, json!({})));
+        for _ in 0..2 {
+            let fim = ligacao.chamar("doc.get", json!({}), PASSO).await;
+            assert!(matches!(fim, Err(ErroHc::Protocolo(_))), "{fim:?}");
+        }
+        let conexoes = registro(&pasta).iter().filter(|l| *l == "connect").count();
+        assert_eq!(conexoes, 2);
+    }
+
+    /// A conexão velha esgota o prazo depois de trocada: a nova continua valendo.
+    #[tokio::test]
+    async fn prazo_da_conexao_velha_nao_solta_a_nova() {
+        let pasta = Pasta::nova();
+        let ligacao = Ligacao::nova(falso(&pasta, json!({})));
+        let velha = ligacao.conexao().await.unwrap();
+        *ligacao.atual.lock().await = None;
+        let nova = ligacao.conexao().await.unwrap();
+        let fim = ligacao.pedir(&velha, "doc.get", json!({}), PASSO).await;
+        assert!(matches!(fim, Err(ErroHc::Protocolo(_))), "{fim:?}");
+        assert!(ligacao.conexao().await.unwrap().mesma(&nova));
+        assert!(
+            *velha.fechada().borrow(),
+            "o hc que não responde ficou aberto"
+        );
+    }
+
+    #[tokio::test]
+    async fn core_parado_fica_parado() {
+        let pasta = Pasta::nova();
+        fs::write(pasta.join("parado"), "").unwrap();
+        let ligacao = Ligacao::nova(falso(&pasta, json!({"telas": {"": PERGUNTA}})));
+        let erro = ligacao.ler_tela("t1", 30).await.unwrap_err().to_string();
+        assert!(erro.starts_with("O Herdr core está parado."), "{erro}");
+        let resposta = ligacao.responder("t1", 1, "Sim", &pedido()).await;
+        assert_eq!((resposta.enviado, resposta.motivo), (false, Some(erro)));
+        assert_eq!(registro(&pasta), ["server status", "server status"]);
+        // Só quem pede para ligar o liga.
+        ligacao.nucleo.conectar(true).await.unwrap();
+        assert_eq!(registro(&pasta)[2..], ["connect"]);
+        assert!(ligacao.ler_tela("t1", 30).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn hc_ausente() {
+        let nucleo = Nucleo {
+            programa: "nao-existe-dux".into(),
+            antes: Vec::new(),
+        };
+        let fim = nucleo.conectar(false).await;
+        assert!(matches!(fim, Err(ErroHc::NaoEncontrado)), "{:?}", fim.err());
+    }
+}

@@ -1,0 +1,313 @@
+/** O que chega do núcleo, numa assinatura só para o app inteiro, e as listas que os blocos tiram daí. */
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { esperando, idDoPedido, type ItemEspera } from "../regras/espera";
+import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
+import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
+import type { Conexao, Limites, Pendente, Run, Terminal } from "../tipos";
+import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
+
+/** Um agente que não começou nesse tempo depois de abrir parou num aviso. */
+const COMECO = 20_000;
+const RELOGIO = 5_000;
+
+interface Dados {
+  /** `null` antes do primeiro valor, como os três seguintes. */
+  conexao: Conexao | null;
+  terminais: Terminal[] | null;
+  /** As últimas lidas: um `erroTarefas` não as apaga. */
+  runs: Run[] | null;
+  /** As pastas de projeto que essa leitura não achou. */
+  ausentes: string[];
+  /** Quando a leitura que deu `runs` começou, em segundos. */
+  lidoEm: number | null;
+  limites: Limites | null;
+  /** Os projetos que a pessoa tirou da lista, por `norm` da pasta, e quando, em ms. */
+  tirados: Record<string, number>;
+  erroTarefas: string | null;
+  /** Por que a tela não conseguiu falar com o núcleo do Dux. */
+  erro: string | null;
+  /** Endereço → o fim da tela, de quem pode estar parado num diálogo que só ela mostra. */
+  telas: Map<string, string>;
+  /** Endereço de um líder parado → a pergunta no fim da resposta dele. */
+  perguntas: Map<string, string>;
+  /** Quantos agentes têm a tela que o Dux não está conseguindo ler. */
+  semLer: number;
+}
+
+/** O que houve com o clique num pedido. */
+export interface Resposta {
+  /** Os botões que escrevem ficam desligados até o pedido mudar. */
+  preso: boolean;
+  texto: string;
+  /** Ainda não se sabe no que deu. */
+  aCaminho?: boolean;
+}
+
+export interface Dux extends Dados {
+  /** O relógio da tela, em ms. Anda a cada 5 s. */
+  agora: number;
+  /** Líderes e papéis que não começaram. */
+  travados: Set<string>;
+  /** Quem espera a pessoa, sem os que ela deixou para depois. Sem conexão, só as tarefas seguradas. */
+  itens: ItemEspera[];
+  /** As pastas das tarefas: ver `time`. */
+  projetos: string[];
+  /** Os que ela deixou para depois, enquanto o pedido é o mesmo. */
+  adiados: ItemEspera[];
+  /** O `ctx` de `estadoTarefa`: ignora o "Responder depois". */
+  ctx: ContextoTarefa;
+  /** Esconde o item na hora, até o pedido mudar. Rejeita se não deu para salvar. Só a partir de um clique. */
+  responderDepois(item: ItemEspera): Promise<void>;
+  /** Desfaz o `responderDepois`. Rejeita se não deu para salvar. Só a partir de um clique. */
+  trazerDeVolta(item: ItemEspera): Promise<void>;
+  /** Por `idDoPedido`. Fica aqui, e não no bloco, para a trava valer mesmo com ele fechado e aberto de novo. */
+  respostas: Record<string, Resposta>;
+  /** Só a partir de um clique. Não faz nada se o pedido está preso. `mandar` diz como ele fica depois. */
+  escrever(item: ItemEspera, mandar: () => Promise<Resposta>): Promise<void>;
+  /** Em segundos, como a pessoa a deixou ao marcar; `null` na primeira visita. */
+  ultima: number | null;
+  /** As entregas até esta hora, em segundos, já foram vistas. Só muda com `marcarVisto`: senão elas sumiriam sozinhas. */
+  desde: number;
+  /** O `dir` das tarefas que não estavam entregues na tela quando a pessoa marcou: entregues, ainda têm de aparecer. */
+  emAndamento: string[];
+  /** Até onde a leitura que está na tela mostra, em segundos, e o `dir` das tarefas dela ainda não entregues. */
+  naTela: { ate: number | null; emAndamento: string[] };
+  /** Marca até `naTela`. Só a partir de um clique. Rejeita se não deu para salvar, e aí nada some. */
+  marcarVisto(): Promise<void>;
+  /** Os cartões que a pessoa abriu (`true`) ou fechou, por `chave`. Vale enquanto o Dux está aberto. */
+  abertos: Record<string, boolean>;
+  abrirCartao(chave: string, aberto: boolean): void;
+}
+
+const NADA: Dados = {
+  conexao: null, terminais: null, runs: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, erroTarefas: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+};
+
+/** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
+const eTarefa = (r: Run | null) => typeof r?.run === "string" && Array.isArray(r.roles) && r.roles.every((x) => typeof x?.role === "string")
+  && (!r.refazendo || (Array.isArray(r.refazendo.quem) && Array.isArray(r.refazendo.por)));
+const ePendente = (p: Pendente | null) => typeof p?.terminal === "string" && Array.isArray(p.cadeia);
+const estranho = <X,>(lista: X[] | null | undefined, serve: (x: X | null) => boolean) => !!lista && !(Array.isArray(lista) && lista.every(serve));
+const naoEntende = (script: string) => `O ${script} devolveu dados que o Dux não entende.`;
+
+/** Assina os eventos e só depois pergunta o que já se sabia. Devolve como desfazer tudo. */
+function ligar(mudou: (dados: Dados) => void): () => void {
+  let ligado = true;
+  let dados = NADA;
+  function publicar(parte: Partial<Dados> = {}) {
+    if (!ligado) return;
+    dados = { ...dados, ...parte, telas: telas.valores(), perguntas: perguntas.valores(), semLer: telas.semLer() + perguntas.semLer() };
+    mudou(dados);
+  }
+  // Sem conexão, cada leitura só chamaria o `hc` para falhar.
+  const pausado = () => document.visibilityState === "hidden" || dados.conexao?.ok === false;
+  const telas = leitorDeTelas({
+    linhas: 30,
+    candidato: (t, all) => t.status !== "working" && (isSide(t, all) || (daEquipe(t) && soATelaDiz(t))),
+    versao: (t) => JSON.stringify(t),
+    // Sem status e recém-aberto, ele ainda está desenhando a tela.
+    pronta: (t) => (t.status ? 0 : (t.created_ms ?? 0) + COMECO),
+    // A de um paralelo sem diálogo não interessa, e muda à toa.
+    entender: (tela, t) => (daEquipe(t) || pedeAtencao(t) || onDialog(tela) ? fimDaTela(tela).join("\n") : null),
+    // O hc não avisa quando um diálogo aparece na tela de quem não tem status.
+    repete: true,
+    pausado,
+  }, publicar);
+  const perguntas = leitorDeTelas({
+    linhas: 60,
+    candidato: (t) => isCto(t) && (t.status === "done" || t.status === "idle"),
+    versao: (t) => t.status_ms ?? t.turn,
+    pronta: (t) => (t.status_ms ?? 0) + FOLGA,
+    entender: lastQuestion,
+    soNaVez: true,
+    pausado,
+  }, publicar);
+  function reagendar() {
+    telas.reagendar();
+    perguntas.reagendar();
+  }
+  function seguir(terminais: Terminal[]) {
+    telas.seguir(terminais);
+    perguntas.seguir(terminais);
+  }
+
+  const receber: Record<string, (valor: never) => void> = {
+    conexao(conexao: Conexao) {
+      publicar({ conexao });
+      reagendar();
+    },
+    tarefas({ runs, ausentes = [], lido_em, erro }: { runs?: Run[]; ausentes?: string[]; lido_em?: number; erro?: string }) {
+      if (estranho(runs, eTarefa)) return publicar({ erroTarefas: naoEntende("herdr-runs") });
+      if (runs) {
+        // Sem isto, `roleName` não reconhece os papéis de um modelo cadastrado.
+        rememberAgents(runs[0]?.models);
+        rememberRoles(runs);
+        seguir(dados.terminais ?? []);
+      }
+      publicar({ ...(runs && { runs, ausentes, lidoEm: lido_em ?? null }), erroTarefas: erro ?? null });
+    },
+    terminais(terminais: Terminal[]) {
+      seguir(terminais);
+      publicar({ terminais });
+    },
+    limites(limites: Limites) {
+      if (!estranho(limites.pendentes, ePendente)) return publicar({ limites });
+      publicar({ limites: { uso: limites.uso, pendentes: dados.limites?.pendentes ?? null, erro: naoEntende("herdr-uso") } });
+    },
+    tirados: (tirados: Record<string, number>) => publicar({ tirados }),
+  };
+
+  function entregar(evento: string, valor: never) {
+    try {
+      receber[evento](valor);
+    } catch (e) {
+      publicar({ erro: String(e) });
+    }
+  }
+  const recebidos = new Set<string>();
+  const desligar: (() => void)[] = [];
+  async function assinar(evento: string) {
+    const parar = await listen<never>(`dux://${evento}`, ({ payload }) => {
+      if (!ligado) return;
+      recebidos.add(evento);
+      entregar(evento, payload);
+    });
+    if (ligado) desligar.push(parar);
+    else parar();
+  }
+  async function comecar() {
+    await Promise.all(Object.keys(receber).map(assinar));
+    if (!ligado) return;
+    const atual = await invoke<Record<string, never>>("estado_atual");
+    for (const evento of Object.keys(receber)) {
+      if (ligado && atual[evento] != null && !recebidos.has(evento)) entregar(evento, atual[evento]);
+    }
+  }
+  document.addEventListener("visibilitychange", reagendar);
+  comecar().catch((e) => publicar({ erro: String(e) }));
+
+  return () => {
+    ligado = false;
+    document.removeEventListener("visibilitychange", reagendar);
+    desligar.forEach((parar) => parar());
+    telas.parar();
+    perguntas.parar();
+  };
+}
+
+const daEquipe = (t: Terminal) => isCto(t) || !!roleName(t.name);
+const pedeAtencao = (t: Terminal) => t.status === "blocked" || t.status === "error";
+const semComeco = (t: Terminal) => !t.status && !t.turn && t.created_ms !== null;
+/** Travado, ou bloqueado por um registro filho, que não mexe no `status_ms`: outro diálogo só muda a tela. */
+const soATelaDiz = (t: Terminal) => semComeco(t) || (t.status_ms === null && pedeAtencao(t));
+const naoComecou = (t: Terminal, agora: number) => t.state === "live" && semComeco(t) && agora - t.created_ms! > COMECO && daEquipe(t);
+
+/** Esquece os pedidos que sumiram, menos os que ainda esperam o núcleo: se o mesmo voltar, continua preso. */
+function soOsQueExistem(respostas: Record<string, Resposta>, { terminais, limites }: Dados): Record<string, Resposta> {
+  const existem = new Set([
+    ...(terminais ?? []).map((t) => idDoPedido({ chave: t.address, terminal: t, vez: null })),
+    ...(limites?.pendentes ?? []).map((p) => idDoPedido({ chave: `modelo:${p.terminal}`, vez: p.em })),
+  ]);
+  const ficam = Object.entries(respostas).filter(([id, r]) => r.aCaminho || existem.has(id));
+  return ficam.length === Object.keys(respostas).length ? respostas : Object.fromEntries(ficam);
+}
+
+const Contexto = createContext<Dux | null>(null);
+
+/** `responderDepois`, `ultimaVisita` e `emAndamento`: o que o `estado_inicial` trouxe. */
+export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emAndamento: salvas = [], children }: {
+  responderDepois: Record<string, number>;
+  ultimaVisita?: number | null;
+  emAndamento?: string[];
+  children: ReactNode;
+}) {
+  const [dados, setDados] = useState(NADA);
+  const [agora, setAgora] = useState(Date.now);
+  const [depois, setDepois] = useState(inicial);
+  // Uma hora no futuro, de um relógio que foi acertado, esconderia entregas que ninguém viu.
+  const [visto, setVisto] = useState({ ultima: ultimaVisita !== null && ultimaVisita * 1000 > Date.now() ? null : ultimaVisita, emAndamento: salvas });
+  const [abertura] = useState(() => Date.now() / 1000);
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
+  const [respostas, setRespostas] = useState<Record<string, Resposta>>({});
+  // As mesmas, mas na hora, sem esperar o React: um segundo clique poderia responder ao pedido seguinte.
+  const jaRespostas = useRef(respostas);
+  const guardar = useCallback((novas: Record<string, Resposta>) => setRespostas(jaRespostas.current = novas), []);
+
+  useEffect(() => {
+    const desligar = ligar((novos) => {
+      setDados(novos);
+      guardar(soOsQueExistem(jaRespostas.current, novos));
+      setAgora(Date.now());
+    });
+    const relogio = setInterval(() => setAgora(Date.now()), RELOGIO);
+    return () => {
+      clearInterval(relogio);
+      desligar();
+    };
+  }, [guardar]);
+
+  const responderDepois = useCallback(async ({ chave, vez }: ItemEspera) => {
+    if (vez === null) return;
+    setDepois((d) => ({ ...d, [chave]: vez }));
+    await invoke("responder_depois", { chave, numero: vez });
+  }, []);
+  const trazerDeVolta = useCallback(async ({ chave }: ItemEspera) => {
+    setDepois(({ [chave]: _, ...outros }) => outros);
+    await invoke("trazer_de_volta", { chave });
+  }, []);
+
+  const escrever = useCallback(async (item: ItemEspera, mandar: () => Promise<Resposta>) => {
+    const id = idDoPedido(item);
+    if (jaRespostas.current[id]?.preso) return;
+    guardar({ ...jaRespostas.current, [id]: { preso: true, texto: "Enviando…", aCaminho: true } });
+    const resposta = await mandar();
+    guardar({ ...jaRespostas.current, [id]: resposta });
+  }, [guardar]);
+
+  const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
+
+  const dux = useMemo<Dux>(() => {
+    const all = dados.terminais ?? [];
+    const pendentes = dados.limites?.pendentes ?? [];
+    const travados = new Set(all.filter((t) => naoComecou(t, agora)).map((t) => t.address));
+    const projetos = (dados.runs ?? []).filter((r) => !r.archived).map((r) => r.project || r.folder);
+    const lista = (terminais: Terminal[], adiados: Record<string, number>) =>
+      esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso);
+    const ctx = { esperando: new Set(lista(all, {}).flatMap((i) => i.terminal?.address ?? [])), pendentes, uso: dados.limites?.uso, agora: agora / 1000 };
+    const emAndamento = (dados.runs ?? []).filter((r) => !r.archived && estadoTarefa(r, all, ctx).estado !== "Entregue").map((r) => r.dir);
+    const naTela = { ate: dados.lidoEm, emAndamento };
+    const visiveis = dados.conexao?.ok === false ? [] : all;
+    const itens = lista(visiveis, depois);
+    return {
+      ...dados,
+      agora,
+      travados,
+      itens,
+      projetos,
+      adiados: lista(visiveis, {}).filter(({ chave }) => !itens.some((i) => i.chave === chave)),
+      ctx,
+      responderDepois,
+      trazerDeVolta,
+      respostas,
+      escrever,
+      ...visto,
+      desde: visto.ultima ?? abertura - 86_400,
+      naTela,
+      async marcarVisto() {
+        setVisto({ ultima: await invoke<number>("marcar_visto", naTela), emAndamento });
+      },
+      abertos,
+      abrirCartao,
+    };
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, respostas, escrever, visto, abertura, abertos, abrirCartao]);
+
+  return <Contexto value={dux}>{children}</Contexto>;
+}
+
+export function useDux(): Dux {
+  const dux = useContext(Contexto);
+  if (!dux) throw new Error("useDux só funciona dentro do DuxProvider");
+  return dux;
+}
