@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { useDux } from "../estado/useDux";
+import { useDux, useTimes } from "../estado/useDux";
 import { desdeQuando, ha, quando } from "../regras/datas";
 import { norm, phases, roleLabel, roleTerminals, runOrder } from "../regras/painel";
 import { retorno, retornos, type Retorno } from "../regras/retornos";
 import { estadoPapel, estadoTarefa, estadoVivo, type SituacaoTarefa } from "../regras/tarefas";
-import { listaCortada, MAXIMO_DE_TAREFAS, nomeDoRun, podeTirar, resumo, timeEspera, times, type CartaoTime, type Time } from "../regras/times";
+import { listaCortada, MAXIMO_DE_TAREFAS, nomeDoRun, podeTirar, resumo, timeEspera, type CartaoTime, type Time } from "../regras/times";
 import type { Run } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, lerDeNovo, SEM_CONEXAO } from "./comum";
@@ -100,7 +100,7 @@ function Papeis({ run, time }: { run: Run; time: string }) {
             {r && <p>{r.texto}</p>}
             {(t || report) && (
               <div className="botoes">
-                {report && <Botao nome="Abrir relatório" de={de} texto aoClicar={() => abrirBloco("relatorio", { caminho: report, titulo: quem, time })} />}
+                {report && <Botao nome="Abrir relatório" de={de} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: report, titulo: quem, time })} />}
                 {t && <Botao nome="Abrir terminal" de={de} aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
               </div>
             )}
@@ -149,13 +149,13 @@ const Chave = () => <div className="chave" aria-hidden="true"><Ponta /><i /><Bic
 const tirar = (projeto: string) => `Tirar ${projeto} e frentes da lista`;
 
 /** `completo`: nenhuma tarefa ficou sem ler. `aoTirar`: só se dá para tirar. */
-function Grupo({ nome, projeto, lider, cartoes, vistas, completo, aoTirar }: Time & { completo: boolean; aoTirar?(): void }) {
+function Grupo({ chave, nome, projeto, lider, cartoes, vistas, completo, aoTirar }: Time & { completo: boolean; aoTirar?(): void }) {
   const { ctx } = useDux();
   const { abrirBloco } = useArranjo();
   const [mostrando, setMostrando] = useState(false);
   const id = useId();
   return (
-    <section className="time" aria-labelledby={id} data-espera={timeEspera({ lider, cartoes }, ctx.esperando) || undefined}>
+    <section className="time" data-time={chave} tabIndex={-1} aria-labelledby={id} data-espera={timeEspera({ lider, cartoes }, ctx.esperando) || undefined}>
       <div className="lider">
         <h2 id={id}>{nome}</h2>
         <p><Estado texto={lider ? estadoVivo(lider, ctx.esperando) : "líder fechado"} /></p>
@@ -182,14 +182,13 @@ function Grupo({ nome, projeto, lider, cartoes, vistas, completo, aoTirar }: Tim
 }
 
 export function Times({ api }: IDockviewPanelProps) {
-  const { runs, ausentes, terminais, erroTarefas, erro, conexao, ctx, agora, ultima, desde, emAndamento, naTela, tirados, marcarVisto } = useDux();
+  const { runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, marcarVisto } = useDux();
   const [marcando, setMarcando] = useState(false);
   const [naoSalvou, setNaoSalvou] = useState<string>();
   /** A pasta do último projeto tirado, para o "Desfazer". */
   const [tirada, setTirada] = useState<string>();
   const [listaNaoSalvou, setListaNaoSalvou] = useState<string>();
-  // Sem os terminais, toda tarefa em andamento pareceria parada, e todo líder, fechado.
-  const lista = runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados);
+  const lista = useTimes();
   const faltam = ausentes.filter((p) => !(norm(p) in tirados));
   const cortou = !!runs && listaCortada(runs);
   const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false);

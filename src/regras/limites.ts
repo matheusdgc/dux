@@ -6,10 +6,16 @@ const VELHO_S = 10 * 60;
 /** O `STATE_WORD` do painel. */
 const PALAVRA: Record<string, string> = { limite: "sem cota", "sem-login": "sem login" };
 
+const nomeCurto = (nome: string) => (nome === "5 horas" ? "5 h" : nome);
+
 export interface LinhaDeUso {
   nome: string;
   /** "5 h: 55% usado", ou "semana: 100% usado, volta às 14:00" */
   usos: string[];
+  /** O da janela mais cheia, para o menu: "semana: 30%", ou "volta sex, 11:17" se acabou. */
+  curto: string;
+  /** De 0 a 100, o da mesma janela; falta se ninguém informou. */
+  parte?: number;
   /** Vazio se está tudo bem. */
   estado: string;
   /** "lido há 20 min", ou vazio se é recente. */
@@ -37,11 +43,15 @@ function linha(m: UsoModelo, agora: number): LinhaDeUso {
   const estado = palavra && !motivo.toLowerCase().includes(palavra) ? [palavra, motivo].filter(Boolean).join(": ") : motivo;
 
   const usos = janelas.map((j) =>
-    `${j.nome === "5 horas" ? "5 h" : j.nome}: ${Math.round(j.usado)}% usado${j.usado >= 100 || j === pausada ? volta(j.volta, agora) : ""}`);
+    `${nomeCurto(j.nome)}: ${Math.round(j.usado)}% usado${j.usado >= 100 || j === pausada ? volta(j.volta, agora) : ""}`);
+  const [cheia] = [...janelas].sort((a, b) => b.usado - a.usado);
   const saldo = m.saldo?.texto && `${m.saldo.usado == null ? "" : "saldo "}${m.saldo.texto}`;
   const em = m.limites?.em;
   return {
     nome: m.rotulo || m.nome || "Modelo sem nome",
+    curto: !cheia ? palavra || saldo || "sem limite informado"
+      : cheia.usado >= 100 && cheia.volta ? volta(cheia.volta, agora).slice(2) : `${nomeCurto(cheia.nome)}: ${Math.round(cheia.usado)}%`,
+    parte: cheia && Math.min(100, Math.max(0, cheia.usado)),
     usos: usos.length ? usos : [saldo || "sem limite informado"],
     estado: [estado, pausada && `pausado em ${corte(pausada.nome)}%`].filter(Boolean).join(", "),
     lido: em && agora - em > VELHO_S ? `lido ${ha((agora - em) * 1000)}` : "",

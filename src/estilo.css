@@ -6,63 +6,67 @@
   /* `light-dark` segue o Windows; `data-tema` escolhe um lado, e o bloco Terminal fica sempre no escuro. */
   color-scheme: light dark;
 
-  --destaque-texto: light-dark(var(--destaque-no-claro), var(--destaque));
+  --destaque-texto: light-dark(var(--destaque-no-claro), var(--destaque-no-escuro));
   --sobre-destaque: #121317;
   /* Para onde o destaque vai com o mouse em cima e apertado: o texto do botão fica mais legível, nunca menos. */
   --longe-do-texto: white;
   --destaque-mouse: color-mix(in srgb, var(--destaque), var(--longe-do-texto) 14%);
   --destaque-apertado: color-mix(in srgb, var(--destaque), var(--longe-do-texto) 24%);
-  --fundo: light-dark(#ffffff, #121317);
-  --superficie: light-dark(#f4f5f7, #1c1e24);
-  --tinta: light-dark(#121317, #f3f4f6);
-  --tinta-2: light-dark(#5a5e69, #a3a7b3);
-  --linha: light-dark(#dfe1e6, #2e3139);
-  --borda: light-dark(#848995, #6b707d);
-  --ok: light-dark(#1b7a43, #5bc98a);
+  --fundo: light-dark(#fbfbfc, #0b0c0e);
+  --menu: light-dark(#f3f4f6, #101113);
+  --cartao: light-dark(#ffffff, #141518);
+  --sobre: light-dark(#eceef1, #1d1f23);
+  --linha: light-dark(#e3e5e9, #24262b);
+  --borda: light-dark(#c9cdd4, #363940);
+  --contorno: light-dark(#848995, #6b707d);
+  --tinta: light-dark(#17191d, #eceef1);
+  --tinta-2: light-dark(#5b616b, #9aa0aa);
+  --roda: light-dark(#1f55cc, #82aaff);
+  --ok: light-dark(#1b7a43, #56c287);
   --ruim: light-dark(#c4123a, #ff7089);
 
-  --letra-dux: "National Park Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --letra-sistema: "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --letra-codigo: "Cascadia Mono", Consolas, monospace;
-  --t-bloco: calc(1.375rem * var(--tamanho));
-  --t-time: calc(1.1875rem * var(--tamanho));
-  --t-pergunta: calc(1.0625rem * var(--tamanho));
-  --t-tarefa: calc(1rem * var(--tamanho));
+  --t-pergunta: calc(1.125rem * var(--tamanho));
+  --t-titulo: calc(1.0625rem * var(--tamanho));
   --t-texto: calc(0.9375rem * var(--tamanho));
+  --t-menu: calc(0.875rem * var(--tamanho));
   --t-detalhe: calc(0.8125rem * var(--tamanho));
-  --peso-titulo: 700;
   --peso-forte: 600;
-  --altura: 1.45;
-  --altura-titulo: 1.2;
+  --altura: 1.5;
+  --altura-titulo: 1.35;
 
   --e1: 8px;
   --e2: 12px;
   --e3: 20px;
-  --canto-menor: calc(var(--canto) * 0.6);
+  --canto-menor: calc(var(--canto) * 0.7);
   --traco: 1px;
-  --controle: 34px;
-  --anel: 3px;
+  --controle: 30px;
+  --anel: 2px;
   --anel-fora: 2px;
-  --logo: calc(2.5rem * var(--tamanho));
-  --polvo: calc(4.5rem * var(--tamanho));
-  --lider: calc(10rem * var(--tamanho));
-  --chave-largura: 22px;
-  --chave-traco: 5px;
+  --icone: calc(1rem * var(--tamanho));
+  --ponto: 7px;
+  --logo: calc(1.5rem * var(--tamanho));
+  --lateral: calc(15.75rem * var(--tamanho));
+  --lateral-estreita: 56px;
+  --abas: calc(2.5rem * var(--tamanho));
+  --barra: calc(1.75rem * var(--tamanho));
+  --cartao-minimo: calc(20rem * var(--tamanho));
 
   --rapido: 120ms ease-out;
-  --chave: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fase: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 :root[data-tema="claro"] { color-scheme: light; }
 :root[data-tema="escuro"] { color-scheme: dark; }
 
 /* Sem o `:root`: no bloco Aparência, a amostra de cada opção usa o mesmo atributo. */
-:root, [data-destaque="laranja"] { --destaque: #fd5d01; --destaque-no-claro: #b23f00; }
-[data-destaque="azul"] { --destaque: #4a84f5; --destaque-no-claro: #1f55cc; }
-[data-destaque="verde"] { --destaque: #0e9e8c; --destaque-no-claro: #0a7467; }
-[data-destaque="roxo"] { --destaque: #9874f8; --destaque-no-claro: #6a45d6; }
+:root, [data-destaque="laranja"] { --destaque: #fd5d01; --destaque-no-claro: #b23f00; --destaque-no-escuro: #ff8a47; }
+[data-destaque="azul"] { --destaque: #4a84f5; --destaque-no-claro: #1f55cc; --destaque-no-escuro: #82aaff; }
+[data-destaque="verde"] { --destaque: #0e9e8c; --destaque-no-claro: #0a7467; --destaque-no-escuro: #3cc4b1; }
+[data-destaque="roxo"] { --destaque: #9874f8; --destaque-no-claro: #6a45d6; --destaque-no-escuro: #b79dff; }
 
-:root, [data-letra="dux"] { --letra: var(--letra-dux); }
-[data-letra="sistema"] { --letra: "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+:root, [data-letra="sistema"] { --letra: var(--letra-sistema); }
 
 :root, [data-tamanho="normal"] { --tamanho: 1; }
 [data-tamanho="menor"] { --tamanho: 0.9; }
@@ -74,11 +78,11 @@
 
 :root, [data-cantos="suaves"] { --canto: 10px; }
 [data-cantos="retos"] { --canto: 2px; }
-[data-cantos="redondos"] { --canto: 18px; }
+[data-cantos="redondos"] { --canto: 16px; }
 
-:root[data-movimento="reduzido"] { --rapido: 0s; --chave: 0s; }
+:root[data-movimento="reduzido"] { --rapido: 0s; --fase: 0s; }
 @media (prefers-reduced-motion: reduce) {
-  :root { --rapido: 0s; --chave: 0s; }
+  :root { --rapido: 0s; --fase: 0s; }
 }
 
 body {
@@ -101,20 +105,45 @@ main {
 
 /* Os botões do Dux não têm classe; os do dockview têm. */
 button:not([class]) {
-  background: var(--superficie);
+  align-items: center;
+  background: var(--cartao);
   border: var(--traco) solid var(--borda);
   border-radius: var(--canto-menor);
   color: var(--tinta);
   cursor: pointer;
+  display: inline-flex;
   font: inherit;
+  font-size: var(--t-menu);
+  gap: 7px;
   max-width: 100%;
   min-height: var(--controle);
-  padding: var(--e1) var(--e2);
+  padding: 3px 11px;
   text-align: start;
-  transition: background-color var(--rapido);
+  transition: background-color var(--rapido), border-color var(--rapido);
 }
 
 button:not([class]):hover {
+  background: var(--sobre);
+}
+
+button:not([class]):active {
+  background: var(--linha);
+}
+
+/* Abre ou adia algo: pesa menos que o que está em volta. */
+button[data-quieto]:not([class]) {
+  background: none;
+  border-color: transparent;
+  color: var(--tinta-2);
+  padding-inline: 8px;
+}
+
+button[data-quieto]:not([class]):hover {
+  background: var(--sobre);
+  color: var(--tinta);
+}
+
+button[data-quieto]:not([class]):active {
   background: var(--linha);
 }
 
@@ -125,11 +154,29 @@ button[aria-disabled="true"]:not([class]) {
   cursor: default;
 }
 
+.icone {
+  fill: none;
+  flex: none;
+  height: var(--icone);
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+  width: var(--icone);
+}
+
 /* O mesmo aviso dentro e fora dos blocos. */
 [role="alert"] {
-  background: var(--superficie);
+  background: var(--cartao);
+  border: var(--traco) solid var(--borda);
   border-radius: var(--canto);
   margin: 0 0 var(--e2);
   overflow-wrap: anywhere;
   padding: var(--e2);
+}
+
+/* O dockview deixa um vazio, para leitores de tela. */
+[role="alert"]:empty {
+  border: 0;
+  padding: 0;
 }

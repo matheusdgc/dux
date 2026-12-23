@@ -91,7 +91,7 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
     scrollback: 5_000,
     altClickMovesCursor: false,
     // O xterm não lê o CSS: são o `--fundo`, a `--tinta`, a `--borda` e a `--letra-codigo` do escuro, nos dois temas.
-    theme: { background: "#121317", foreground: "#f3f4f6", cursor: "#f3f4f6", cursorAccent: "#121317", selectionBackground: "#6b707d" },
+    theme: { background: "#0b0c0e", foreground: "#eceef1", cursor: "#eceef1", cursorAccent: "#0b0c0e", selectionBackground: "#6b707d" },
     fontFamily: '"Cascadia Mono", Consolas, monospace',
     linkHandler: {
       // Sem isto o xterm abriria uma janela. O endereço aparece ao passar o mouse: o texto do link pode mentir.

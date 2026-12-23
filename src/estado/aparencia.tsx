@@ -12,9 +12,10 @@ export function aplicar(a: Aparencia) {
   const proprias = {
     "--destaque": cor && `light-dark(${cor.claro.destaque}, ${cor.escuro.destaque})`,
     "--destaque-no-claro": cor && cor.claro.texto,
+    "--destaque-no-escuro": cor && cor.escuro.texto,
     "--sobre-destaque": cor && `light-dark(${cor.claro.sobre}, ${cor.escuro.sobre})`,
     "--longe-do-texto": cor && `light-dark(${cor.claro.longe}, ${cor.escuro.longe})`,
-    "--letra": a.letra === "outra" && `${citar(a.nomeDaLetra)}, var(--letra-dux)`,
+    "--letra": a.letra === "outra" && `${citar(a.nomeDaLetra)}, var(--letra-sistema)`,
   };
   for (const [nome, valor] of Object.entries(proprias)) {
     if (valor) style.setProperty(nome, valor);

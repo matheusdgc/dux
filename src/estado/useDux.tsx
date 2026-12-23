@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { esperando, idDoPedido, type ItemEspera } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
+import { times, type Time } from "../regras/times";
 import type { Conexao, Limites, Pendente, Run, Terminal } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
@@ -310,4 +311,10 @@ export function useDux(): Dux {
   const dux = useContext(Contexto);
   if (!dux) throw new Error("useDux só funciona dentro do DuxProvider");
   return dux;
+}
+
+/** Os times, na ordem da tela. Sem os terminais, toda tarefa em andamento pareceria parada, e todo líder, fechado. */
+export function useTimes(): Time[] | null {
+  const { runs, terminais, desde, ctx, emAndamento, tirados } = useDux();
+  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados), [runs, terminais, desde, ctx, emAndamento, tirados]);
 }

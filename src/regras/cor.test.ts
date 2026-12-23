@@ -1,19 +1,29 @@
 // @ts-expect-error o projeto não tem os tipos do Node
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { BRANCO, contraste, destaqueDe, GRAFITE } from "./cor";
+import { BRANCO, contraste, destaqueDe, GRAFITE, SOBRE } from "./cor";
 
 const css: string = readFileSync("src/estilo.css", "utf8");
 const TEMAS = ["claro", "escuro"] as const;
-const FUNDO = { claro: BRANCO, escuro: GRAFITE };
+/** A superfície do botão. */
+const CARTAO = { claro: "#ffffff", escuro: "#141518" };
 
 test("o contraste do WCAG", () => {
   expect(contraste("#000000", "#ffffff")).toBeCloseTo(21, 5);
   expect(contraste("#FFFFFF", "#767676")).toBeCloseTo(4.54, 2);
 });
 
-test("o grafite e o branco da regra são os do CSS", () => {
-  expect(css).toContain(`--fundo: light-dark(${BRANCO}, ${GRAFITE})`);
+test("as superfícies da regra são as do CSS", () => {
+  expect(css).toContain(`--sobre: light-dark(${SOBRE.claro}, ${SOBRE.escuro})`);
+  expect(css).toContain(`--cartao: light-dark(${CARTAO.claro}, ${CARTAO.escuro})`);
+});
+
+test("todo texto do CSS tem 4,5:1 em todas as superfícies, e o contorno dos campos, 3:1", () => {
+  const par = (nome: string) => new RegExp(`--${nome}: light-dark\\((#\\w{6}), (#\\w{6})\\)`).exec(css)!.slice(1);
+  for (const lado of [0, 1]) for (const fundo of ["fundo", "menu", "cartao", "sobre"]) {
+    for (const texto of ["tinta", "tinta-2", "roda", "ok", "ruim"]) expect(contraste(par(texto)[lado], par(fundo)[lado]), `${texto} em ${fundo}`).toBeGreaterThanOrEqual(4.5);
+    expect(contraste(par("contorno")[lado], par(fundo)[lado]), `contorno em ${fundo}`).toBeGreaterThanOrEqual(3);
+  }
 });
 
 describe("uma cor da pessoa", () => {
@@ -21,12 +31,12 @@ describe("uma cor da pessoa", () => {
     preto: "#000000", branco: "#ffffff", "cinza médio": "#808080", "cinza entre o grafite e o branco": "#7a7a7a", amarelo: "#ffff00",
     "azul puro": "#0000ff", "verde puro": "#00ff00", grafite: GRAFITE, laranja: "#fd5d01", maiúsculas: "#FFEE00",
   };
-  test.each(Object.entries(cores))("%s: a chave tem 3:1 e o texto 4,5:1, nos dois temas", (_, cor) => {
+  test.each(Object.entries(cores))("%s: o botão tem 3:1 e o texto 4,5:1, nos dois temas", (_, cor) => {
     const lados = destaqueDe(cor);
     for (const tema of TEMAS) {
       const { destaque, texto, sobre } = lados[tema];
-      expect(contraste(destaque, FUNDO[tema]), `chave, ${tema}`).toBeGreaterThanOrEqual(3);
-      expect(contraste(texto, FUNDO[tema]), `texto, ${tema}`).toBeGreaterThanOrEqual(4.5);
+      expect(contraste(destaque, CARTAO[tema]), `botão, ${tema}`).toBeGreaterThanOrEqual(3);
+      expect(contraste(texto, SOBRE[tema]), `texto, ${tema}`).toBeGreaterThanOrEqual(4.5);
       expect(contraste(sobre, destaque), `em cima, ${tema}`).toBeGreaterThanOrEqual(4.5);
       const outro = sobre === GRAFITE ? BRANCO : GRAFITE;
       expect(contraste(sobre, destaque)).toBeGreaterThanOrEqual(contraste(outro, destaque));
@@ -91,12 +101,13 @@ describe("com o mouse em cima e apertado, o botão nunca fica mais difícil de l
 });
 
 describe("os destaques prontos do CSS", () => {
-  const prontos = [...css.matchAll(/--destaque: (#\w{6});\s*--destaque-no-claro: (#\w{6});/g)].map(([, cor, noClaro]) => [cor, noClaro]);
+  const prontos = [...css.matchAll(/--destaque: (#\w{6});\s*--destaque-no-claro: (#\w{6});\s*--destaque-no-escuro: (#\w{6});/g)].map(([, ...tres]) => tres);
   test("são quatro", () => expect(prontos).toHaveLength(4));
-  test.each(prontos)("%s passa na regra sem mudar, e %s serve de texto no claro", (cor, noClaro) => {
+  test.each(prontos)("%s passa na regra sem mudar; %s serve de texto no claro e %s no escuro", (cor, noClaro, noEscuro) => {
     const { claro, escuro } = destaqueDe(cor);
     expect([claro.destaque, escuro.destaque]).toEqual([cor, cor]);
     expect([claro.sobre, escuro.sobre]).toEqual([GRAFITE, GRAFITE]);
-    expect(contraste(noClaro, BRANCO)).toBeGreaterThanOrEqual(4.5);
+    expect(contraste(noClaro, SOBRE.claro)).toBeGreaterThanOrEqual(4.5);
+    expect(contraste(noEscuro, SOBRE.escuro)).toBeGreaterThanOrEqual(4.5);
   });
 });

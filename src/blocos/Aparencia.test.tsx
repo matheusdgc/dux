@@ -67,7 +67,7 @@ describe("o bloco", () => {
     await montar();
     await abrir();
     expect(bloco().getAllByRole("radiogroup")).toHaveLength(8);
-    expect(marcadas()).toEqual(["Igual ao Windows", "Laranja Dux", "National Park", "Normal", "Normal", "Chaves", "Suaves", "Igual ao Windows"]);
+    expect(marcadas()).toEqual(["Igual ao Windows", "Laranja Dux", "Do Windows", "Normal", "Normal", "Cartões", "Suaves", "Igual ao Windows"]);
     expect(bloco().getByText("O terminal mantém a letra e o fundo escuro.")).toBeTruthy();
   });
 });
@@ -75,10 +75,9 @@ describe("o bloco", () => {
 test.each([
   ["Tema", "Escuro", "tema", "escuro"],
   ["Cor de destaque", "Roxo", "destaque", "roxo"],
-  ["Letra", "Do Windows", "letra", "sistema"],
   ["Tamanho", "Muito maior", "tamanho", "muito-maior"],
   ["Espaço", "Folgado", "espaco", "folgado"],
-  ["Forma", "Cartões", "forma", "cartoes"],
+  ["Forma", "Linhas", "forma", "linhas"],
   ["Cantos", "Retos", "cantos", "retos"],
   ["Movimento", "Reduzido", "movimento", "reduzido"],
 ])("%s, %s: vale na hora, na janela inteira, e é guardado com o resto", async (nome, valor, ajuste, guardado) => {
@@ -109,15 +108,15 @@ describe("ao abrir o Dux", () => {
   });
 
   test("um arquivo sem o campo abre na inicial, e um valor desconhecido volta só o ajuste dele", async () => {
-    const { salvas } = await montar({ ...INICIAL, forma: "bolhas", cantos: "redondos" });
-    expect(raiz.dataset.forma).toBe("chaves");
+    const { salvas } = await montar({ ...INICIAL, forma: "chaves", cantos: "redondos" });
+    expect(raiz.dataset.forma).toBe("cartoes");
     expect(raiz.dataset.cantos).toBe("redondos");
     expect(salvas()).toEqual([]);
   });
 
   test("sem o campo", async () => {
     await montar();
-    expect({ ...raiz.dataset }).toEqual({ tema: "sistema", destaque: "laranja", letra: "dux", tamanho: "normal", espaco: "normal", forma: "chaves", cantos: "suaves", movimento: "sistema" });
+    expect({ ...raiz.dataset }).toEqual({ tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", forma: "cartoes", cantos: "suaves", movimento: "sistema" });
     expect(raiz.getAttribute("style") || null).toBeNull();
   });
 });
@@ -181,7 +180,7 @@ describe("outra letra", () => {
       await usar(nome);
       expect(texto(), nome).toContain(NAO_ACHEI);
     }
-    expect(raiz.dataset.letra).toBe("dux");
+    expect(raiz.dataset.letra).toBe("sistema");
     expect(salvas()).toEqual([]);
     await usar(" Georgia ");
     expect(texto()).not.toContain(NAO_ACHEI);
@@ -205,8 +204,8 @@ describe("outra letra", () => {
     await montar();
     await abrir();
     await escolher("Letra", "Outra letra");
-    await escolher("Letra", "National Park");
-    expect(opcao("Letra", "National Park").checked).toBe(true);
+    await escolher("Letra", "Do Windows");
+    expect(opcao("Letra", "Do Windows").checked).toBe(true);
     expect(bloco().queryByLabelText("Nome da letra")).toBeNull();
   });
 });

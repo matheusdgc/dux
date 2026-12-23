@@ -1,84 +1,91 @@
 # Dux: guia visual
 
-Aprovado em 23/12/2026 sobre a prévia. Toda cor, letra, medida e movimento do app sai daqui. A marca está em `marca/` (02A).
+Aprovado em 23/12/2026 sobre a prévia, no lugar do guia das chaves. Toda cor, letra, medida e movimento do app sai daqui. O logo está em `marca/` (02A) e aparece pequeno, só no alto do menu.
 
 ## A ideia
 
-**Tese visual:** um caderno de chaves, em grafite ou branco, em que a mesma chave dos braços do polvo liga cada líder às tarefas dele, com a letra arredondada do logo (National Park), folga entre os times, tarefas próximas entre si, cantos suaves e nenhuma sombra; o laranja marca só o que espera a pessoa.
+**Tese visual:** um painel de trabalho sóbrio, quase preto ou quase branco, com menu lateral, abas finas e um cartão de linha fina por tarefa, na letra do Windows (Segoe UI Variable, feita para ler em tela), sem sombra e sem degradê; o laranja marca só o que espera a pessoa, o azul o que está rodando, o verde o que foi entregue.
 
-**First screen:** quem espera a pessoa à esquerda, com os botões que respondem; à direita, os times nas chaves, cada tarefa com o estado escrito e o último retorno dela. Num bloco estreito, o nome do líder vai para cima e a chave fica à esquerda das tarefas. Tudo isso está na tela em repouso, sem rolar nem clicar.
+**First screen:** à esquerda, o menu com quem espera, os times e os limites; no centro, o pedido que espera a pessoa com os botões que respondem e, embaixo, cada time com os cartões das tarefas dele: as fases em linha, o último retorno e quem o escreveu. Relatórios e terminais abrem numa coluna à direita. Numa janela com menos de 900 px o menu vira uma faixa de ícones. Tudo isso está à vista em repouso, sem clicar.
 
-**Tese de interação:** respostas de 120 a 240 ms; ao passar o mouse só o fundo muda; nada se mexe ao rolar; nenhum item muda de lugar sozinho, pisca ou se repete.
+**Tese de interação:** respostas de 120 a 240 ms; ao passar o mouse só o fundo ou a linha muda; nada se mexe ao rolar; nada pisca, se repete ou muda de lugar sozinho.
 
-**The one motion:** quando um agente passa a esperar a pessoa, a chave do time dele ganha a cor de destaque, uma vez, em 240 ms. Se nunca rodar, a chave já está na cor certa e o estado está escrito. Com movimento reduzido, a cor troca na hora.
+**The one motion:** quando um papel entrega, a linha da fase dele fica verde, uma vez, em 240 ms. Se nunca rodar, a linha já está na cor certa e o estado está escrito. Com movimento reduzido, a cor troca na hora.
 
-**Allowed patterns:** a chave desenhada; a etiqueta "Esperando você" na cor de destaque; a etiqueta "Novo"; o polvo quando ninguém espera.
+**Allowed patterns:** pontos e etiquetas de estado (sempre com a palavra ao lado ou num texto para leitores de tela); a linha de fases; linhas finas entre as áreas; a barra de status embaixo; as barras de uso dos limites, que medem de 0 a 100%.
 
-**Set aside:** o painel cheio de gráficos; a tela quase vazia; a sala de controle; o quadro de colunas. **Kept:** o esquema de chaves do caderno.
+**Set aside:** o painel de gráficos; a tela quase vazia; a sala de controle; o quadro de colunas. **Kept:** a linguagem do Tandrio, referência da pessoa.
 
 ## Cores
 
 | Nome | Claro | Escuro | Trabalho |
 |---|---|---|---|
-| `--destaque` | `#FD5D01` | `#FD5D01` | Só o que espera a pessoa: a chave do time, a etiqueta e os botões que respondem |
-| `--destaque-texto` | `#B23F00` | `#FD5D01` | O destaque como texto sobre o fundo |
-| `--sobre-destaque` | `#121317` | `#121317` | Texto em cima do destaque, nunca branco (3,1:1) |
-| `--fundo` | `#FFFFFF` | `#121317` | A janela e os blocos |
-| `--superficie` | `#F4F5F7` | `#1C1E24` | Pedidos, retornos abertos, controles |
-| `--tinta` | `#121317` | `#F3F4F6` | Texto e o anel de foco |
-| `--tinta-2` | `#5A5E69` | `#A3A7B3` | Detalhe: papel, hora, estado comum |
-| `--linha` | `#DFE1E6` | `#2E3139` | Divisória, fundo ao passar o mouse |
-| `--borda` | `#848995` | `#6B707D` | Contorno de controle, a chave em repouso |
-| `--ok` | `#1B7A43` | `#5BC98A` | "Entregue" |
-| `--ruim` | `#C4123A` | `#FF7089` | "Falhou" e avisos de erro |
+| `--fundo` | `#FBFBFC` | `#0B0C0E` | O centro da janela |
+| `--menu` | `#F3F4F6` | `#101113` | O menu lateral, a barra de status, a coluna de relatórios |
+| `--cartao` | `#FFFFFF` | `#141518` | Cartões, pedidos, botões, o menu Blocos |
+| `--sobre` | `#ECEEF1` | `#1D1F23` | Mouse em cima, item do menu escolhido, trilho |
+| `--linha` | `#E3E5E9` | `#24262B` | Divisória, contorno de cartão, apertado |
+| `--borda` | `#C9CDD4` | `#363940` | Contorno de botão, cartão com o mouse em cima, fase que falta |
+| `--contorno` | `#848995` | `#6B707D` | Contorno de campo de digitação e de opção (3:1) |
+| `--tinta` | `#17191D` | `#ECEEF1` | Texto e anel de foco |
+| `--tinta-2` | `#5B616B` | `#9AA0AA` | Detalhe |
+| `--destaque` | `#FD5D01` | `#FD5D01` | Só o que espera a pessoa: ponto, contagem e botões que respondem |
+| `--destaque-texto` | `#B23F00` | `#FF8A47` | O destaque como texto |
+| `--sobre-destaque` | `#121317` | `#121317` | Texto em cima do destaque |
+| `--roda` | `#1F55CC` | `#82AAFF` | Rodando, trabalhando, refazendo, em revisão |
+| `--ok` | `#1B7A43` | `#56C287` | Entregue |
+| `--ruim` | `#C4123A` | `#FF7089` | Falhou e avisos de erro |
 
-Outros destaques prontos (destaque / texto no claro): azul `#4A84F5` / `#1F55CC`, verde `#0E9E8C` / `#0A7467`, roxo `#9874F8` / `#6A45D6`. No escuro o texto usa o próprio destaque. Numa cor escolhida pela pessoa, o Dux calcula `--sobre-destaque` (grafite ou branco, o de maior contraste) e clareia ou escurece o destaque até a chave ter 3:1 e o texto 4,5:1 sobre o fundo.
+Todo texto tem 4,5:1 sobre qualquer uma das quatro superfícies. Outros destaques prontos (destaque / texto no claro / texto no escuro): azul `#4A84F5` / `#1F55CC` / `#82AAFF`, verde `#0E9E8C` / `#0A7467` / `#3CC4B1`, roxo `#9874F8` / `#6A45D6` / `#B79DFF`. Numa cor escolhida pela pessoa, o Dux a ajusta até ela servir (`src/regras/cor.ts`).
 
-O estado sempre aparece escrito; a cor só reforça. O terminal fica sempre em grafite, nos dois temas: os agentes escolhem as próprias cores para fundo escuro.
+O estado sempre aparece escrito; a cor só reforça. O terminal fica sempre escuro, nos dois temas.
 
 ## Letras
 
-`"National Park Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif`, dentro do app (`@fontsource-variable/national-park`, OFL), sem pedido à internet. É a letra do logo. O terminal e os trechos de código usam `"Cascadia Mono", Consolas, monospace`.
+`"Segoe UI Variable Text", "Segoe UI", sans-serif`: já está no Windows, não baixa nada e tem as letras acentuadas e os números alinhados. A letra do logo fica só no logo. Terminal e código usam `"Cascadia Mono", Consolas, monospace`.
 
 | Uso | Tamanho | Peso |
 |---|---|---|
-| Título de bloco e de relatório | 22 | 700 |
-| Time | 19 | 700 |
-| Pergunta | 17 | 600 |
-| Tarefa | 16 | 600 |
-| Texto | 15 | 400 |
-| Detalhe | 13 | 400 |
+| Pergunta | 18 | 600 |
+| Time, título de relatório | 17 | 600 |
+| Tarefa, texto | 15 | 600 / 400 |
+| Menu, botões, abas | 14 | 400 |
+| Detalhe, etiqueta | 13 | 400 |
 
-Altura de linha 1,45; títulos 1,2. Tudo em `rem` e multiplicado por `--tamanho` (0,9 / 1 / 1,15 / 1,3). Horas e porcentagens com `tabular-nums`.
+Nada abaixo de 13. Altura de linha 1,5; títulos 1,35. Tudo em `rem` vezes `--tamanho` (0,9 / 1 / 1,15 / 1,3). Números com `tabular-nums`. Sem maiúsculas corridas.
 
-## Espaço, cantos e chave
+## Espaço, cantos e medidas
 
-- `--e1` / `--e2` / `--e3`: compacto 4/8/12, normal 8/12/20, folgado 12/16/28. Entre blocos de assunto, o dobro de `--e3`.
-- `--canto`: retos 2, suaves 10, redondos 18. Etiquetas pequenas usam 60%.
-- Sem sombra e sem degradê.
-- Controles com pelo menos 34 px de altura.
-- A chave tem 22 px de largura e traço de 5 px com ponta redonda, em peças: ponta, traço, bico, traço, ponta. Só os traços esticam. O bico aponta para o nome do líder, no meio da altura. É decorativa para leitores de tela.
-- Forma: chaves (inicial), cartões ou linhas.
+- `--e1` / `--e2` / `--e3`: compacto 4/8/12, normal 8/12/20, folgado 12/16/28.
+- `--canto`: retos 2, suaves 10, redondos 16. Botões e etiquetas usam 70%.
+- `--traco` 1 px. Sem sombra.
+- Controles com pelo menos 30 px de altura. Ícones de 16 px, traço 1,6, sempre ao lado de um texto ou com nome para leitores de tela.
+- Menu lateral de 252 px; faixa de ícones de 56 px. Abas de 40 px. Barra de status de 28 px.
+- Cartões em grade: `repeat(auto-fill, minmax(320px, 1fr))`, no máximo a largura do bloco.
+- Forma: cartões (inicial) ou linhas (uma tarefa por linha, sem contorno, com divisória).
+
+## Peso dos botões
+
+1. **Responde** (`data-responde`): fundo `--destaque`, peso 600. Só o que responde a um pedido. A primeira opção e as outras têm o mesmo peso quando o agente não recomendou nenhuma.
+2. **Comum:** fundo `--cartao`, contorno `--borda`.
+3. **Quieto** (`data-quieto`): sem fundo nem contorno, `--tinta-2`, com ícone. É o normal para abrir terminal, relatório, adiar, marcar como visto.
 
 ## Movimento
 
-- `--rapido`: 120 ms `ease-out`, fundo ao passar o mouse.
-- `--chave`: 240 ms `cubic-bezier(.2, .8, .2, 1)`, a cor da chave.
+- `--rapido`: 120 ms `ease-out`, fundo e linha ao passar o mouse.
+- `--fase`: 240 ms `cubic-bezier(.2, .8, .2, 1)`, a cor da fase.
 - Com `prefers-reduced-motion` ou "Movimento: reduzido", nenhum dos dois.
 
 ## Estados de cada controle
 
-Normal, mouse em cima (`--linha`, ou o destaque 14% mais longe da cor do texto dele), foco (anel de 3 px em `--tinta`, afastado 2 px), apertado (24% mais longe) e indisponível (`aria-disabled`, sem fundo, `--tinta-2`, contorno `--linha`).
+Normal, mouse em cima (`--sobre`, ou o destaque 14% mais longe da cor do texto), foco (anel de 2 px em `--tinta`, afastado 2 px), apertado (`--linha`, ou 24%), indisponível (`aria-disabled`, sem fundo, `--tinta-2`, contorno `--linha`).
 
 ## O que a base de estilos sugeriu
 
-Do `ui-ux-pro-max` ficou só "plano, sem sombra". Saíram o ciano com verde, a dupla Lora e Raleway, as entradas ao rolar e o modelo de página de loja: nada disso vem da marca nem da tese. Dos ajustes, variação 6 (chaves fora do comum, blocos simétricos), movimento 2 ("nada se mexe ao rolar") e densidade 6 ("folga entre os times, tarefas próximas entre si").
-
-"Mais longe da cor do texto": com texto grafite o destaque clareia; com texto branco, escurece. Assim o texto do botão fica mais legível ao apertar, nunca menos.
+Do `ui-ux-pro-max` ficou só "sem emoji como ícone". Saíram a letra enorme, a dupla Lora e Raleway, o ciano, as entradas ao rolar e o modelo de página de loja: nada disso serve a um painel de trabalho. Ajustes: variação 3 ("menu lateral, abas finas"), movimento 2 ("nada se mexe ao rolar"), densidade 6 ("um cartão por tarefa").
 
 ## Tarefas e retornos
 
-- Uma tarefa que abre tem uma seta discreta antes do nome, em `--tinta-2`, que gira em 120 ms.
-- Fechada: o motivo, sempre que existe, e depois o retorno mais novo, com a hora dele. "Novo" fica só ao lado do retorno que é novo.
-- "Abrir relatório" é um botão de texto sublinhado: o retorno pesa mais que o botão.
+- Cartão fechado: nome, etiqueta do estado, linha de fases, motivo (se há), o retorno mais novo com quem o escreveu, e no pé "Novo", a hora e os botões quietos Terminal e Relatório.
+- "Novo" fica só ao lado do retorno que é novo.
 - Dentro do time, primeiro quem espera a pessoa, depois o que tem retorno novo. Entre os times, a mesma regra.

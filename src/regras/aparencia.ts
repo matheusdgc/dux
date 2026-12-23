@@ -4,10 +4,10 @@
 export const AJUSTES = {
   tema: { nome: "Tema", opcoes: { sistema: "Igual ao Windows", claro: "Claro", escuro: "Escuro" } },
   destaque: { nome: "Cor de destaque", opcoes: { laranja: "Laranja Dux", azul: "Azul", verde: "Verde", roxo: "Roxo", outra: "Outra cor" } },
-  letra: { nome: "Letra", opcoes: { dux: "National Park", sistema: "Do Windows", outra: "Outra letra" } },
+  letra: { nome: "Letra", opcoes: { sistema: "Do Windows", outra: "Outra letra" } },
   tamanho: { nome: "Tamanho", opcoes: { menor: "Menor", normal: "Normal", maior: "Maior", "muito-maior": "Muito maior" } },
   espaco: { nome: "Espaço", opcoes: { compacto: "Compacto", normal: "Normal", folgado: "Folgado" } },
-  forma: { nome: "Forma", opcoes: { chaves: "Chaves", cartoes: "Cartões", linhas: "Linhas" } },
+  forma: { nome: "Forma", opcoes: { cartoes: "Cartões", linhas: "Linhas" } },
   cantos: { nome: "Cantos", opcoes: { retos: "Retos", suaves: "Suaves", redondos: "Redondos" } },
   movimento: { nome: "Movimento", opcoes: { sistema: "Igual ao Windows", reduzido: "Reduzido" } },
 } as const;
@@ -23,7 +23,7 @@ export type Aparencia = { [A in Ajuste]: keyof (typeof AJUSTES)[A]["opcoes"] } &
 };
 
 export const INICIAL: Aparencia = {
-  tema: "sistema", destaque: "laranja", letra: "dux", tamanho: "normal", espaco: "normal", forma: "chaves", cantos: "suaves", movimento: "sistema",
+  tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", forma: "cartoes", cantos: "suaves", movimento: "sistema",
   cor: "#fd5d01", nomeDaLetra: "",
 };
 

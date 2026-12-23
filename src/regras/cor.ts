@@ -1,8 +1,10 @@
 /** A regra do MASTER.md para um destaque escolhido pela pessoa. Cores em `#rrggbb`. */
 
-/** O `--fundo` dos dois temas, e as duas cores possíveis em cima do destaque. */
+/** As duas cores possíveis em cima do destaque. */
 export const BRANCO = "#ffffff";
 export const GRAFITE = "#121317";
+/** O `--sobre` dos dois temas: das superfícies, a em que um texto colorido menos se destaca. */
+export const SOBRE = { claro: "#eceef1", escuro: "#1d1f23" };
 
 const canais = (cor: string) => [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
 
@@ -44,13 +46,13 @@ const emCima = (cor: string) => ({ sobre: sobre(cor), longe: sobre(cor) === GRAF
 
 /**
  * O destaque em cada tema, o texto nessa cor sobre o fundo e o texto em cima dela. No claro só escurece e no
- * escuro só clareia: a chave até 3:1 e os textos até 4,5:1.
+ * escuro só clareia: o botão até 3:1 com o cartão, e os textos até 4,5:1 em qualquer superfície.
  */
 export function destaqueDe(cor: string) {
   const claro = ajustar(cor, PRETO, (c) => contraste(c, BRANCO) >= 3 && contraste(c, sobre(c)) >= 4.5);
-  const escuro = clarear(cor, (c) => contraste(c, GRAFITE) >= 4.5);
+  const escuro = clarear(cor, (c) => contraste(c, SOBRE.escuro) >= 4.5);
   return {
-    claro: { destaque: claro, texto: ajustar(claro, PRETO, (c) => contraste(c, BRANCO) >= 4.5), ...emCima(claro) },
+    claro: { destaque: claro, texto: ajustar(claro, PRETO, (c) => contraste(c, SOBRE.claro) >= 4.5), ...emCima(claro) },
     escuro: { destaque: escuro, texto: escuro, ...emCima(escuro) },
   };
 }

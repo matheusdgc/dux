@@ -261,7 +261,8 @@ function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTaref
   return adiados.length ? "" : NINGUEM;
 }
 
-export function EsperandoVoce({ api }: IDockviewPanelProps) {
+/** `embutido`: no alto do bloco Times, que tem o título e a rolagem dele. */
+export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"> & { embutido?: boolean }) {
   const dux = useDux();
   const { abrirBloco } = useArranjo();
   const [naoSalvou, setNaoSalvou] = useState<string>();
@@ -277,7 +278,9 @@ export function EsperandoVoce({ api }: IDockviewPanelProps) {
   })).filter(({ itens }) => itens.length);
   const total = dux.itens.length;
 
-  useEffect(() => api.setTitle(total ? `${total} esperando você` : BLOCOS.esperando), [api, total]);
+  useEffect(() => {
+    if (!embutido) api.setTitle(total ? `${total} esperando você` : BLOCOS.esperando);
+  }, [api, embutido, total]);
   const foco = useFocoQueFica([...grupos.flatMap(({ itens }) => itens), ...mostrados].map((i) => i.chave));
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
 

@@ -1,10 +1,11 @@
 /** As peças que os blocos dividem. */
 import { invoke } from "@tauri-apps/api/core";
+import { Icone, type NomeDoIcone } from "./Icone";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import "./bloco.css";
 
 /** `aria-disabled` em vez de `disabled`, que tiraria o foco do botão que a pessoa acabou de usar. */
-export function Botao({ nome, de, preso, escreve, responde, texto, expandido, aoClicar }: {
+export function Botao({ nome, de, preso, escreve, responde, quieto, icone, expandido, aoClicar }: {
   nome: string;
   /** A quem o botão se refere, para quem não vê o item em volta. */
   de: string;
@@ -13,13 +14,15 @@ export function Botao({ nome, de, preso, escreve, responde, texto, expandido, ao
   escreve?: boolean;
   /** Escreve e é uma resposta da pessoa: só ele tem a cor de destaque. */
   responde?: boolean;
-  /** Um texto sublinhado: pesa menos que o que está em volta. */
-  texto?: boolean;
+  /** Sem fundo nem contorno: abre ou adia, e pesa menos que o que está em volta. */
+  quieto?: boolean;
+  icone?: NomeDoIcone;
   expandido?: boolean;
   aoClicar(): void;
 }) {
   return (
-    <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-expanded={expandido} data-escreve={escreve || responde} data-responde={responde} data-texto={texto} onClick={() => preso || aoClicar()}>
+    <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-expanded={expandido} data-escreve={escreve || responde} data-responde={responde} data-quieto={quieto} onClick={() => preso || aoClicar()}>
+      {icone && <Icone nome={icone} />}
       {nome}
     </button>
   );
