@@ -1,5 +1,5 @@
 ﻿# Instala o Dux Herdr (o time de agentes do Herdr: mods, scripts e templates) nesta máquina.
-# Vem do repositório matheusdgc/dux-herdr: git clone, depois este script.
+# Vem do repositório matheusdgc/dux: git clone, depois este script.
 # Na primeira vez, rode com o Herdr FECHADO:  powershell -ExecutionPolicy Bypass -File .\instalar.ps1
 # Depois disso, atualize pelo botão Atualizar do painel, ou com `herdr-atualizar` no Git Bash.
 # Arquivo que você mudou fica como está; a versão nova vai ao lado, como <nome>.novo.
