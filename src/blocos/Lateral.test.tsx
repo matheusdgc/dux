@@ -58,7 +58,7 @@ test("quem espera e os retornos novos são contados, por escrito para leitores d
 test("cada time com o projeto, o tipo do líder, o estado em palavra e os retornos novos", async () => {
   const { emitir } = await montar({ terminais: [cto, cmo], runs: [pronta] });
   expect(times().map((b) => b.querySelector("i")!.dataset.estado)).toEqual(["parado", "rodando"]);
-  expect(botao("loja, CTO, parado, 1 retorno novo").querySelector("small")?.textContent).toBe("CTO");
+  expect(botao("loja, CTO, parado, 1 retorno novo").querySelector("small")?.textContent).toBe("CTO, parado");
   expect(botao("padaria, CMO, rodando")).toBeTruthy();
   // O líder parou, e a tarefa dele continua.
   const rodando = { ...pronta, run: "login", grupo: "login", dir: "C:/projetos/loja/login", roles: [papel("front")] };

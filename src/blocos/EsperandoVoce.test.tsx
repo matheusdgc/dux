@@ -198,7 +198,10 @@ describe("no alto do bloco Times", () => {
     await emitir("tarefas", { erro: "sem Python" });
     await emitir("limites", { ...semLimites, erro: "sem uso" });
     expect(avisos().sort()).toEqual(["Não deu para ler as tarefas", "Não deu para ler os limites", "Sem conexão com o Herdr"]);
-    expect(bloco().getByText("As perguntas dos agentes voltam quando a conexão voltar.")).toBeTruthy();
+    // Junto do aviso que ela explica.
+    const aviso = bloco().getAllByRole("alert").find((a) => a.textContent!.includes("Sem conexão"))!;
+    expect(aviso.nextElementSibling!.textContent).toBe("As perguntas dos agentes voltam quando a conexão voltar.");
+    expect(bloco().getAllByText(/^As perguntas dos agentes voltam/)).toHaveLength(1);
   });
 });
 
@@ -429,10 +432,10 @@ describe("um clique do mouse logo depois de a lista se mexer", () => {
   const pintar = () => act(async () => { vi.advanceTimersToNextFrame().advanceTimersToNextFrame(); });
   /** Meio segundo depois desse quadro; o relógio falso desenha um a cada 16 ms. */
   const VALE = 500 + 2 * 16;
-  /** O lugar na tela dos botões que escrevem; o jsdom não mede, e o resto fica em 0. */
+  /** O lugar na tela dos botões que escrevem num pedido; o jsdom não mede, e o resto fica em 0. */
   const lugar = (de: (b: HTMLElement) => Partial<Record<"x" | "y" | "width" | "height", number>>) =>
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      return DOMRect.fromRect(this instanceof HTMLElement && this.dataset.escreve !== undefined ? de(this) : {});
+      return DOMRect.fromRect(this instanceof HTMLElement && this.matches("[data-pedido] [data-escreve]") ? de(this) : {});
     });
   const RECUSA = "Espere um instante e clique de novo.";
   const recusa = () => bloco().queryByText(RECUSA);

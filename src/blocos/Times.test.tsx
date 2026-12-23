@@ -162,6 +162,24 @@ describe("a linha de fases", () => {
     expect(fases("Trocar a vitrine")).toEqual(["ok: PO, entregou", "roda: Front, trabalhando", "falta: QA, sem relatório"]);
   });
 
+  test("quem parou numa tarefa mais velha que a do estado do cartão não aparece como falha de agora", async () => {
+    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [entregou("back")] });
+    await montar({ runs: [com(entregou("back"), papel("qa", qa)), fotos] });
+    expect(within(cartao("Trocar a vitrine")).getByText("Entregue")).toBeTruthy();
+    expect(fases("Trocar a vitrine")).toEqual(["ok: Back, entregou", "falta: QA, rodada anterior"]);
+  });
+
+  test("o estado de cada fase não depende da cor: um ícone por estado e o nome dele com o mouse em cima", async () => {
+    await montar({
+      runs: [com(entregou("po"), entregou("qa", { ...qa, verdict: "REPROVADO" }), papel("front"), papel("back"), papel("uiux"))],
+      terminais: [cto, vivo("front", "working"), vivo("back", "blocked")],
+    });
+    const itens = [...cartao("Trocar a vitrine").querySelectorAll<HTMLElement>(".fases > li")];
+    const icones = Object.fromEntries(itens.map((e) => [e.dataset.fase, e.querySelector("svg")?.innerHTML]));
+    expect(new Set(Object.values(icones)).size).toBe(5);
+    expect(itens.map((e) => e.title)).toEqual(expect.arrayContaining(["entregou", "reprovou", "trabalhando", "esperando você"]));
+  });
+
   test("uma frente livre segue a ordem dela", async () => {
     const roles = [papel("roteiro", { phase: "Texto" }), entregou("pesquisa", { phase: "Busca" })];
     await montar({ runs: [run({ ...pronta, roles, fases: ["Busca", "Texto"] })], terminais: [cto, vivo("roteiro", "working")] });
@@ -170,6 +188,20 @@ describe("a linha de fases", () => {
 });
 
 describe("os botões de um cartão fechado", () => {
+  const noTerminal = () => acoes("Trocar a vitrine").filter((nome) => nome!.startsWith("Terminal"));
+  test("o terminal é o de quem espera a pessoa, antes de quem trabalha e de quem escreveu o retorno", async () => {
+    const r = run({ ...pronta, roles: [entregou("back"), papel("front"), papel("qa", { label: "QA" })] });
+    const t = (role: string, status: string) => terminal({ address: role, name: `vitrine-${role}-claude`, status });
+    await montar({ runs: [r], terminais: [cto, t("back", "idle"), t("front", "working"), t("qa", "blocked")] });
+    expect(noTerminal()).toEqual([expect.stringMatching(/^Terminal: QA/)]);
+  });
+
+  test("quem espera a escolha de um modelo não tem terminal: o cartão não oferece o de outro", async () => {
+    const { emitir } = await montar({ runs: [run({ ...pronta, roles: [entregou("back"), papel("front")] })], terminais: [cto, terminal({ address: "b", name: "vitrine-back-claude", status: "idle" })] });
+    await emitir("limites", { ...semLimites, pendentes: [pendente({ terminal: "vitrine-front" })] });
+    expect(noTerminal()).toEqual([]);
+  });
+
   const back = entregou("back", { report: relatorio, report_em: SEG - 60 });
   const vivo = (role: string, status: string) => terminal({ address: role, name: `vitrine-${role}-claude`, status });
   const vitrine = run({ ...pronta, roles: [back, papel("front")] });
@@ -426,6 +458,15 @@ describe("tirar um projeto da lista", () => {
   });
 });
 
+test("Marcar como visto, que não tem volta, recusa um clique que já estava a caminho; o teclado não", async () => {
+  const { de } = await montar({ runs: [pronta] });
+  await act(async () => { fireEvent.click(botao(VISTO), { detail: 1 }); });
+  expect(de("marcar_visto")).toEqual([]);
+  expect(texto()).toContain("Espere um instante e clique de novo.");
+  await clicar(VISTO);
+  expect(de("marcar_visto")).toHaveLength(1);
+});
+
 describe("fechar o Dux conta como visita", () => {
   const foco = (tem: boolean) => {
     vi.spyOn(document, "hasFocus").mockReturnValue(tem);
@@ -481,6 +522,27 @@ describe("fechar o Dux conta como visita", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
     await emitir("tarefas", { runs: [pronta], lido_em: SEG + 60 });
     await passar(5000);
+    expect(de("times_na_tela")).toHaveLength(1);
+  });
+
+  test("com os cartões fora da vista não conta; quando um aparece, sim", async () => {
+    let mostrar = (_: boolean) => {};
+    vi.stubGlobal("IntersectionObserver", class {
+      alvos: Element[] = [];
+      constructor(aoMudar: (vistos: object[]) => void) { mostrar = (isIntersecting) => aoMudar(this.alvos.map((target) => ({ target, isIntersecting }))); }
+      observe(alvo: Element) { this.alvos.push(alvo); }
+      disconnect() {}
+    });
+    const { de } = await montar({ runs: [pronta] });
+    await passar(5000);
+    expect(de("times_na_tela")).toEqual([]);
+    mostrar(true);
+    await passar(999);
+    mostrar(false);
+    await passar(5000);
+    expect(de("times_na_tela")).toEqual([]);
+    mostrar(true);
+    await passar(1000);
     expect(de("times_na_tela")).toHaveLength(1);
   });
 

@@ -41,8 +41,15 @@ test("no menu, só a janela mais cheia: quanto foi usado ou, se acabou, quando v
   const curto = (...janelas: unknown[]) => { const { curto, parte } = comJanelas(janelas); return [curto, parte]; };
   expect(curto(janela("5 horas", 12.4), janela("semana", 30))).toEqual(["semana: 30%", 30]);
   expect(curto(janela("5 horas", 100), janela("semana", 41))).toEqual(["volta às 14:00", 100]);
-  expect(curto(janela("5 horas", 104, null))).toEqual(["5 h: 104%", 100]);
+  expect(curto(janela("5 horas", 104, null))).toEqual(["sem cota", 100]);
   expect(curto(janela("5 horas", 100, as(9)))).toEqual(["5 h: 0%", 0]);
+});
+
+test("no menu, um modelo parado diz isso antes de quanto foi usado", () => {
+  const curto = (janelas: unknown[], resto = {}) => comJanelas(janelas, resto).curto;
+  expect(curto([janela("5 horas", 30)], { estado: { tipo: "sem-login" } })).toBe("sem login");
+  expect(curto([janela("5 horas", 100)], { estado: { tipo: "limite" } })).toBe("volta às 14:00");
+  expect(curto([janela("5 horas", 85)])).toBe("pausado: 85%");
 });
 
 test("o estado em palavras, sem dizer duas vezes", () => {

@@ -39,6 +39,12 @@
   width: 1px;
 }
 
+/* Trocar de `position` desliga a compensação da rolagem: um pedido que chega empurraria o que a pessoa está lendo. */
+.bloco > .so-leitor.no-fluxo {
+  margin: 0 0 -1px;
+  position: static;
+}
+
 .cabecalho {
   align-items: center;
   display: flex;
@@ -228,6 +234,8 @@
   margin: 0;
   padding: var(--e1) var(--e2);
   position: absolute;
+  /* Um cartão também é posicionado, e vem depois. */
+  z-index: 1;
 }
 
 .recusa[data-embaixo="true"] {

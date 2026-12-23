@@ -16,6 +16,14 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 };
 
+// Nem o que está à vista: tudo.
+globalThis.IntersectionObserver ??= class {
+  constructor(private aoMudar: (vistos: { target: Element; isIntersecting: boolean }[]) => void) {}
+  observe(target: Element) { this.aoMudar([{ target, isIntersecting: true }]); }
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof IntersectionObserver;
+
 // O jsdom não sabe o tema do Windows: claro.
 if (typeof window !== "undefined") globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
 

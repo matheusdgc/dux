@@ -170,7 +170,7 @@ const AVISOS = ["scroll", "resize", "toggle", "pointerdown"];
  * recusa é a medida feita no próprio clique; os avisos só acertam desde quando. Os botões não são desligados, para o
  * foco ficar, e o teclado (`detail` 0) segue o foco, não o lugar.
  */
-function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
+export function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
   const medir = useRef(() => {});
   const parado = useRef(new WeakMap<Element, { como: string; desde: number }>());
   const [recusa, setRecusa] = useState<{ embaixo: boolean }>();
@@ -180,7 +180,7 @@ function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
     medir.current = () => {
       const tela = [bloco.clientWidth, bloco.clientHeight, window.screenX, window.screenY];
       bloco.querySelectorAll<HTMLElement>("[data-escreve]").forEach((b, i) => {
-        const cartao = b.closest<HTMLElement>("[data-pedido]")!;
+        const cartao = b.closest<HTMLElement>("[data-pedido]") ?? b;
         const { left, top, width, height } = b.getBoundingClientRect();
         const aVista = PONTOS.map(([x, y]) => +b.contains(document.elementFromPoint(left + x * width, top + y * height)));
         const como = [cartao.dataset.pedido, b.textContent, i, left, top, width, height, ...tela, ...aVista].join(" ");
@@ -245,6 +245,10 @@ function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
   }
   return { aoClicar, recusa };
 }
+
+/** Por cima, e não no meio da lista: nenhum botão sai do lugar. */
+export const Recusa = ({ recusa }: { recusa?: { embaixo: boolean } }) =>
+  <p role="status" className="recusa" data-embaixo={recusa?.embaixo}>{recusa && "Espere um instante e clique de novo."}</p>;
 
 function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTarefas, erro, semLer }: Dux): string {
   if (itens.length) return `${itens.length} esperando você.`;
@@ -315,9 +319,9 @@ export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"
     <>
       <div className="bloco" {...foco} onClickCapture={aoClicar}>
         {!embutido && dux.erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={dux.erro} />}
-        {dux.conexao?.ok === false && (
+        {!embutido && dux.conexao?.ok === false && (
           <>
-            {!embutido && <Aviso titulo={SEM_CONEXAO} erro={dux.conexao.erro} tentar={lerDeNovo.conexao} />}
+            <Aviso titulo={SEM_CONEXAO} erro={dux.conexao.erro} tentar={lerDeNovo.conexao} />
             <p>As perguntas dos agentes voltam quando a conexão voltar.</p>
           </>
         )}
@@ -325,7 +329,7 @@ export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"
         {dux.limites?.erro && <Aviso titulo="Não deu para ler os limites" erro={dux.limites.erro} tentar={lerDeNovo.limites} />}
         {naoSalvou && <Aviso titulo="Não deu para salvar o “Responder depois”. A lista pode voltar como estava quando o Dux abrir de novo." erro={naoSalvou} />}
         {/* Com itens, só para leitores de tela: quem vê tem a contagem no menu. */}
-        <p aria-live="polite" className={total ? "so-leitor" : "menor"}>{situacao(dux)}</p>
+        <p aria-live="polite" className={total ? "so-leitor no-fluxo" : "menor"}>{situacao(dux)}</p>
         {grupos.map(({ tipo, nome, itens }) => (
           <section key={tipo} className="grupo" aria-labelledby={`grupo-${tipo}`}>
             <h2 id={`grupo-${tipo}`}>{nome} ({itens.length})</h2>
@@ -342,8 +346,7 @@ export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"
           </section>
         )}
       </div>
-      {/* Por cima, e não no meio da lista: nenhum botão sai do lugar. */}
-      <p role="status" className="recusa" data-embaixo={recusa?.embaixo}>{recusa && "Espere um instante e clique de novo."}</p>
+      <Recusa recusa={recusa} />
     </>
   );
 }

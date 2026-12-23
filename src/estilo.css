@@ -143,12 +143,12 @@ button[data-quieto]:not([class]) {
   padding-inline: 8px;
 }
 
-button[data-quieto]:not([class]):hover {
+button[data-quieto]:not([class], [aria-disabled="true"]):hover {
   background: var(--sobre);
   color: var(--tinta);
 }
 
-button[data-quieto]:not([class]):active {
+button[data-quieto]:not([class], [aria-disabled="true"]):active {
   background: var(--linha);
 }
 

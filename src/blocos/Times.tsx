@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useDux, useTimes } from "../estado/useDux";
 import { desdeQuando, ha, quando } from "../regras/datas";
 import { failWord, norm, phases, roleLabel, roleTerminals, runOrder, verdictFails, type PapelVivo } from "../regras/painel";
@@ -10,32 +10,44 @@ import { listaCortada, MAXIMO_DE_TAREFAS, nomeDoRun, podeTirar, resumo, type Car
 import type { Papel, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, lerDeNovo, SEM_CONEXAO } from "./comum";
-import { Icone } from "./Icone";
+import { Recusa, useCliqueCerto } from "./EsperandoVoce";
+import { Icone, type NomeDoIcone } from "./Icone";
 import { alvoDe } from "./registro";
 
 /** Menos que isto é uma passada: quem clica no X de uma janela que estava atrás de outra não leu nada. */
 const OLHADA = 1000;
 
 /** Conta ao núcleo o que ficou à vista com a janela em foco, para fechar o Dux valer como visita. `naTela` em JSON. */
-function useVisita(api: IDockviewPanelProps["api"], naTela: string | null) {
+function useVisita(api: IDockviewPanelProps["api"], naTela: string | null, raiz: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!naTela) return;
     let relogio: ReturnType<typeof setTimeout> | undefined;
+    // Os pedidos no alto podem deixar todos os cartões fora da vista. Sem cartão nenhum, a lista é só isso.
+    const nomes = raiz.current!.querySelectorAll(".tarefa h3"), aVista = new Set<Element>();
+    let viu = !nomes.length;
     function olhar() {
       clearTimeout(relogio);
-      if (api.isVisible && document.hasFocus()) relogio = setTimeout(() => invoke("times_na_tela", JSON.parse(naTela!)).catch(() => {}), OLHADA);
+      if (viu && api.isVisible && document.hasFocus()) relogio = setTimeout(() => invoke("times_na_tela", JSON.parse(naTela!)).catch(() => {}), OLHADA);
     }
     olhar();
+    const cartoes = new IntersectionObserver((mudaram) => {
+      for (const { target, isIntersecting } of mudaram) aVista[isIntersecting ? "add" : "delete"](target);
+      if (viu === aVista.size > 0) return;
+      viu = !viu;
+      olhar();
+    });
+    nomes.forEach((nome) => cartoes.observe(nome));
     const visibilidade = api.onDidVisibilityChange(olhar);
     window.addEventListener("focus", olhar);
     window.addEventListener("blur", olhar);
     return () => {
       clearTimeout(relogio);
+      cartoes.disconnect();
       visibilidade.dispose();
       window.removeEventListener("focus", olhar);
       window.removeEventListener("blur", olhar);
     };
-  }, [api, naTela]);
+  }, [api, naTela, raiz]);
 }
 
 const nomeDaPasta = (pasta: string) => pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta;
@@ -80,16 +92,22 @@ function fase({ papel, run, vivo }: PapelDoCartao, terminais: Terminal[], ctx: C
   return estado === "Falhou" && estadoTarefa(run, terminais, ctx).estado === "Falhou" ? ["ruim", "parou sem entregar"] : ["falta", escrito];
 }
 
-/** Um papel que está em mais de um run aparece uma vez, como está no mais novo. */
-function Fases({ papeis }: { papeis: PapelDoCartao[] }) {
+/** Quem ainda não começou fica sem: a falta do ícone também diz. */
+const ICONES: Record<string, NomeDoIcone | undefined> = { ok: "certo", roda: "seta", espera: "atencao", ruim: "erro" };
+
+/** Um papel que está em mais de um run aparece uma vez, como está no mais novo. `atual`: o run que dá o estado do cartão. */
+function Fases({ papeis, atual }: { papeis: PapelDoCartao[]; atual: Run }) {
   const { terminais, ctx } = useDux();
   if (!papeis.length) return null;
   const unicos = papeis.filter(({ role }, i) => papeis.findIndex((p) => p.role === role) === i);
   return (
     <ol className="fases" aria-label="Fases">
       {phases(unicos, [], runOrder(papeis[0].run)).flatMap(([, da]) => da).map((p) => {
-        const [cor, estado] = fase(p, terminais ?? [], ctx);
-        return <li key={p.role} data-fase={cor}>{cor === "ok" && <Icone nome="certo" />}{roleLabel(p.papel)}<span className="so-leitor">, {estado}</span></li>;
+        let [cor, estado] = fase(p, terminais ?? [], ctx);
+        // O cartão já seguiu em frente: uma falha de antes não é a de agora.
+        if (cor === "ruim" && p.run.mtime < atual.mtime) [cor, estado] = ["falta", ANTERIOR];
+        const icone = ICONES[cor];
+        return <li key={p.role} data-fase={cor} title={estado}>{icone && <Icone nome={icone} />}{roleLabel(p.papel)}<span className="so-leitor">, {estado}</span></li>;
       })}
     </ol>
   );
@@ -100,9 +118,11 @@ function Fechada({ papeis, situacao, liderFechado, retornos: [ultimo], time }: O
   const { terminais, ctx, agora } = useDux();
   const { abrirBloco } = useArranjo();
   const { motivo, run } = situacao;
-  const trabalhando = papeis.filter(({ vivo }) => vivo && estadoVivo(vivo, ctx.esperando) === "trabalhando");
+  const vivos = (estado: string) => papeis.filter(({ vivo }) => vivo && estadoVivo(vivo, ctx.esperando) === estado);
+  const trabalhando = vivos("trabalhando");
   const autor = papeis.find(({ papel }) => papel === ultimo?.papel);
-  const noTerminal = trabalhando[0] ?? autor;
+  // Quem espera a escolha de um modelo não tem terminal, e o de outro papel não ajudaria.
+  const noTerminal = vivos("esperando você")[0] ?? trabalhando[0] ?? (situacao.estado === "Esperando você" ? undefined : autor);
   const t = noTerminal?.vivo && terminais?.find((t) => t.address === noTerminal.vivo!.address);
   const quem = (p: PapelDoCartao) => `${roleLabel(p.papel)}, ${nomeDoRun(p.run)}`;
   return (
@@ -115,7 +135,7 @@ function Fechada({ papeis, situacao, liderFechado, retornos: [ultimo], time }: O
       <div className="rodape">
         <p className="menor">{ultimo?.novo && <Novo />}{detalhes(ultimo ? horaDe(ultimo, agora) : ha(agora - run.mtime * 1000), situacao, liderFechado)}</p>
         <div className="botoes">
-          {t && <Botao nome="Terminal" de={`${quem(noTerminal)}, ${time}`} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
+          {t && <Botao nome="Terminal" de={`${quem(noTerminal!)}, ${time}`} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
           {autor?.papel.report && (
             <Botao nome="Relatório" de={`${quem(autor)}, ${time}`} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: autor.papel.report!, titulo: quem(autor), time })} />
           )}
@@ -169,7 +189,7 @@ function Cartao({ chave, runs, situacao, liderFechado, retornos, time }: CartaoT
           <h3><button type="button" aria-expanded={aberto} onClick={() => abrirCartao(chave, !aberto)}>{nomeDoRun(runs[0])}</button></h3>
           <Estado texto={situacao.estado} />
         </div>
-        <Fases papeis={papeis} />
+        <Fases papeis={papeis} atual={situacao.run} />
         {aberto ? (
           <>
             {situacao.motivo && <p>{situacao.motivo}</p>}
@@ -245,7 +265,10 @@ export function Times({ api }: IDockviewPanelProps) {
   const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false);
   const completo = !falhou && conexao?.ok !== false && !faltam.length && !cortou;
 
-  useVisita(api, lista && !erro && !erroTarefas && naTela.ate !== null ? JSON.stringify(naTela) : null);
+  const raiz = useRef<HTMLDivElement>(null);
+  useVisita(api, lista && !erro && !erroTarefas && naTela.ate !== null ? JSON.stringify(naTela) : null, raiz);
+  // Um pedido que chega empurra "Marcar como visto", que não tem volta.
+  const { aoClicar, recusa } = useCliqueCerto(raiz);
 
   function marcar() {
     setMarcando(true);
@@ -264,33 +287,37 @@ export function Times({ api }: IDockviewPanelProps) {
   }, [nomeTirado, tirada]);
 
   return (
-    <div className="bloco times">
-      <div className="cabecalho">
-        <p aria-live="polite" className="menor">{desdeQuando(ultima, agora / 1000)}</p>
-        {!!lista?.length && <Botao nome="Marcar como visto" de="as entregas dos times" quieto icone="certo" preso={marcando} aoClicar={marcar} />}
-      </div>
-      {lista && cortou && <p>Mostrando só as {MAXIMO_DE_TAREFAS} tarefas mais novas. Pode haver outras mais antigas.</p>}
-      {faltam.map((pasta) => (
-        <div key={norm(pasta)} className="cabecalho">
-          <p>Não achei a pasta de {nomeDaPasta(pasta)}.</p>
-          {lista && conexao?.ok && podeTirar(pasta, lista) && <Tirar projeto={nomeDaPasta(pasta)} de="pasta que não achei" aoTirar={() => mudarLista("tirar_projeto", pasta)} />}
+    <>
+      <div className="bloco times" ref={raiz} onClickCapture={aoClicar}>
+        <div className="cabecalho">
+          <p aria-live="polite" className="menor">{desdeQuando(ultima, agora / 1000)}</p>
+          {!!lista?.length && <Botao nome="Marcar como visto" de="as entregas dos times" escreve quieto icone="certo" preso={marcando} aoClicar={marcar} />}
         </div>
-      ))}
-      {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
-      {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
-      {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
-      {naoSalvou && <Aviso titulo="Não deu para marcar como visto. As entregas continuam aqui." erro={naoSalvou} />}
-      {listaNaoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={listaNaoSalvou} />}
-      <div aria-live="polite" ref={desfazer}>
-        {nomeTirado && <p>{nomeTirado} saiu da lista. <Botao nome="Desfazer" de={nomeTirado} aoClicar={() => mudarLista("devolver_projeto", tirada)} /></p>}
+        {lista && cortou && <p>Mostrando só as {MAXIMO_DE_TAREFAS} tarefas mais novas. Pode haver outras mais antigas.</p>}
+        {faltam.map((pasta) => (
+          <div key={norm(pasta)} className="cabecalho">
+            <p>Não achei a pasta de {nomeDaPasta(pasta)}.</p>
+            {lista && conexao?.ok && podeTirar(pasta, lista) && <Tirar projeto={nomeDaPasta(pasta)} de="pasta que não achei" aoTirar={() => mudarLista("tirar_projeto", pasta)} />}
+          </div>
+        ))}
+        {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
+        {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
+        {conexao?.ok === false && <p>As perguntas dos agentes voltam quando a conexão voltar.</p>}
+        {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
+        {naoSalvou && <Aviso titulo="Não deu para marcar como visto. As entregas continuam aqui." erro={naoSalvou} />}
+        {listaNaoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={listaNaoSalvou} />}
+        <div aria-live="polite" ref={desfazer}>
+          {nomeTirado && <p>{nomeTirado} saiu da lista. <Botao nome="Desfazer" de={nomeTirado} aoClicar={() => mudarLista("devolver_projeto", tirada)} /></p>}
+        </div>
+        {erroTarefas && lista && <p>As tarefas abaixo são da última leitura que deu certo.</p>}
+        {conexao?.ok === false && lista && <p>O estado dos agentes é o último que se sabia.</p>}
+        {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
+        {lista?.every((t) => !t.lider && !t.cartoes.length) && completo && (
+          <p>{runs?.length ? "Nada novo desde a última visita." : "Nenhum time ainda. Ele aparece quando um líder abre no Herdr."}</p>
+        )}
+        {lista?.map((t) => <Grupo key={t.chave} {...t} completo={completo} aoTirar={conexao?.ok && t.tiravel ? () => mudarLista("tirar_projeto", t.pasta) : undefined} />)}
       </div>
-      {erroTarefas && lista && <p>As tarefas abaixo são da última leitura que deu certo.</p>}
-      {conexao?.ok === false && lista && <p>O estado dos agentes é o último que se sabia.</p>}
-      {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
-      {lista?.every((t) => !t.lider && !t.cartoes.length) && completo && (
-        <p>{runs?.length ? "Nada novo desde a última visita." : "Nenhum time ainda. Ele aparece quando um líder abre no Herdr."}</p>
-      )}
-      {lista?.map((t) => <Grupo key={t.chave} {...t} completo={completo} aoTirar={conexao?.ok && t.tiravel ? () => mudarLista("tirar_projeto", t.pasta) : undefined} />)}
-    </div>
+      <Recusa recusa={recusa} />
+    </>
   );
 }

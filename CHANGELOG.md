@@ -10,6 +10,10 @@ Visual novo, mais sóbrio, e tudo o que importa numa tela só.
 - **Os pedidos aparecem no alto do bloco Times**, com os botões que respondem. "Esperando você" e "Limites" continuam podendo ser blocos separados, pelo menu "Blocos".
 - **Um cartão por tarefa:** as fases em linha, o último retorno, quem o escreveu, e os botões Terminal e Relatório sem precisar abrir o cartão.
 - **Cores com um trabalho cada:** laranja para o que espera você, azul para o que está rodando, verde para o que foi entregue. O estado continua sempre escrito.
+- **O botão Terminal de um cartão leva primeiro a quem espera você,** depois a quem está trabalhando.
+- **"Marcar como visto" também é protegido contra clique por engano,** e um pedido que chega não empurra a lista que você está lendo.
+- **Uma entrega só conta como vista quando um cartão apareceu na tela.** Antes, bastava o bloco Times estar aberto.
+- No menu, um modelo sem login ou pausado diz isso, em vez de só a porcentagem.
 - **Letra do Windows** (Segoe UI Variable) em todo o app. A do logo fica só no logo.
 - **Barra de baixo** com a ligação com o Herdr, quantos agentes trabalham, a versão e o botão de atualizar.
 - Em Aparência, saíram a forma "Chaves" e a letra "National Park". Quem usava uma delas passa para a inicial; os outros ajustes ficam como estavam.

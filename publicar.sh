@@ -7,7 +7,7 @@ versao=${1:-} chave="${DUX_CHAVE:-$HOME/.tauri/dux.key}" repo=matheusdgc/dux
 parar() { echo "$1" >&2; exit 1; }
 
 [[ $versao =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || parar 'Uso: ./publicar.sh 0.2.0'
-notas=$(awk -v v="$versao" '/^## /{dentro = ($2 == v); next} dentro' CHANGELOG.md | sed -e '/./,$!d')
+notas=$(tr -d '\r' < CHANGELOG.md | awk -v v="$versao" '/^## /{dentro = ($2 == v); next} dentro' | sed -e '/./,$!d')
 [ -n "$notas" ] || parar "Falta a seção \"## $versao\" no CHANGELOG.md."
 [ "$(git branch --show-current)" = app ] || parar "Publique da branch app."
 [ -z "$(git status --porcelain)" ] || parar "Há mudança sem commit."

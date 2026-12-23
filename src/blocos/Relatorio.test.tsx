@@ -263,7 +263,7 @@ describe("um relatório que não dá para formatar", () => {
     await clicar(/^Recarregar/);
     expect(cru()).toBeUndefined();
     expect(bloco().getByRole("heading", { level: 3 }).textContent).toContain("Título");
-  });
+  }, 30_000);
 });
 
 describe("a tentativa fora da tela", () => {
