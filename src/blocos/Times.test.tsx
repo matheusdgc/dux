@@ -243,7 +243,7 @@ describe("a última visita", () => {
     const { chamadas, emitir } = await montar({ runs: [pronta] });
     for (let i = 0; i < 5; i++) await emitir("tarefas", { runs: [pronta] });
     await passar(120_000);
-    expect(chamadas.map(([c]) => c).filter((c) => !c.startsWith("plugin:event|"))).toEqual(["estado_atual"]);
+    expect(chamadas.map(([c]) => c).filter((c) => !c.startsWith("plugin:event|")).sort()).toEqual(["estado_atual", "procurar_atualizacao"]);
   });
 });
 

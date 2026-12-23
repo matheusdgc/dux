@@ -920,7 +920,7 @@ test("montar, receber 20 eventos e reler as telas não escreve em ninguém", asy
   expect(de("ler_tela").length).toBeGreaterThan(5);
   expect(bloco().getByRole("heading", { name: "loja (CTO) ajudante" })).toBeTruthy();
   // Tudo o que foi chamado só lê.
-  expect([...new Set(chamadas.map(([c]) => c))].sort()).toEqual(["estado_atual", "ler_tela"]);
+  expect([...new Set(chamadas.map(([c]) => c))].sort()).toEqual(["estado_atual", "ler_tela", "procurar_atualizacao"]);
 });
 
 test("a região que anuncia o que houve com o clique está sempre na árvore, também vazia", async () => {

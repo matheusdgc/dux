@@ -1,3 +1,4 @@
+pub mod atualizacao;
 pub mod comandos;
 pub mod dados;
 pub mod hc;
@@ -35,6 +36,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let config = app.path().config_dir()?;
             let guarda = Guarda::abrir(config.join("dux").join("estado.json"));
@@ -42,6 +44,7 @@ pub fn run() {
             app.manage(guarda);
             app.manage(Painel::novo(Nucleo::do_sistema()));
             app.manage(Sessoes::default());
+            app.manage(atualizacao::Achada::default());
             let core = pasta_core(|v| std::env::var_os(v), Some(config));
             let fontes = Fontes {
                 herdr_runs: scripts::herdr_runs(),
@@ -89,7 +92,9 @@ pub fn run() {
             comandos::confirmar,
             comandos::redimensionar,
             comandos::focar,
-            comandos::fechar_terminal
+            comandos::fechar_terminal,
+            atualizacao::procurar_atualizacao,
+            atualizacao::atualizar
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

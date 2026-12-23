@@ -2,7 +2,16 @@
 
 Uma janela para acompanhar os times de agentes que rodam no Herdr: quem espera você, o que cada time entregou e quanto falta dos limites dos modelos.
 
-## Rodar
+## Instalar
+
+1. Baixe o `Dux_<versão>_x64-setup.exe` da [última release](https://github.com/matheusdgc/dux-herdr/releases/latest) e abra. Ele instala só para o seu usuário e não pede administrador.
+2. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e em **Executar assim mesmo**. O instalador ainda não tem um certificado pago da Microsoft.
+
+O Dux mostra os times do [Dux Herdr](https://github.com/matheusdgc/dux-herdr), então ele precisa estar instalado.
+
+**Atualizar:** o Dux procura uma versão nova ao abrir e a cada 6 horas. Quando há uma, aparece **Atualizar para <versão>** no alto. Nada é instalado sem o seu clique. Ele baixa, confere a assinatura, fecha e abre de novo; os agentes continuam trabalhando. Em **Blocos** também há **Procurar atualização**.
+
+## Rodar o código
 
 Precisa do Windows 11, Node (conferido com o 22), Rust estável (conferido com o 1.100), do `hc` (Herdr core) no PATH e do Python com os scripts `herdr-runs`, `herdr-uso` e `herdr-models` em `~/.local/bin`.
 
@@ -14,9 +23,11 @@ npm run tauri dev
 Gerar o app:
 
 ```sh
-npx tauri build                      # com instalador
+./publicar.sh 0.2.0 "o que mudou"    # testa, gera o instalador e publica a release (Git Bash)
 npx tauri build --debug --no-bundle  # só o src-tauri/target/debug/dux.exe
 ```
+
+O `publicar.sh` precisa do `gh` com acesso ao repositório e da chave que assina as atualizações, em `~/.tauri/dux.key`. Sem essa chave, quem já instalou não consegue mais atualizar: guarde uma cópia fora do computador, e nunca no repositório. O app fica na branch `app`; a `main` é a do Dux Herdr, e um commit nela avisa todo mundo que há atualização. As releases deste repositório são só do app: a mais nova é a que o Dux instala.
 
 ## Testar
 
@@ -90,4 +101,4 @@ Não conferido:
 - O Windows trocar de tema com o Dux aberto em "Igual ao Windows" (só nos testes), e os ajustes com um leitor de tela.
 - Copiar e colar, IME e acentos no teclado físico.
 - Uma janela de outro programa fechando de verdade em cima de um botão de resposta.
-- O instalador.
+- A assinatura do Windows no instalador: ele ainda não tem certificado.

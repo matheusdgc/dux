@@ -117,6 +117,20 @@
   margin: 0 var(--e2) var(--e2);
 }
 
+#menu-blocos .versao {
+  border-top: var(--traco) solid var(--linha);
+  margin-top: var(--e1);
+  padding: var(--e1) var(--e2);
+}
+
+#menu-blocos .versao p {
+  margin: 0 0 var(--e1);
+}
+
+#menu-blocos .versao [aria-live] {
+  margin: var(--e1) 0 0;
+}
+
 /* O tema do dockview. O que ele não acha aqui fica sem valor: nenhuma cor vem dele. */
 .dockview-theme-dux {
   --dv-group-view-background-color: var(--fundo);

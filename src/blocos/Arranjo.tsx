@@ -15,6 +15,7 @@ import logoClaro from "../../marca/SVG/Dux-Horizontal-Claro.svg";
 import logoEscuro from "../../marca/SVG/Dux-Horizontal-Escuro.svg";
 import { BlocoAparencia } from "./Aparencia";
 import "./arranjo.css";
+import { BotaoAtualizar, useAtualizacao, Versao } from "./Atualizacao";
 import { Amparo, Aviso, Botao } from "./comum";
 import { EsperandoVoce } from "./EsperandoVoce";
 import { Limites } from "./Limites";
@@ -93,7 +94,7 @@ const PASSOS: [string, (api: DockviewApi, painel: IDockviewPanel) => string][] =
   ["Mais estreito", (api, painel) => alargar(api, painel, -1)],
 ];
 
-function Menu({ api, voltarAoInicial }: { api?: DockviewApi; voltarAoInicial(): void }) {
+function Menu({ api, voltarAoInicial, atualizacao }: { api?: DockviewApi; voltarAoInicial(): void; atualizacao: ReturnType<typeof useAtualizacao> }) {
   const { abrirBloco } = useArranjo();
   const [feito, setFeito] = useState<string>();
   const [, reler] = useState({});
@@ -136,6 +137,7 @@ function Menu({ api, voltarAoInicial }: { api?: DockviewApi; voltarAoInicial(): 
             ))}
           </ul>
         </details>
+        <Versao {...atualizacao} />
       </div>
     </>
   );
@@ -150,6 +152,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
   const [api, setApi] = useState<DockviewApi>();
   /** O arranjo de antes de voltar ao inicial; se foram duas vezes, o de antes da primeira. */
   const [antes, setAntes] = useState<SerializedDockview>();
+  const atualizacao = useAtualizacao();
   const cabecalho = useRef<HTMLElement>(null);
   const avisar = useRef(aoMudar);
   useEffect(() => {
@@ -206,9 +209,12 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
           </h1>
           <div aria-live="polite">
             {antes && <>Arranjo inicial aplicado. <Botao nome="Desfazer" de="arranjo inicial" aoClicar={desfazer} /></>}
+            {atualizacao.baixando && " No fim, o Dux fecha e abre de novo. Os agentes continuam."}
+            {atualizacao.falha && ` ${atualizacao.falha}`}
           </div>
+          <BotaoAtualizar {...atualizacao} />
           <button type="button" onClick={() => controle.abrirBloco("aparencia")}>{BLOCOS.aparencia}</button>
-          <Menu api={api} voltarAoInicial={voltarAoInicial} />
+          <Menu api={api} voltarAoInicial={voltarAoInicial} atualizacao={atualizacao} />
         </header>
         <DockviewReact
           components={COMPONENTES}
