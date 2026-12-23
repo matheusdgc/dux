@@ -4,10 +4,10 @@ Uma janela para acompanhar os times de agentes que rodam no Herdr: quem espera v
 
 ## Instalar
 
-1. Baixe o `Dux_<versão>_x64-setup.exe` da [última release](https://github.com/matheusdgc/dux-herdr/releases/latest) e abra. Ele instala só para o seu usuário e não pede administrador.
+1. Baixe o `Dux_<versão>_x64-setup.exe` da [última release](https://github.com/matheusdgc/dux/releases/latest) e abra. Ele instala só para o seu usuário e não pede administrador.
 2. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e em **Executar assim mesmo**. O instalador ainda não tem um certificado pago da Microsoft.
 
-O Dux mostra os times do [Dux Herdr](https://github.com/matheusdgc/dux-herdr), então ele precisa estar instalado.
+O Dux mostra os times do [Dux Herdr](https://github.com/matheusdgc/dux), então ele precisa estar instalado.
 
 **Atualizar:** o Dux procura uma versão nova ao abrir e a cada 6 horas. Quando há uma, aparece **Atualizar para <versão>** no alto. Nada é instalado sem o seu clique. Ele baixa, confere a assinatura, fecha e abre de novo; os agentes continuam trabalhando. Em **Blocos** também há **Procurar atualização**.
 

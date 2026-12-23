@@ -3,7 +3,7 @@
 #   ./publicar.sh 0.2.0 "o que mudou"
 set -euo pipefail
 cd "$(dirname "$0")"
-versao=${1:-} notas=${2:-} chave="${DUX_CHAVE:-$HOME/.tauri/dux.key}" repo=matheusdgc/dux-herdr
+versao=${1:-} notas=${2:-} chave="${DUX_CHAVE:-$HOME/.tauri/dux.key}" repo=matheusdgc/dux
 parar() { echo "$1" >&2; exit 1; }
 
 [[ $versao =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $notas ]] || parar 'Uso: ./publicar.sh 0.2.0 "o que mudou"'
