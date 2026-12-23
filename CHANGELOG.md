@@ -1,0 +1,29 @@
+# O que mudou no Dux
+
+A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
+
+## 0.2.0
+
+Visual novo, mais sóbrio, e tudo o que importa numa tela só.
+
+- **Menu lateral** com quem espera você, um atalho para cada time e o uso de cada modelo. Numa janela estreita, vira uma faixa de ícones.
+- **Os pedidos aparecem no alto do bloco Times**, com os botões que respondem. "Esperando você" e "Limites" continuam podendo ser blocos separados, pelo menu "Blocos".
+- **Um cartão por tarefa:** as fases em linha, o último retorno, quem o escreveu, e os botões Terminal e Relatório sem precisar abrir o cartão.
+- **Cores com um trabalho cada:** laranja para o que espera você, azul para o que está rodando, verde para o que foi entregue. O estado continua sempre escrito.
+- **Letra do Windows** (Segoe UI Variable) em todo o app. A do logo fica só no logo.
+- **Barra de baixo** com a ligação com o Herdr, quantos agentes trabalham, a versão e o botão de atualizar.
+- Em Aparência, saíram a forma "Chaves" e a letra "National Park". Quem usava uma delas passa para a inicial; os outros ajustes ficam como estavam.
+- Um arranjo de blocos guardado antes abre como estava. "Voltar ao arranjo inicial", em "Blocos", mostra o novo.
+
+## 0.1.1
+
+- O Dux procura as atualizações no endereço novo do repositório, `matheusdgc/dux`.
+
+## 0.1.0
+
+Primeira versão, com instalador e atualização automática.
+
+- **Esperando você:** perguntas, permissões, escolhas de modelo e erros dos agentes. Uma pergunta com opções se responde com um clique, protegido contra clique por engano.
+- **Times:** as tarefas de cada líder, com o estado e o retorno mais novo de cada papel desde a última visita.
+- **Limites, relatórios e terminais** em blocos que podem ser arrastados, fechados e abertos de novo.
+- **Aparência:** tema, cor de destaque, letra, tamanho, espaço, forma, cantos e movimento.

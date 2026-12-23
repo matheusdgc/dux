@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # publicar.sh: testa, gera o instalador assinado do Dux e publica a release, que os Dux instalados acham sozinhos.
-#   ./publicar.sh 0.2.0 "o que mudou"
+#   ./publicar.sh 0.2.0      o texto da release é a seção "## 0.2.0" do CHANGELOG.md
 set -euo pipefail
 cd "$(dirname "$0")"
-versao=${1:-} notas=${2:-} chave="${DUX_CHAVE:-$HOME/.tauri/dux.key}" repo=matheusdgc/dux
+versao=${1:-} chave="${DUX_CHAVE:-$HOME/.tauri/dux.key}" repo=matheusdgc/dux
 parar() { echo "$1" >&2; exit 1; }
 
-[[ $versao =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $notas ]] || parar 'Uso: ./publicar.sh 0.2.0 "o que mudou"'
+[[ $versao =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || parar 'Uso: ./publicar.sh 0.2.0'
+notas=$(awk -v v="$versao" '/^## /{dentro = ($2 == v); next} dentro' CHANGELOG.md | sed -e '/./,$!d')
+[ -n "$notas" ] || parar "Falta a seção \"## $versao\" no CHANGELOG.md."
 [ "$(git branch --show-current)" = app ] || parar "Publique da branch app."
 [ -z "$(git status --porcelain)" ] || parar "Há mudança sem commit."
 [ -f "$chave" ] || parar "Falta a chave que assina as atualizações: $chave"

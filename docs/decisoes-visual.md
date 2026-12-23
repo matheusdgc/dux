@@ -1,0 +1,11 @@
+# Decisões do visual da 0.2.0
+
+O guia está em `MASTER.md`. Aqui fica o que foi decidido na construção, com o custo se a decisão estiver errada.
+
+1. **Os pedidos ficam dentro do bloco Times, na mesma rolagem.** Com ninguém esperando, sobra uma linha só, em vez de um bloco vazio. Com o bloco "Esperando você" aberto à parte, Times não repete os pedidos. Custo: um pedido novo empurra os times para baixo. Os botões que respondem ficam travados por meio segundo quando isso acontece.
+2. **"Esperando você", no menu, leva ao primeiro pedido da tela**, e não ao mais antigo de todos: a lista põe perguntas antes de permissões, escolhas de modelo e erros. O foco vai para o pedido, nunca para um botão dele. Custo: um erro antigo pode ficar abaixo de uma pergunta nova.
+3. **A linha de fases tem um traço por papel,** e só fica verde com um relatório desta rodada que não reprovou. Um papel que está em mais de uma execução aparece como está na mais nova. Custo: nenhum.
+4. **O ponto de um time no menu fica azul também com uma tarefa em revisão ou refazendo,** mesmo com o líder parado. Ao lado do nome do time, o estado escrito é o do líder. Custo: os dois podem dizer coisas diferentes.
+5. **Letra do Windows em vez de uma embutida:** é feita para ler em tela, e o instalador não carrega nada a mais. Custo: no Windows 10 ela vira a Segoe UI comum.
+6. **O destaque da pessoa pode coincidir com o azul de "rodando" ou o verde de "entregue".** O estado escrito resolve. Custo: menos separação por cor nesses dois casos.
+7. **Relatórios, terminais e Aparência abrem numa coluna à direita,** com 35% da largura. Custo: a pessoa alarga se quiser mais.
