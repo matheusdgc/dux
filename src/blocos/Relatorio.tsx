@@ -140,12 +140,11 @@ export function Relatorio({ params: { caminho, titulo, time } }: IDockviewPanelP
     <div className="bloco">
       <div className="cabecalho" ref={cabecalho}>
         <div className="origem">
-          {/* À vista, ele já está na aba. */}
-          <h2 className="so-leitor">{titulo}</h2>
           <p className="menor" title={caminho}>{time ?? caminho}</p>
+          <h2>{titulo}</h2>
           {lido && <p className="menor">Lido às {hora(lido.em)}</p>}
         </div>
-        <Botao nome={lendo && !demorou ? "Lendo…" : "Recarregar"} de={titulo} preso={lendo && !demorou} aoClicar={ler} />
+        <Botao nome={lendo && !demorou ? "Lendo…" : "Recarregar"} de={titulo} quieto preso={lendo && !demorou} aoClicar={ler} />
       </div>
       {falha && <Aviso titulo="Não deu para abrir o relatório" erro={falha} tentar={() => {
         // Este botão some com o aviso, e o foco se perderia.

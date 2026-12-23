@@ -29,7 +29,7 @@ test("a atualização que falha diz o motivo, e dá para tentar de novo", async 
   expect(nucleo.de("atualizar")).toHaveLength(2);
 });
 
-test("em dia, ou sem internet ao abrir, nada aparece no alto; quem procura pelo menu tem resposta", async () => {
+test("em dia, ou sem internet ao abrir, nada aparece na barra além da versão; quem procura pelo menu tem resposta", async () => {
   const nucleo = await abrir({ atual: "0.1.0", nova: null, erro: "sem rede" });
   expect(screen.queryByRole("button", { name: /Atualizar para/ })).toBeNull();
   expect(screen.queryByText(/sem rede/)).toBeNull();
@@ -48,4 +48,12 @@ test("procura de novo a cada 6 horas, e uma falha não esconde a versão já ach
   await act(async () => { vi.advanceTimersByTime(6 * 3600 * 1000); });
   expect(nucleo.de("procurar_atualizacao")).toHaveLength(2);
   expect(screen.getByRole("button", { name: /^Atualizar para 0\.2\.0/ })).toBeTruthy();
+});
+
+test("quem procura pelo menu e acha uma fica sabendo onde está o botão", async () => {
+  const nucleo = await abrir({ atual: "0.1.0", nova: null, erro: null });
+  nucleo.respostas.procurar_atualizacao = { atual: "0.1.0", nova: "0.2.0", erro: null };
+  await clicar(/^Procurar atualização/);
+  expect(screen.getByText("A 0.2.0 está pronta: o botão está na barra de baixo.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Atualizar para 0\.2\.0/ }).closest("footer")).toBeTruthy();
 });

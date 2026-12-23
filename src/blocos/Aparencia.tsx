@@ -81,6 +81,7 @@ export function BlocoAparencia() {
         <Botao
           nome={desfazer ? "Desfazer" : "Voltar ao inicial"}
           de="aparência"
+          quieto
           preso={!desfazer && TODOS.every((ajuste) => atual[ajuste] === INICIAL[ajuste])}
           aoClicar={() => {
             setFaltaNome(false);

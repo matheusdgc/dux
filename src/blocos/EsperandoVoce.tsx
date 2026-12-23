@@ -7,9 +7,8 @@ import { idDoPedido, nomeDaTarefa, nomeDoModelo, pedidoDe, semPrefixo, type Item
 import { rotuloDoModelo } from "../regras/limites";
 import { donoDaSegurada } from "../regras/times";
 import type { Modelo } from "../tipos";
-import polvo from "../../marca/SVG/Dux-Simbolo-Claro.svg";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, lerDeNovo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, lerDeNovo, SEM_CONEXAO } from "./comum";
 import { alvoDe, BLOCOS } from "./registro";
 
 const GRUPOS: [TipoEspera, string][] = [
@@ -104,11 +103,8 @@ function Item({ item, time, tarefa, espera, volta, uso, resposta, adiado, abrir,
       }}
     >
       <div className="quem">
-        <h3>
-          {time && <><b>{time}</b>{" "}</>}
-          <span>{tarefa ?? item.titulo}</span>
-          {item.papel && <>{" "}<span className="menor">{item.papel}</span></>}
-        </h3>
+        <Estado texto="Esperando você" />
+        <h3 className="menor">{[time, tarefa ?? item.titulo, item.papel].filter(Boolean).join(", ")}</h3>
         {espera && <p className="menor">{espera}</p>}
       </div>
       <p className="pergunta">{motivoInteiro(item)}</p>
@@ -118,8 +114,8 @@ function Item({ item, time, tarefa, espera, volta, uso, resposta, adiado, abrir,
         {item.tipo === "pergunta" && item.opcoes.map((rotulo, i) => (
           <Botao key={i} nome={rotulo} de={de} preso={preso} responde aoClicar={() => responder(i + 1, rotulo)} />
         ))}
-        {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} aoClicar={abrir} />}
-        {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={de} escreve aoClicar={adiar} />}
+        {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} quieto icone="terminal" aoClicar={abrir} />}
+        {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={de} escreve quieto icone={adiado ? undefined : "relogio"} aoClicar={adiar} />}
         {p && p.tipo !== "sem-modelo" && (
           <>
             <Botao nome={p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar"} de={de} preso={preso} responde aoClicar={() => escolher("continuar")} />
@@ -243,14 +239,12 @@ function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
     const parou = feito - parado.current.get(botao)!.desde >= A_CAMINHO && performance.now() - feito <= TRAVADA;
     if (!e.detail || (e.detail === 1 && parou)) return setRecusa(undefined);
     e.stopPropagation();
-    // Do lado oposto ao do clique, para não cobrir o botão que a pessoa vai clicar de novo.
-    const { top, height } = raiz.current!.getBoundingClientRect();
+    // Do lado oposto ao do clique, para não cobrir o botão que a pessoa vai clicar de novo. Numa pilha, a área é a dela.
+    const { top, height } = (raiz.current!.offsetParent ?? raiz.current!).getBoundingClientRect();
     setRecusa({ embaixo: e.clientY < top + height / 2 });
   }
   return { aoClicar, recusa };
 }
-
-const NINGUEM = "Ninguém esperando você.";
 
 function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTarefas, erro, semLer }: Dux): string {
   if (itens.length) return `${itens.length} esperando você.`;
@@ -258,10 +252,10 @@ function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTaref
   // Sem as tarefas, os papéis de um modelo cadastrado ainda não são reconhecidos.
   if (!conexao || !terminais || !runs || !limites?.pendentes) return "Carregando…";
   if (semLer) return `Não deu para ler a tela de ${semLer} ${semLer === 1 ? "agente" : "agentes"}. Pode haver pergunta sem aparecer aqui.`;
-  return adiados.length ? "" : NINGUEM;
+  return adiados.length ? "" : "Ninguém esperando você.";
 }
 
-/** `embutido`: no alto do bloco Times, que tem o título e a rolagem dele. */
+/** `embutido`: no alto do bloco Times, que tem a rolagem e os avisos do que os dois leem. */
 export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"> & { embutido?: boolean }) {
   const dux = useDux();
   const { abrirBloco } = useArranjo();
@@ -295,7 +289,6 @@ export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"
   const escolher = (item: ItemEspera, escolha: string) =>
     mandar(item, "escolher_modelo", { terminal: item.pendente?.terminal, em: item.pendente?.em, escolha });
 
-  const frase = situacao(dux);
   const cartao = (item: ItemEspera) => {
     const inicio = quando(item), adiado = dux.adiados.includes(item), agora = dux.agora / 1000, volta = item.pendente?.volta;
     const dono = item.pendente && donoDaSegurada(item.pendente.terminal, dux.runs ?? [], dux.terminais ?? [], dux.ctx);
@@ -321,23 +314,20 @@ export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"
   return (
     <>
       <div className="bloco" {...foco} onClickCapture={aoClicar}>
-        {dux.erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={dux.erro} />}
+        {!embutido && dux.erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={dux.erro} />}
         {dux.conexao?.ok === false && (
           <>
-            <Aviso titulo={SEM_CONEXAO} erro={dux.conexao.erro} tentar={lerDeNovo.conexao} />
+            {!embutido && <Aviso titulo={SEM_CONEXAO} erro={dux.conexao.erro} tentar={lerDeNovo.conexao} />}
             <p>As perguntas dos agentes voltam quando a conexão voltar.</p>
           </>
         )}
-        {dux.erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={dux.erroTarefas} tentar={lerDeNovo.tarefas} />}
+        {!embutido && dux.erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={dux.erroTarefas} tentar={lerDeNovo.tarefas} />}
         {dux.limites?.erro && <Aviso titulo="Não deu para ler os limites" erro={dux.limites.erro} tentar={lerDeNovo.limites} />}
         {naoSalvou && <Aviso titulo="Não deu para salvar o “Responder depois”. A lista pode voltar como estava quando o Dux abrir de novo." erro={naoSalvou} />}
-        {/* Com itens, só para leitores de tela: quem vê tem a contagem no título. */}
-        <div className="situacao">
-          {frase === NINGUEM && <img src={polvo} alt="" />}
-          <p aria-live="polite" className={total ? "so-leitor" : undefined}>{frase}</p>
-        </div>
+        {/* Com itens, só para leitores de tela: quem vê tem a contagem no menu. */}
+        <p aria-live="polite" className={total ? "so-leitor" : "menor"}>{situacao(dux)}</p>
         {grupos.map(({ tipo, nome, itens }) => (
-          <section key={tipo} aria-labelledby={`grupo-${tipo}`}>
+          <section key={tipo} className="grupo" aria-labelledby={`grupo-${tipo}`}>
             <h2 id={`grupo-${tipo}`}>{nome} ({itens.length})</h2>
             <ul>{itens.map(cartao)}</ul>
           </section>
@@ -346,7 +336,7 @@ export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"
           <section aria-labelledby="adiados">
             <div className="cabecalho">
               <h2 id="adiados">{dux.adiados.length} para depois</h2>
-              <Botao nome={mostrando ? "Esconder" : "Mostrar"} de="o que ficou para depois" aoClicar={() => setMostrando(!mostrando)} />
+              <Botao nome={mostrando ? "Esconder" : "Mostrar"} de="o que ficou para depois" quieto aoClicar={() => setMostrando(!mostrando)} />
             </div>
             {mostrando && <ul>{mostrados.map(cartao)}</ul>}
           </section>

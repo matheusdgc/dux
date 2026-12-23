@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { tresBlocos } from "../../tests/arranjo";
 import uso from "../../tests/fixtures/uso.json";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { DuxProvider } from "../estado/useDux";
@@ -11,7 +12,7 @@ const comUso = { uso, pendentes: [], erro: null };
 async function montar(limites: unknown = comUso) {
   vi.useFakeTimers({ now: 1790000060_000 });
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, limites } });
-  await act(async () => { render(<DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider>); });
+  await act(async () => { render(<DuxProvider responderDepois={{}}><Arranjo salvo={tresBlocos()} aoMudar={vi.fn()} /></DuxProvider>); });
   return nucleo;
 }
 const painel = () => screen.getByRole("tabpanel", { name: "Limites" });
@@ -26,6 +27,12 @@ test("uma linha por modelo, com cada janela e o estado em palavras", async () =>
     "Modelo Asaldo R$ 12,00 de R$ 20,00 pulado às 15:01: sem cota",
     "modelo-bsem limite informado ",
   ]);
+});
+
+test("a barra mede a janela mais cheia, e não existe sem um limite informado", async () => {
+  await montar();
+  const medidas = () => bloco().getAllByRole("listitem").map((l) => l.querySelector("meter")?.value);
+  expect(medidas()).toEqual([55, undefined, undefined]);
 });
 
 test("a idade do dado cresce com o relógio", async () => {

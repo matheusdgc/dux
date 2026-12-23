@@ -2,7 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import App from "./App";
-import { arranjoInicial } from "./blocos/registro";
+import { tresBlocos } from "../tests/arranjo";
 import * as espera from "./regras/espera";
 
 /** O que a tela pede ao abrir, além do que cada teste observa. */
@@ -10,7 +10,7 @@ const aoAbrir = (comando: string) => comando.startsWith("plugin:event|") || coma
 const vazio = { arranjo: null, ultima_visita: null, em_andamento: [], projetos: [], responder_depois: {} };
 
 test("abre com o arranjo guardado e manda salvar o que muda", async () => {
-  const guardado = arranjoInicial();
+  const guardado = tresBlocos();
   guardado.panels.times.title = "Meus times";
   const salvar = vi.fn();
   mockIPC((comando, dados) => {

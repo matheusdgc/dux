@@ -8,16 +8,17 @@ import {
   type IDockviewPanelProps,
   type SerializedDockview,
 } from "dockview-react";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type FunctionComponent, type KeyboardEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FunctionComponent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import "dockview-react/dist/styles/dockview.css";
-import logoClaro from "../../marca/SVG/Dux-Horizontal-Claro.svg";
-import logoEscuro from "../../marca/SVG/Dux-Horizontal-Escuro.svg";
+import { useDux } from "../estado/useDux";
 import { BlocoAparencia } from "./Aparencia";
 import "./arranjo.css";
-import { BotaoAtualizar, useAtualizacao, Versao } from "./Atualizacao";
-import { Amparo, Aviso, Botao } from "./comum";
+import { BotaoAtualizar, ProcurarVersao, useAtualizacao } from "./Atualizacao";
+import { Amparo, Aviso, Botao, SEM_CONEXAO } from "./comum";
 import { EsperandoVoce } from "./EsperandoVoce";
+import { Icone } from "./Icone";
+import { Lateral } from "./Lateral";
 import { Limites } from "./Limites";
 import { Relatorio } from "./Relatorio";
 import { BlocoTerminal } from "./Terminal";
@@ -25,6 +26,8 @@ import { Times } from "./Times";
 import { abrir, alargar, arranjoInicial, BLOCOS, mover, UNICOS, type AbrirBloco, type TipoBloco } from "./registro";
 
 interface ControleArranjo {
+  /** Falta enquanto a janela abre. */
+  api?: DockviewApi;
   /** Abre, ou mostra o que já está aberto, e leva o foco para ele. */
   abrirBloco: AbrirBloco;
 }
@@ -38,21 +41,50 @@ export function useArranjo(): ControleArranjo {
   return controle;
 }
 
+/** O que `ler` diz do arranjo agora, e de novo a cada mudança. Um valor simples, que se compara com `===`. */
+export function useNoArranjo<T>(api: DockviewApi | undefined, ler: (api: DockviewApi) => T): T | undefined {
+  const seguir = useCallback((mudou: () => void) => {
+    const seguindo = api?.onDidLayoutChange(mudou);
+    return () => seguindo?.dispose();
+  }, [api]);
+  return useSyncExternalStore(seguir, () => api && ler(api));
+}
+
 /** Um bloco que quebra diz isso no lugar dele, e os outros seguem. */
-function amparado(Bloco: FunctionComponent<IDockviewPanelProps>) {
+function amparado<P extends object>(Bloco: FunctionComponent<P>) {
   const falhou = (erro: string, tentar: () => void) => (
     <div className="bloco"><Aviso titulo="Este bloco falhou." erro={erro} tentar={tentar} /></div>
   );
-  return (props: IDockviewPanelProps) => <Amparo falhou={falhou}><Bloco {...props} /></Amparo>;
+  return (props: P) => <Amparo falhou={falhou}><Bloco {...props} /></Amparo>;
+}
+
+const Pedidos = amparado(EsperandoVoce);
+const ListaDosTimes = amparado(Times);
+
+/** Quem espera a pessoa e, embaixo, os times, numa rolagem só. Com o bloco Esperando você aberto, os pedidos ficam só lá. */
+function BlocoTimes(props: IDockviewPanelProps) {
+  const separado = useNoArranjo(props.containerApi, (api) => !!api.getPanel("esperando"));
+  return (
+    <div className="composto">
+      {!separado && <Pedidos api={props.api} embutido />}
+      <ListaDosTimes {...props} />
+    </div>
+  );
+}
+
+/** Um bloco da coluna da direita: o CSS dá a ela o fundo do menu. */
+function deLado(Bloco: FunctionComponent<IDockviewPanelProps>) {
+  const Amparado = amparado(Bloco);
+  return (props: IDockviewPanelProps) => <div className="de-lado"><Amparado {...props} /></div>;
 }
 
 const COMPONENTES: Record<TipoBloco, FunctionComponent<IDockviewPanelProps>> = {
   esperando: amparado(EsperandoVoce),
-  times: amparado(Times),
+  times: BlocoTimes,
   limites: amparado(Limites),
-  aparencia: amparado(BlocoAparencia),
-  relatorio: amparado(Relatorio),
-  terminal: amparado(BlocoTerminal),
+  aparencia: deLado(BlocoAparencia),
+  relatorio: deLado(Relatorio),
+  terminal: deLado(BlocoTerminal),
 };
 
 /** As cores e medidas dele estão no arranjo.css. */
@@ -102,8 +134,9 @@ function Menu({ api, voltarAoInicial, atualizacao }: { api?: DockviewApi; voltar
   const item = { type: "button", popoverTarget: "menu-blocos", popoverTargetAction: "hide" } as const;
   return (
     <>
-      <button type="button" popoverTarget="menu-blocos">
-        Blocos
+      <button type="button" popoverTarget="menu-blocos" data-item title="Blocos">
+        <Icone nome="blocos" />
+        <span className="texto">Blocos</span>
       </button>
       {/* Ao abrir, a lista dos blocos é a de agora. */}
       <div id="menu-blocos" popover="auto" onBeforeToggle={() => { setFeito(undefined); reler({}); }}>
@@ -137,8 +170,20 @@ function Menu({ api, voltarAoInicial, atualizacao }: { api?: DockviewApi; voltar
             ))}
           </ul>
         </details>
-        <Versao {...atualizacao} />
+        <ProcurarVersao {...atualizacao} />
       </div>
+    </>
+  );
+}
+
+/** A ligação com o Herdr e quantos agentes trabalham. */
+function Ligacao() {
+  const { conexao, terminais } = useDux();
+  const n = (terminais ?? []).filter((t) => t.state === "live" && t.status === "working").length;
+  return (
+    <>
+      <p className="ligacao" data-ok={conexao?.ok}>{!conexao ? "Conectando…" : conexao.ok ? "Ligado ao Herdr" : SEM_CONEXAO}</p>
+      {conexao?.ok && terminais && <p>{n === 1 ? "1 agente" : `${n || "Nenhum"} ${n ? "agentes" : "agente"}`} trabalhando</p>}
     </>
   );
 }
@@ -153,7 +198,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
   /** O arranjo de antes de voltar ao inicial; se foram duas vezes, o de antes da primeira. */
   const [antes, setAntes] = useState<SerializedDockview>();
   const atualizacao = useAtualizacao();
-  const cabecalho = useRef<HTMLElement>(null);
+  const raiz = useRef<HTMLDivElement>(null);
   const avisar = useRef(aoMudar);
   useEffect(() => {
     avisar.current = aoMudar;
@@ -161,6 +206,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
 
   const controle = useMemo<ControleArranjo>(
     () => ({
+      api,
       abrirBloco: (tipo: TipoBloco, params?: object) => {
         if (!api) return;
         setAntes(undefined);
@@ -178,7 +224,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
     api?.fromJSON(antes!);
     setAntes(undefined);
     // Este botão some com o aviso.
-    cabecalho.current?.querySelector<HTMLElement>("[popovertarget]")?.focus();
+    raiz.current?.querySelector<HTMLElement>("[popovertarget]")?.focus();
   }
 
   function aoPronto({ api }: DockviewReadyEvent) {
@@ -199,29 +245,26 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
 
   return (
     <Contexto value={controle}>
-      <div className="arranjo" onKeyDownCapture={semBackspace}>
-        <header ref={cabecalho}>
-          <h1>
-            <span className="so-leitor">Dux</span>
-            {/* O CSS mostra o do tema. */}
-            <img className="claro" src={logoClaro} alt="" />
-            <img className="escuro" src={logoEscuro} alt="" />
-          </h1>
-          <div aria-live="polite">
-            {antes && <>Arranjo inicial aplicado. <Botao nome="Desfazer" de="arranjo inicial" aoClicar={desfazer} /></>}
-            {atualizacao.baixando && " No fim, o Dux fecha e abre de novo. Os agentes continuam."}
-            {atualizacao.falha && ` ${atualizacao.falha}`}
-          </div>
-          <BotaoAtualizar {...atualizacao} />
-          <button type="button" onClick={() => controle.abrirBloco("aparencia")}>{BLOCOS.aparencia}</button>
+      <div className="arranjo" ref={raiz} onKeyDownCapture={semBackspace}>
+        <Lateral>
           <Menu api={api} voltarAoInicial={voltarAoInicial} atualizacao={atualizacao} />
-        </header>
+        </Lateral>
         <DockviewReact
           components={COMPONENTES}
           messages={MENSAGENS}
           onReady={aoPronto}
           theme={TEMA}
         />
+        <footer>
+          <Ligacao />
+          <div aria-live="polite">
+            {antes && <>Arranjo inicial aplicado. <Botao nome="Desfazer" de="arranjo inicial" aoClicar={desfazer} /></>}
+            {atualizacao.baixando && " No fim, o Dux fecha e abre de novo. Os agentes continuam."}
+            {atualizacao.falha && ` ${atualizacao.falha}`}
+          </div>
+          <BotaoAtualizar {...atualizacao} />
+          {atualizacao.versoes && <p>Dux {atualizacao.versoes.atual}</p>}
+        </footer>
       </div>
     </Contexto>
   );

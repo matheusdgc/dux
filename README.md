@@ -9,7 +9,7 @@ Uma janela para acompanhar os times de agentes que rodam no Herdr: quem espera v
 
 O Dux mostra os times do [Dux Herdr](https://github.com/matheusdgc/dux), então ele precisa estar instalado.
 
-**Atualizar:** o Dux procura uma versão nova ao abrir e a cada 6 horas. Quando há uma, aparece **Atualizar para <versão>** no alto. Nada é instalado sem o seu clique. Ele baixa, confere a assinatura, fecha e abre de novo; os agentes continuam trabalhando. Em **Blocos** também há **Procurar atualização**.
+**Atualizar:** o Dux procura uma versão nova ao abrir e a cada 6 horas. Quando há uma, aparece **Atualizar para <versão>** na barra de baixo. Nada é instalado sem o seu clique. Ele baixa, confere a assinatura, fecha e abre de novo; os agentes continuam trabalhando. Em **Blocos** também há **Procurar atualização**.
 
 ## Rodar o código
 
@@ -46,11 +46,12 @@ cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
 
 ## O que a fase 1 faz
 
-- **Esperando você:** perguntas, permissões, escolhas de modelo e erros. Uma pergunta com opções se responde com um clique. Um clique só responde se o que está debaixo do mouse está parado e à vista há meio segundo, também depois de rolar; senão, nada é enviado e o bloco diz "Espere um instante e clique de novo." O meio segundo conta de quando a mudança apareceu na tela até a hora em que você clicou, mesmo se o Dux travar no meio. O segundo de um clique duplo nunca responde. O teclado responde na hora. Uma escolha de modelo usa o nome que "Limites" mostra.
+- **Esperando você:** no alto do bloco Times ou, pelo menu "Blocos", num bloco separado. Perguntas, permissões, escolhas de modelo e erros. Uma pergunta com opções se responde com um clique. Um clique só responde se o que está debaixo do mouse está parado e à vista há meio segundo, também depois de rolar; senão, nada é enviado e o bloco diz "Espere um instante e clique de novo." O meio segundo conta de quando a mudança apareceu na tela até a hora em que você clicou, mesmo se o Dux travar no meio. O segundo de um clique duplo nunca responde. O teclado responde na hora. Uma escolha de modelo usa o nome que "Limites" mostra.
 - **Times:** as tarefas de cada líder, com o estado de cada uma, o motivo dele e o retorno mais novo. Primeiro vem quem espera você, depois o que tem retorno novo desde a última visita. "Marcar como visto" ou fechar o Dux com o bloco à vista conta como visita; as entregas já vistas ficam embaixo de cada time, em "Mostrar". "Tirar da lista" esconde um projeto e as frentes dele, se não há líder aberto nem tarefa por terminar em nenhum deles; ele volta com "Desfazer" ou quando um líder novo abre nele. Nada é apagado do projeto.
-- **Limites:** o uso de cada modelo.
+- **Menu lateral:** quem espera você, um atalho para cada time e o uso de cada modelo. Com menos de 900 px de janela, vira uma faixa de ícones.
+- **Limites:** o uso de cada modelo, no menu e num bloco com todas as janelas de uso.
 - **Relatório e Terminal:** o relatório de um papel e o terminal de um agente. O terminal abre só para ver; um clique ou uma tecla passa a usá-lo, e aí ele muda de tamanho para caber no bloco.
-- **Aparência:** o botão ao lado de "Blocos" abre os ajustes de tema, cor de destaque, letra, tamanho, espaço, forma, cantos e movimento. Cada um vale na hora, no Dux inteiro, e continua valendo ao abrir de novo. Dá para usar uma cor qualquer (o Dux clareia ou escurece a que não daria para ler) e qualquer letra instalada no PC, pelo nome. "Voltar ao inicial" desfaz tudo, e "Desfazer" traz de volta. O terminal mantém a letra e o fundo escuro.
+- **Aparência:** no pé do menu, abre os ajustes de tema, cor de destaque, letra, tamanho, espaço, forma, cantos e movimento. Cada um vale na hora, no Dux inteiro, e continua valendo ao abrir de novo. Dá para usar uma cor qualquer (o Dux clareia ou escurece a que não daria para ler) e qualquer letra instalada no PC, pelo nome. "Voltar ao inicial" desfaz tudo, e "Desfazer" traz de volta. O terminal mantém a letra e o fundo escuro.
 - Os blocos podem ser arrastados, fechados (pelo X, ou por Delete na aba) e abertos de novo pelo menu "Blocos", que também volta ao arranjo inicial, com "Desfazer" para o de antes. Em "Mover e redimensionar", o mesmo menu move, alarga e estreita cada bloco aberto pelo teclado. Abrir o Dux outra vez traz a janela que já está aberta.
 
 ## O que ela não faz
@@ -92,13 +93,14 @@ Conferido:
 - Com o mesmo `hc` falso: clique duplo no X de "Limites", "Limites" fechado ou reaberto com a lista rolada e a roda do mouse, com cinco perguntas: o clique seguinte é recusado, e outro, 600 ms depois, envia uma vez; o mouse que entra na janela já em cima de "Não" e clica logo também é recusado; e, só pelo teclado, responder, abrir um relatório e "Aparência", mover e alargar um bloco e desfazer o arranjo inicial.
 - Tirar um projeto da lista e desfazer, marcar como visto e a segunda abertura do Dux.
 - Parado por um minuto: menos de 1% de um núcleo.
-- O visual, com projetos inventados e um `hc` falso: os dois temas, as três formas, todos os tamanhos, de 640x480 a 1280x800, sem controle cortado. Todos os ajustes de "Aparência" só pelo teclado, e a escolha de volta ao abrir de novo, também a feita menos de 1 s antes de fechar. Com 640x480 e o maior tamanho e espaço, a primeira resposta aparece sem rolar numa pergunta de até duas linhas. Com o Windows escuro e o Dux no claro, a janela já abre clara.
+- Antes do visual da 0.2.0, com projetos inventados e um `hc` falso: os dois temas, as três formas, todos os tamanhos, de 640x480 a 1280x800, sem controle cortado. Todos os ajustes de "Aparência" só pelo teclado, e a escolha de volta ao abrir de novo, também a feita menos de 1 s antes de fechar. Com 640x480 e o maior tamanho e espaço, a primeira resposta aparece sem rolar numa pergunta de até duas linhas. Com o Windows escuro e o Dux no claro, a janela já abre clara.
+
+- Instalar a 0.1.0 pela release e atualizar para a 0.1.1 pelo botão: o Dux fechou, instalou e abriu de novo em cerca de 10 segundos, com o mesmo arranjo.
 
 Não conferido:
 
-- O `estado.json` com o Dux aberto pelo Explorer ou pelo menu Iniciar: a conferência abriu o Dux de dentro de outro app, e nesse caso o Windows guarda o arquivo na pasta desse app.
 - A volta de um projeto tirado quando um líder novo abre, no app real (só nos testes).
 - O Windows trocar de tema com o Dux aberto em "Igual ao Windows" (só nos testes), e os ajustes com um leitor de tela.
 - Copiar e colar, IME e acentos no teclado físico.
 - Uma janela de outro programa fechando de verdade em cima de um botão de resposta.
-- A assinatura do Windows no instalador: ele ainda não tem certificado.
+- O instalador em outro computador, e sem o certificado da Microsoft ele mostra o aviso do Windows.

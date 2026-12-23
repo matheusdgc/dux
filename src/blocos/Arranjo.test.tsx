@@ -1,14 +1,17 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createDockview, Orientation } from "dockview-react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { nucleoFalso } from "../../tests/nucleo";
+import { tresBlocos } from "../../tests/arranjo";
+import { terminal } from "../../tests/exemplos";
+import { conectado, nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
 import { Arranjo } from "./Arranjo";
 import { abrir, alargar, arranjoInicial, mover } from "./registro";
 
-const INICIAIS = ["Esperando você", "Limites", "Times"];
+/** Os do arranjo guardado que a maioria dos testes abre. */
+const TRES = ["Esperando você", "Limites", "Times"];
 
 const abas = () => screen.queryAllByRole("tab").map((aba) => aba.getAttribute("aria-label"));
 // O jsdom não abre um `popover`: para ele, os itens do menu estão sempre escondidos.
@@ -16,21 +19,27 @@ const escolher = (item: string) => fireEvent.click(within(document.getElementByI
 const alvo = { terminal: "t1", nome: "cto-loja", created_ms: 1 };
 const fechar = (bloco: string) => fireEvent.click(screen.getByRole("button", { name: `Fechar ${bloco}` }));
 
-function montar(salvo: unknown = null) {
+function montar(salvo: unknown = tresBlocos(), estado: unknown = new Promise(() => {})) {
   const aoMudar = vi.fn<(arranjo: unknown) => void>();
-  nucleoFalso({ estado_atual: () => new Promise(() => {}) });
+  const { emitir } = nucleoFalso({ estado_atual: () => estado });
   const tela = render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={aoMudar} /></DuxProvider></AparenciaProvider>);
-  return { ...tela, aoMudar };
+  return { ...tela, aoMudar, emitir };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("Arranjo", () => {
-  test("começa com os 3 blocos à vista", () => {
+  test("começa só com Times, que traz no alto quem espera", () => {
+    montar(null);
+    expect(abas()).toEqual(["Times"]);
+    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^Carregando….*Lendo as tarefas dos times…$/);
+  });
+
+  test("um arranjo de antes, com os três blocos, abre como estava", () => {
     montar();
-    expect(abas()).toEqual(INICIAIS);
+    expect(abas()).toEqual(TRES);
     expect(screen.getByRole("tabpanel", { name: "Esperando você" }).textContent).toBe("Carregando…");
-    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toContain("Lendo as tarefas dos times…");
+    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^(?!.*Carregando…).*Lendo as tarefas dos times…$/);
     expect(screen.getByRole("tabpanel", { name: "Limites" }).textContent).toBe("Lendo os limites…");
   });
 
@@ -52,17 +61,17 @@ describe("Arranjo", () => {
     const semTamanho = { grid: { root: { type: "branch", data: [{}] } }, panels: {} };
     for (const salvo of [{ x: 1 }, "texto", 7, semTamanho, deOutraVersao]) {
       const { unmount } = montar(salvo);
-      expect(abas()).toEqual(INICIAIS);
+      expect(abas()).toEqual(["Times"]);
       unmount();
     }
   });
 
-  test("Voltar ao arranjo inicial recria os 3 blocos", () => {
+  test("Voltar ao arranjo inicial deixa só Times", () => {
     montar();
-    INICIAIS.forEach(fechar);
+    TRES.forEach(fechar);
     expect(abas()).toEqual([]);
     escolher("Voltar ao arranjo inicial");
-    expect(abas()).toEqual(INICIAIS);
+    expect(abas()).toEqual(["Times"]);
   });
 
   test("o menu reabre um bloco fechado e só mostra um que está aberto", () => {
@@ -70,7 +79,7 @@ describe("Arranjo", () => {
     fechar("Limites");
     escolher("Limites");
     escolher("Limites");
-    expect(abas()).toEqual(INICIAIS);
+    expect(abas()).toEqual(TRES);
   });
 
   test("Desfazer devolve o arranjo de antes, com os relatórios e terminais", async () => {
@@ -82,7 +91,7 @@ describe("Arranjo", () => {
     const antes = abas();
     expect(antes).toEqual(["Esperando você", "Times", "QA da vitrine", "Terminal: cto-loja"]);
     escolher("Voltar ao arranjo inicial");
-    expect(abas()).toEqual(INICIAIS);
+    expect(abas()).toEqual(["Times"]);
     expect(screen.getByText(/^Arranjo inicial aplicado\./).closest("[aria-live]")?.getAttribute("aria-live")).toBe("polite");
     fireEvent.click(screen.getByRole("button", { name: "Desfazer: arranjo inicial" }));
     expect(abas()).toEqual(antes);
@@ -99,7 +108,7 @@ describe("Arranjo", () => {
     escolher("Voltar ao arranjo inicial");
     fechar("Times");
     escolher("Voltar ao arranjo inicial");
-    expect(abas()).toEqual(INICIAIS);
+    expect(abas()).toEqual(["Times"]);
     fireEvent.click(screen.getByRole("button", { name: "Desfazer: arranjo inicial" }));
     expect(abas()).toEqual(antes);
     // Desfeito, o próximo guarda o de agora.
@@ -152,11 +161,56 @@ describe("Arranjo", () => {
   });
 });
 
-function dock() {
+describe("Times com quem espera no alto", () => {
+  const front = terminal({ address: "t2", name: "login-front-claude", status: "blocked", status_ms: 9000, turn: 3, status_msg: "answer: Posso publicar? (Sim · Não)" });
+  const esperando = { ...tudoLido, terminais: [front] };
+  const pedidos = (bloco: RegExp | string) => screen.getByRole("tabpanel", { name: bloco }).querySelectorAll("[data-pedido]").length;
+
+  test("os pedidos vêm antes dos times, na mesma rolagem", async () => {
+    await act(async () => { montar(null, esperando); });
+    const [dePedidos, deTimes] = document.querySelector(".composto")!.querySelectorAll(":scope > .bloco");
+    expect(dePedidos.querySelectorAll("[data-pedido]")).toHaveLength(1);
+    expect(deTimes.classList).toContain("times");
+    // O aviso de um clique recusado, ao lado do bloco e preso ao que o segura, como no bloco separado.
+    expect(dePedidos.nextElementSibling?.classList).toContain("recusa");
+  });
+
+  test("com o bloco separado aberto, os pedidos ficam só nele, e voltam quando ele fecha", async () => {
+    await act(async () => { montar(null, esperando); });
+    expect(pedidos("Times")).toBe(1);
+    await act(async () => escolher("Esperando você"));
+    expect(pedidos("Times")).toBe(0);
+    expect(pedidos(/esperando você/)).toBe(1);
+    await act(async () => fechar("1 esperando você"));
+    expect(pedidos("Times")).toBe(1);
+  });
+});
+
+describe("a barra de status", () => {
+  const barra = () => document.querySelector("footer")!.textContent;
+
+  test("diz a ligação e quantos agentes trabalham", async () => {
+    let tela!: ReturnType<typeof montar>;
+    const trabalha = (address: string) => terminal({ address, name: `login-${address}-claude`, status: "working" });
+    await act(async () => { tela = montar(null, { ...tudoLido, conexao: null, terminais: null }); });
+    expect(barra()).toBe("Conectando…");
+    await tela.emitir("conexao", conectado);
+    await tela.emitir("terminais", [trabalha("t1"), { ...trabalha("t2"), state: "finished" }, { ...trabalha("t3"), status: "idle" }]);
+    expect(barra()).toBe("Ligado ao Herdr1 agente trabalhando");
+    await tela.emitir("terminais", [trabalha("t1"), trabalha("t2")]);
+    expect(barra()).toBe("Ligado ao Herdr2 agentes trabalhando");
+    await tela.emitir("terminais", []);
+    expect(barra()).toBe("Ligado ao HerdrNenhum agente trabalhando");
+    await tela.emitir("conexao", { ok: false, erro: "caiu" });
+    expect(barra()).toBe("Sem conexão com o Herdr");
+  });
+});
+
+function dock(salvo = tresBlocos()) {
   const api = createDockview(document.createElement("div"), {
     createComponent: () => ({ element: document.createElement("div"), init: () => {} }),
   });
-  api.fromJSON(arranjoInicial());
+  api.fromJSON(salvo);
   return api;
 }
 
@@ -249,7 +303,30 @@ describe("abrir", () => {
   const colunasDe = (api: ReturnType<typeof dock>) => (api.toJSON().grid.root.data as { data: { activeView: string } }[]).map((f) => f.data.activeView);
   const lugar = (api: ReturnType<typeof dock>, id: string) => api.getPanel(id)!.group;
 
-  test("Esperando você e, embaixo, Limites; Times à direita, na proporção 5 para 8", () => {
+  test("no arranjo inicial, os outros abrem numa coluna ao lado de Times, com 35% da largura, e dividem a mesma", () => {
+    const api = dock(arranjoInicial());
+    api.layout(1000, 800);
+    abrir(api, "terminal", alvo);
+    abrir(api, "aparencia");
+    expect(colunasDe(api)).toEqual(["times", "aparencia"]);
+    expect(lugar(api, "aparencia").width).toBe(350);
+    // A largura que a pessoa deixou fica.
+    alargar(api, api.getPanel("aparencia")!, 1);
+    abrir(api, "relatorio", { caminho: "C:/loja/qa.md", titulo: "QA", time: "loja" });
+    expect(lugar(api, "aparencia").width).toBe(430);
+  });
+
+  test("no arranjo inicial, Esperando você e Limites abrem à esquerda de Times", () => {
+    const api = dock(arranjoInicial());
+    api.layout(1000, 800);
+    abrir(api, "limites");
+    expect(colunasDe(api)).toEqual(["limites", "times"]);
+    expect(lugar(api, "limites").width).toBe(350);
+    abrir(api, "esperando");
+    expect(JSON.stringify(api.toJSON().grid.root).match(/"activeView":"[^"]+/g)!.map((v) => v.split('"')[3])).toEqual(["esperando", "limites", "times"]);
+  });
+
+  test("num arranjo de antes, as medidas são as guardadas", () => {
     const api = dock();
     api.layout(1300, 800);
     expect([lugar(api, "esperando").width, lugar(api, "limites").width, lugar(api, "times").width]).toEqual([500, 500, 800]);
@@ -272,7 +349,7 @@ describe("abrir", () => {
 
   test("num arranjo antigo, empilhado, Esperando você volta acima de Times", () => {
     const api = dock();
-    const { grid, panels } = arranjoInicial();
+    const { grid, panels } = tresBlocos();
     const folha = (id: string) => ({ type: "leaf" as const, size: 260, data: { id, views: [id], activeView: id } });
     api.fromJSON({ panels, grid: { ...grid, orientation: Orientation.VERTICAL, root: { type: "branch", size: 1300, data: ["esperando", "times", "limites"].map(folha) } } });
     api.removePanel(api.getPanel("esperando")!);

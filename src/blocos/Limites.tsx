@@ -16,10 +16,12 @@ export function Limites() {
       {lido && !linhas.length && !falhou && <p>Nenhum modelo com uso para mostrar.</p>}
       {linhas.length > 0 && (
         <ul aria-label="Uso de cada modelo">
-          {linhas.map(({ nome, usos, estado, lido }, i) => (
+          {linhas.map(({ nome, usos, estado, lido, parte }, i) => (
             <li key={i} className="modelo">
               <p className="nome">{nome}</p>
               <p className="usos">{usos.map((uso) => <span key={uso}>{uso} </span>)}</p>
+              {/* O número já está escrito. */}
+              {parte !== undefined && <meter min={0} max={100} value={parte} aria-hidden="true" />}
               {estado && <p>{estado}</p>}
               {lido && <p className="menor">{lido}</p>}
             </li>

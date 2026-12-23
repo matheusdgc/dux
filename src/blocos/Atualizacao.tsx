@@ -44,26 +44,25 @@ export function useAtualizacao() {
 
 type Atualizacao = ReturnType<typeof useAtualizacao>;
 
-/** Na barra do alto, que não empurra os blocos. */
+/** Na barra de baixo, que não empurra os blocos. */
 export function BotaoAtualizar({ versoes, baixando, atualizar }: Atualizacao) {
   if (!versoes?.nova) return null;
   return <Botao nome={baixando ? "Baixando…" : `Atualizar para ${versoes.nova}`} de="o Dux fecha e abre de novo" preso={baixando} aoClicar={atualizar} />;
 }
 
-/** No fim do menu. */
-export function Versao({ versoes, procurar }: Atualizacao) {
+/** No fim do menu Blocos. */
+export function ProcurarVersao({ procurar }: Atualizacao) {
   const [dito, setDito] = useState<string>();
   const [procurando, setProcurando] = useState(false);
   async function pedir() {
     setProcurando(true);
     setDito("Procurando…");
     const lido = await procurar().catch((e) => ({ nova: null, erro: String(e) }));
-    setDito(lido?.erro ? `Não deu para procurar. ${lido.erro}` : lido?.nova ? `A ${lido.nova} está pronta: o botão está no alto.` : "Este é o mais novo.");
+    setDito(lido?.erro ? `Não deu para procurar. ${lido.erro}` : lido?.nova ? `A ${lido.nova} está pronta: o botão está na barra de baixo.` : "Este é o mais novo.");
     setProcurando(false);
   }
   return (
     <div className="versao">
-      <p>Dux {versoes?.atual}</p>
       <Botao nome="Procurar atualização" de="Dux" preso={procurando} aoClicar={pedir} />
       <p aria-live="polite">{dito}</p>
     </div>

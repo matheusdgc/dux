@@ -1,7 +1,8 @@
 // @ts-expect-error o projeto não tem os tipos do Node
 import { readFileSync } from "node:fs";
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { tresBlocos } from "../../tests/arranjo";
 import { papel, pendente, run, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
 import { DuxProvider } from "../estado/useDux";
@@ -20,19 +21,22 @@ const enviado = { enviado: true, incerto: false, motivo: null };
 interface Inicio {
   terminais?: Terminal[];
   pendentes?: Pendente[];
+  /** O arranjo; o inicial, `null`, tem os pedidos no alto de Times. */
+  salvo?: unknown;
   [comando: string]: unknown;
 }
-async function montar({ terminais = [], pendentes = [], ...respostas }: Inicio = {}) {
+async function montar({ terminais = [], pendentes = [], salvo = tresBlocos(), ...respostas }: Inicio = {}) {
   const limites = { ...semLimites, pendentes };
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto, ...terminais], limites }, responder_opcao: enviado, escolher_modelo: enviado, ...respostas });
   const aoMudar = vi.fn();
   await act(async () => {
-    render(<DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={aoMudar} /></DuxProvider>);
+    render(<DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={aoMudar} /></DuxProvider>);
   });
   return { ...nucleo, aoMudar };
 }
 const ESPERANDO = /^(\d+ e|E)sperando você$/;
-const bloco = () => within(screen.getByRole("tabpanel", { name: ESPERANDO }));
+/** O bloco dos pedidos ou, sem ele, Times, que os tem no alto. */
+const bloco = () => within(screen.queryByRole("tabpanel", { name: ESPERANDO }) ?? screen.getByRole("tabpanel", { name: "Times" }));
 const botoes = () => bloco().queryAllByRole("button").map((b) => b.textContent);
 const botao = (nome: string | RegExp) => bloco().getByRole("button", { name: nome });
 const clicar = (nome: string | RegExp) => act(async () => { fireEvent.click(botao(nome)); });
@@ -72,7 +76,7 @@ describe("a lista", () => {
     const longa = `Posso ${"publicar ".repeat(60)}agora?`;
     await montar({ terminais: [front({ status_msg: `answer: ${longa}`, status_ms: Date.now() - 5 * 60_000 })] });
     const item = within(bloco().getByRole("listitem"));
-    expect(item.getByRole("heading", { name: "loja (CTO) login Front" })).toBeTruthy();
+    expect(item.getByRole("heading", { name: "loja (CTO), login, Front" })).toBeTruthy();
     expect(item.getByText("há 5 min")).toBeTruthy();
     expect(item.getByText(longa)).toBeTruthy();
   });
@@ -81,23 +85,23 @@ describe("a lista", () => {
     const { emitir } = await montar({ terminais: [front()] });
     const nome = () => bloco().getByRole("heading", { level: 3 }).textContent;
     await emitir("tarefas", { runs: [run({ project: "C:/projetos/Padaria Ção", folder: "C:/projetos/Padaria Ção", objetivo: "Login da padaria" })] });
-    expect(nome()).toBe("loja (CTO) login Front");
+    expect(nome()).toBe("loja (CTO), login, Front");
     await emitir("tarefas", { runs: [run({ objetivo: "Arrumar o login" })] });
-    expect(nome()).toBe("loja (CTO) Arrumar o login Front");
+    expect(nome()).toBe("loja (CTO), Arrumar o login, Front");
   });
 
   test("uma escolha de modelo diz o time e a tarefa, se só um projeto tem uma com este nome", async () => {
     const { de, emitir } = await montar({ pendentes: [pendente()] });
     const nome = () => bloco().getByRole("heading", { level: 3 }).textContent;
-    expect(nome()).toBe("login Front");
+    expect(nome()).toBe("login, Front");
     const dela = run({ objetivo: "Arrumar o login", roles: [papel("front")], cto: { address: "t1", name: "cto-loja" } });
     await emitir("tarefas", { runs: [dela] });
-    expect(nome()).toBe("loja (CTO) Arrumar o login Front");
+    expect(nome()).toBe("loja (CTO), Arrumar o login, Front");
     await clicar("Continuar no Claude: Front, Arrumar o login, loja (CTO)");
     expect(de("escolher_modelo")).toEqual([{ terminal: "login-front", em: pendente().em, escolha: "continuar" }]);
     const outro = { project: "C:/projetos/Padaria Ção", folder: "C:/projetos/Padaria Ção", dir: "p" };
     await emitir("tarefas", { runs: [dela, run({ ...outro, objetivo: "Login da padaria", roles: [papel("front")] })] });
-    expect(nome()).toBe("login Front");
+    expect(nome()).toBe("login, Front");
   });
 
   test("os botões e a aba do terminal usam o nome que a tarefa tem em Times; o que vai para o Rust, não", async () => {
@@ -111,7 +115,7 @@ describe("a lista", () => {
 
   test("quem espera há mais tempo vem primeiro", async () => {
     await montar({ terminais: [front(), front({ address: "t5", name: "login-back-claude", status_ms: 500 })] });
-    expect(bloco().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["loja (CTO) login Back", "loja (CTO) login Front"]);
+    expect(bloco().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["loja (CTO), login, Back", "loja (CTO), login, Front"]);
   });
 
   test("clicar no item ou em Abrir terminal abre o terminal dele", async () => {
@@ -166,30 +170,35 @@ describe("a cor de destaque só no que responde", () => {
   });
 });
 
-describe("o polvo", () => {
-  const polvo = () => screen.getByRole("tabpanel", { name: ESPERANDO }).querySelector("img");
+test("ninguém esperando é uma frase só, na mesma região que é anunciada, sem desenho nenhum", async () => {
+  const { emitir } = await montar({ terminais: [front()] });
+  const regiao = bloco().getByText("1 esperando você.");
+  await emitir("terminais", [cto]);
+  expect(bloco().getByText("Ninguém esperando você.")).toBe(regiao);
+  expect(screen.getByRole("tabpanel", { name: ESPERANDO }).querySelector("img")).toBeNull();
+});
 
-  test("só com ninguém esperando de verdade, sem trocar a região que é anunciada", async () => {
-    const { emitir } = await montar({ terminais: [front()] });
-    expect(polvo()).toBeNull();
-    const regiao = bloco().getByText("1 esperando você.");
+describe("no alto do bloco Times", () => {
+  const regiao = () => bloco().getByText(/esperando você\.$/);
+
+  test("os pedidos respondem dali, e a contagem não vai para o título de Times", async () => {
+    const { de, emitir } = await montar({ salvo: null, terminais: [front()] });
+    expect(screen.queryByRole("tabpanel", { name: ESPERANDO })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Times" })).toBeTruthy();
+    await clicar(/^Sim: /);
+    expect(de("responder_opcao")).toHaveLength(1);
     await emitir("terminais", [cto]);
-    expect(polvo()?.getAttribute("src")).toContain("Dux-Simbolo-Claro");
-    expect(polvo()?.getAttribute("alt")).toBe("");
-    expect(bloco().getByText("Ninguém esperando você.")).toBe(regiao);
+    expect(regiao().textContent).toBe("Ninguém esperando você.");
   });
 
-  test("nem com algo para depois, nem carregando, nem com erro, nem sem ler uma tela", async () => {
-    const { emitir } = await montar({ terminais: [front()] });
-    await clicar(/^Responder depois/);
-    expect(polvo()).toBeNull();
-    await emitir("terminais", [cto]);
-    expect(polvo()).not.toBeNull();
+  test("uma falha que os dois leem é dita uma vez só; a dos limites, que só os pedidos leem, também", async () => {
+    const { emitir } = await montar({ salvo: null });
+    const avisos = () => bloco().queryAllByRole("alert").map((a) => a.querySelector(".titulo")!.textContent);
     await emitir("conexao", { ok: false, erro: "caiu" });
-    expect(polvo()).toBeNull();
-    cleanup();
-    await montar({ estado_atual: {} });
-    expect(polvo()).toBeNull();
+    await emitir("tarefas", { erro: "sem Python" });
+    await emitir("limites", { ...semLimites, erro: "sem uso" });
+    expect(avisos().sort()).toEqual(["Não deu para ler as tarefas", "Não deu para ler os limites", "Sem conexão com o Herdr"]);
+    expect(bloco().getByText("As perguntas dos agentes voltam quando a conexão voltar.")).toBeTruthy();
   });
 });
 
@@ -679,7 +688,7 @@ describe("um clique do mouse logo depois de a lista se mexer", () => {
       lugar((b) => ({ y: b.closest("li")!.textContent!.includes(LONGO) ? 60 : 0 }));
       const nucleo = await parada({ terminais: [front()], pendentes: [pendente()] });
       await nucleo.emitir("tarefas", { runs: [run({ objetivo: LONGO })] });
-      expect(bloco().getAllByText(LONGO)).toHaveLength(1);
+      expect(bloco().getAllByText(LONGO, { exact: false })).toHaveLength(1);
       for (const nome of [/^Sim: /, /^Não: /, /^Responder depois: /]) await apontar(nome);
       expect(escritas(nucleo)).toEqual([]);
       await passar(VALE);
@@ -885,6 +894,18 @@ describe("um clique do mouse logo depois de a lista se mexer", () => {
     });
   });
 
+  test("numa pilha, o aviso da recusa fica do lado oposto ao do clique na área que se vê, e não na do bloco", async () => {
+    const nucleo = await parada({ salvo: null, terminais: [front(), back] });
+    const area = document.createElement("div");
+    vi.spyOn(area, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ y: 0, height: 800 }));
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(area);
+    await nucleo.emitir("terminais", [cto, back]);
+    // Embaixo da metade do bloco, que tem altura 0 aqui, e ainda no alto da área.
+    fireEvent.click(botao(/^Sim: Back/), { detail: 1, clientY: 100 });
+    expect(recusa()?.dataset.embaixo).toBe("true");
+    expect(escritas(nucleo)).toEqual([]);
+  });
+
   test("um botão que acabou de aparecer também espera, mesmo no fim da lista", async () => {
     const nucleo = await parada({ terminais: [front()] });
     await nucleo.emitir("terminais", [cto, front(), back]);
@@ -918,7 +939,7 @@ test("montar, receber 20 eventos e reler as telas não escreve em ninguém", asy
   await emitir("conexao", { ok: true, erro: null });
   for (let i = 0; i < 5; i++) await passar();
   expect(de("ler_tela").length).toBeGreaterThan(5);
-  expect(bloco().getByRole("heading", { name: "loja (CTO) ajudante" })).toBeTruthy();
+  expect(bloco().getByRole("heading", { name: "loja (CTO), ajudante" })).toBeTruthy();
   // Tudo o que foi chamado só lê.
   expect([...new Set(chamadas.map(([c]) => c))].sort()).toEqual(["estado_atual", "ler_tela", "procurar_atualizacao"]);
 });

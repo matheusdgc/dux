@@ -1,17 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { tresBlocos } from "../../tests/arranjo";
 import { run } from "../../tests/exemplos";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
 import { DuxProvider } from "../estado/useDux";
 import { Arranjo } from "./Arranjo";
-import { arranjoInicial } from "./registro";
 
 const caminho = "C:\\projetos\\Padaria Ção\\.herdr\\runs\\vitrine\\qa.md";
 
 /** Um arranjo guardado com o relatório aberto: ele reabre sem ninguém clicar. */
 function guardado() {
-  const arranjo = arranjoInicial();
+  const arranjo = tresBlocos();
   const id = `relatorio:${caminho}`;
   arranjo.panels[id] = { id, contentComponent: "relatorio", title: "QA, vitrine", params: { caminho, titulo: "QA, vitrine" } };
   const [{ data: [folha] }] = arranjo.grid.root.data as { data: { data: { views: string[]; activeView: string } }[] }[];
