@@ -115,7 +115,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   const vistos: Copia[] = [...respostas, ...copias.map(([, c]) => c)];
   const mudou = Math.max(...mensagens.map((m) => m.em), ...vistos.map((c) => c.em * 1000), ...runs.map((r) => r.mtime * 1000));
   // Fechado: tudo o que a pessoa não leu. Já lida, só a última, e só enquanto uma tarefa não souber mais que ela.
-  const ultima = respostas[respostas.length - 1], naoLidas = respostas.filter((r) => r.em > pedido.visto);
+  const naoLidas = respostas.filter((r) => r.em > pedido.visto);
   const aVista = naoLidas.length ? naoLidas : respostas.slice(-1).filter(({ em }) => runs.every((r) => r.mtime <= em));
   const delas = [...runs].sort((a, b) => b.mtime - a.mtime);
 
@@ -161,7 +161,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
       {!recusadas.length && verPedido && <div className="botoes">{verPedido}</div>}
       {erro && <Aviso titulo="Não deu para tentar de novo" erro={erro} />}
       {!aberto && aVista.map((r) => (
-        <Cortado key={r.a.n} quem={aVista.length > 1 || r !== ultima ? `Resposta a “${curto(r.a.texto)}”` : "Resposta"} texto={semCodigo(r.texto)} />
+        <Cortado key={r.a.n} quem={aVista.length > 1 || r.a !== mensagens[mensagens.length - 1] ? `Resposta a “${curto(r.a.texto)}”` : "Resposta"} texto={semCodigo(r.texto)} />
       ))}
       {delas.map((r) => (
         <Tarefa key={r.dir} run={r} chave={`${pedido.id}|${r.dir}`} time={nome} lider={lider} acima={delas.length > 1 ? undefined : varios ? estado : doCartao} dito={dito} abre={aberto} sozinha={partes.flatMap((p) => p.runs).length === 1} />

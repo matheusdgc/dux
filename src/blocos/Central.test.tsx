@@ -419,8 +419,8 @@ describe("um cartão", () => {
       respostas: { "k2m9-1": { texto: "Da padaria, um.", em: 1010 }, "r8d3-2": { texto: "Da **loja**, dois.", em: 1040 }, "r8d3-1": { texto: "Da loja, um.", em: 1020 } },
       visto: 1040,
     })] });
-    // Fechado, só a última de cada um, sem as marcas do texto.
-    expect(central().getAllByText(/^Da |Resposta/).map((e) => e.textContent)).toEqual(["Resposta Da loja, dois.", "Resposta", "Resposta Da padaria, um.", "Resposta"]);
+    // Fechado, só a última de cada um, sem as marcas do texto. A padaria ainda deve a da segunda mensagem.
+    expect(central().getAllByText(/^Da |Resposta/).map((e) => e.textContent)).toEqual(["Resposta Da loja, dois.", "Resposta", "Resposta a “Mensagem 1” Da padaria, um.", "Resposta a “Mensagem 1”"]);
     await clicar("Mensagem 1");
     const conversa = central().getByRole("list", { name: "Mensagens" });
     expect([...conversa.children].map((li) => li.textContent)).toEqual([
@@ -772,6 +772,11 @@ describe("um cartão", () => {
     expect(vistas()).toEqual([]);
     await emitir("tarefas", { runs: [], lido_em: SEG });
     expect(vistas()).toEqual(["Resposta Dois."]);
+    // A última mensagem ainda sem resposta: a que se vê diz que é da anterior.
+    for (const visto of [0, 1050]) {
+      await chegam([{ ...duas(1050, 1020, visto), respostas: { "r8d3-1": { texto: "Um.", em: 1050 } } }]);
+      expect(vistas()).toEqual(["Resposta a “Mensagem 1” Um."]);
+    }
   });
 
   test("um cartão aberto fecha ao ser concluído: uma resposta que vem depois pode ser vista", async () => {
