@@ -14,7 +14,7 @@
 | Parte | O que é | Onde fica |
 |---|---|---|
 | **Dux Herdr** | o que faz os times funcionarem: líderes, papéis, troca de modelo quando um limite acaba, e o painel dentro do [Herdr](https://herdr.dev) | branch `main`, com o [guia completo](docs/dux-herdr.md) |
-| **Dux** | o app: uma janela própria para acompanhar os times e responder a eles | branch [`app`](https://github.com/matheusdgc/dux/tree/app), com o [guia do app](https://github.com/matheusdgc/dux/blob/app/README.md) |
+| **Dux** | o app: uma janela própria para pedir, acompanhar os times e responder a eles | branch [`app`](https://github.com/matheusdgc/dux/tree/app), com o [guia do app](https://github.com/matheusdgc/dux/blob/app/README.md) |
 
 O app usa os times do Dux Herdr. O Dux Herdr funciona sozinho, com o painel do Herdr.
 
@@ -35,9 +35,10 @@ Funciona no Windows 11.
 
 | Versão do app | O que trouxe |
 |---|---|
-| **0.2.0** (atual) | visual novo, menu lateral, pedidos e times numa tela só, um cartão por tarefa com as fases |
+| **0.3.0** (atual) | **Central:** escrever um pedido a um ou mais líderes e receber cada resposta no cartão dele, com um resumo por tarefa |
+| 0.2.0 | visual novo, menu lateral, pedidos e times numa tela só, um cartão por tarefa com as fases |
 | 0.1.1 | endereço novo das atualizações |
 | 0.1.0 | primeira versão, com instalador e atualização pelo botão |
-| próxima | **Central:** escrever um pedido a um ou mais líderes e receber cada resposta no cartão dele, com um resumo por tarefa |
+| próxima | **Mapa do time:** quem faz o quê em cada tarefa |
 
 Tudo o que mudou está no [histórico de versões](https://github.com/matheusdgc/dux/blob/app/CHANGELOG.md).
