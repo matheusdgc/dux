@@ -2,11 +2,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { esperando, idDoPedido, type ItemEspera } from "../regras/espera";
+import { esperando, idDoPedido, lideresVivos, time, type ItemEspera } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { times, type Time } from "../regras/times";
-import type { Conexao, Limites, Pendente, Run, Terminal } from "../tipos";
+import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
 /** Um agente que não começou nesse tempo depois de abrir parou num aviso. */
@@ -29,6 +29,10 @@ interface Dados {
   /** Os projetos que a pessoa tirou da lista, por `norm` da pasta, e quando, em ms. */
   tirados: Record<string, number>;
   erroTarefas: string | null;
+  /** Os da Central. Os últimos bons, como os `runs`; `null` antes do primeiro valor. */
+  pedidos: Pedidos | null;
+  /** Não deu para ler ou gravar os pedidos. */
+  erroPedidos: string | null;
   /** Por que a tela não conseguiu falar com o núcleo do Dux. */
   erro: string | null;
   /** Endereço → o fim da tela, de quem pode estar parado num diálogo que só ela mostra. */
@@ -48,7 +52,27 @@ export interface Resposta {
   aCaminho?: boolean;
 }
 
-export interface Dux extends Dados {
+/**
+ * Um comando do núcleo cada uma. As três primeiras escrevem num líder: só a partir de um clique ou Enter. A rejeição é
+ * um texto para a tela, e com ela nada saiu nem mudou. O que mudou chega em `pedidos`.
+ */
+const acoesDosPedidos = {
+  /** Devolve o `id` do pedido. `destinos`: ver `destinoDe`. */
+  enviarPedido: (texto: string, destinos: NovoDestino[]) => invoke<string>("enviar_pedido", { texto, destinos }),
+  /** `vivos`: por código, o terminal de agora de cada líder que ainda está aberto. */
+  falarDoPedido: (id: string, texto: string, vivos: Record<string, Vivo>) => invoke<void>("falar_do_pedido", { id, texto, vivos }),
+  /** Só para uma mensagem "recusado". */
+  tentarEnvio: (id: string, n: number, codigo: string, vivo: Vivo) => invoke<void>("tentar_envio", { id, n, codigo, vivo }),
+  concluirPedido: (id: string, concluido: boolean) => invoke<void>("concluir_pedido", { id, concluido }),
+  /** `ate`: o do cartão, em segundos. */
+  verPedido: (id: string, ate: number) => invoke<void>("ver_pedido", { id, ate }),
+  /** `para`: endereços. */
+  salvarRascunho: (texto: string, para: string[]) => invoke<void>("salvar_rascunho", { texto, para }),
+};
+
+type AcoesDosPedidos = typeof acoesDosPedidos;
+
+export interface Dux extends Dados, AcoesDosPedidos {
   /** O relógio da tela, em ms. Anda a cada 5 s. */
   agora: number;
   /** Líderes e papéis que não começaram. */
@@ -57,6 +81,8 @@ export interface Dux extends Dados {
   itens: ItemEspera[];
   /** As pastas das tarefas: ver `time`. */
   projetos: string[];
+  /** Os vivos, com o nome que têm em Times. */
+  lideres: { terminal: Terminal; nome: string }[];
   /** Os que ela deixou para depois, enquanto o pedido é o mesmo. */
   adiados: ItemEspera[];
   /** O `ctx` de `estadoTarefa`: ignora o "Responder depois". */
@@ -85,14 +111,20 @@ export interface Dux extends Dados {
 }
 
 const NADA: Dados = {
-  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, erroTarefas: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, erroTarefas: null, pedidos: null, erroPedidos: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
 };
 
 /** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
 const eTarefa = (r: Run | null) => typeof r?.run === "string" && Array.isArray(r.roles) && r.roles.every((x) => typeof x?.role === "string" && (!x.rodadas || (Array.isArray(x.rodadas) && x.rodadas.every((v) => typeof v?.relatorio === "string"))))
-  && (!r.resumo || typeof r.resumo.texto === "string")
+  && (!r.resumo || typeof r.resumo.texto === "string") && (!r.pedidos || Array.isArray(r.pedidos))
   && (!r.refazendo || (Array.isArray(r.refazendo.quem) && Array.isArray(r.refazendo.por)));
 const ePendente = (p: Pendente | null) => typeof p?.terminal === "string" && Array.isArray(p.cadeia);
+const todos = <X,>(mapa: Record<string, X> | null, serve: (x: X | null) => boolean) => !!mapa && typeof mapa === "object" && Object.values(mapa).every(serve);
+const eCopia = (c: Copia | null) => typeof c?.texto === "string" && typeof c.em === "number";
+const ePedido = (p: PedidoDaCentral | null) => typeof p?.id === "string" && typeof p.visto === "number"
+  && Array.isArray(p.destinos) && p.destinos.length > 0 && p.destinos.every((d) => typeof d?.codigo === "string" && Array.isArray(d.pastas))
+  && Array.isArray(p.mensagens) && p.mensagens.every((m) => typeof m?.texto === "string" && todos(m.envios, (e) => typeof e?.estado === "string"))
+  && todos(p.respostas, eCopia) && todos(p.resumos, eCopia);
 const estranho = <X,>(lista: X[] | null | undefined, serve: (x: X | null) => boolean) => !!lista && !(Array.isArray(lista) && lista.every(serve));
 const naoEntende = (script: string) => `O ${script} devolveu dados que o Dux não entende.`;
 
@@ -161,6 +193,13 @@ function ligar(mudou: (dados: Dados) => void): () => void {
       publicar({ limites: { uso: limites.uso, pendentes: dados.limites?.pendentes ?? null, erro: naoEntende("herdr-uso") } });
     },
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
+    pedidos(valor: (Pedidos & { erro: string | null }) | null) {
+      const { lista, rascunho, erro = null } = valor ?? {};
+      if (!Array.isArray(lista) || !lista.every(ePedido) || typeof rascunho?.texto !== "string" || !Array.isArray(rascunho.para)) {
+        return publicar({ erroPedidos: "O Dux recebeu pedidos que não entende." });
+      }
+      publicar({ pedidos: { lista, rascunho }, erroPedidos: erro });
+    },
   };
 
   function entregar(evento: string, valor: never) {
@@ -279,7 +318,11 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const projetos = (dados.runs ?? []).filter((r) => !r.archived).map((r) => r.project || r.folder);
     const lista = (terminais: Terminal[], adiados: Record<string, number>) =>
       esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso);
-    const ctx = { esperando: new Set(lista(all, {}).flatMap((i) => i.terminal?.address ?? [])), pendentes, uso: dados.limites?.uso, agora: agora / 1000 };
+    const semAdiar = lista(all, {});
+    const ctx = {
+      esperando: new Set(semAdiar.flatMap((i) => i.terminal?.address ?? [])), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
+      perguntas: new Map(semAdiar.flatMap((i) => i.codigos.map((c) => [c, i.motivo] as const))),
+    };
     const emAndamento = (dados.runs ?? []).filter((r) => !r.archived && estadoTarefa(r, all, ctx).estado !== "Entregue").map((r) => r.dir);
     const naTela = { ate: dados.lidoEm, emAndamento };
     const visiveis = dados.conexao?.ok === false ? [] : all;
@@ -290,6 +333,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       travados,
       itens,
       projetos,
+      lideres: lideresVivos(all).map((terminal) => ({ terminal, nome: time(terminal, all, projetos) })),
       adiados: lista(visiveis, {}).filter(({ chave }) => !itens.some((i) => i.chave === chave)),
       ctx,
       responderDepois,
@@ -304,6 +348,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       },
       abertos,
       abrirCartao,
+      ...acoesDosPedidos,
     };
   }, [dados, agora, depois, responderDepois, trazerDeVolta, respostas, escrever, visto, abertura, abertos, abrirCartao]);
 

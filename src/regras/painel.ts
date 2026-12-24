@@ -3,6 +3,7 @@
  * `tests/paridade`. O estado que o painel guarda em `shared` entra por `ligar`.
  */
 import type { Papel, Run, Tamanho, Terminal } from "../tipos";
+import { codigosDe, semCodigo } from "./codigo";
 
 type T = Partial<Terminal>;
 
@@ -217,7 +218,8 @@ export function ctoOfProject<X extends T>(all: X[], folder: string | null | unde
 
 /**
  * A pergunta com que um agente terminou a vez, pela tela; "(+N perguntas)" se há mais; null se não perguntou nada.
- * De propósito diferente do painel: aqui letra acentuada é letra ("Publico já?", "Sautéed for 3s"), e lá não.
+ * De propósito diferente do painel: aqui letra acentuada é letra ("Publico já?", "Sautéed for 3s"), e lá não; e as
+ * marcas dos pedidos da Central (`codigosDe`), que o líder põe depois da pergunta, vão no fim.
  */
 export function lastQuestion(text: string | null | undefined): string | null {
   const lines = (text ?? "").split(/\r?\n/).map((l) => l.replace(/\s+$/, ""));
@@ -237,11 +239,12 @@ export function lastQuestion(text: string | null | undefined): string | null {
     paras[paras.length - 1].push(l);
   }
   // Um "?" que fecha uma frase; código e URL não são pergunta.
-  const asks = paras.flatMap((p) => p.join(" ").replace(/`[^`]*`|https?:\/\/\S+/g, "")
+  const textos = paras.map((p) => p.join(" "));
+  const asks = textos.flatMap((p) => semCodigo(p).replace(/`[^`]*`|https?:\/\/\S+/g, "")
     .match(/[^.!?]*[\p{L}\p{N}_][)"'*_”»]*\?(?=[\s)"'*_”»]|$)/gu) ?? []).map((q) => q.trim());
   if (!asks.length) return null;
-  const more = asks.length - 1;
-  return more ? `${asks[0]} (+${more} ${more > 1 ? "perguntas" : "pergunta"})` : asks[0];
+  const more = asks.length - 1, marcas = codigosDe(textos.join("\n")).map((c) => ` [pedido ${c}]`).join("");
+  return (more ? `${asks[0]} (+${more} ${more > 1 ? "perguntas" : "pergunta"})` : asks[0]) + marcas;
 }
 
 /** "Refazendo: Back, porque QA reprovou e Segurança bloqueou". `busy`: o papel está trabalhando agora. */

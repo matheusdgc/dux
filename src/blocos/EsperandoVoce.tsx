@@ -3,7 +3,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { useDux, type Dux, type Resposta } from "../estado/useDux";
 import { ha, proxima } from "../regras/datas";
-import { idDoPedido, nomeDaTarefa, nomeDoModelo, pedidoDe, semPrefixo, type ItemEspera, type TipoEspera } from "../regras/espera";
+import { idDoPedido, mensagemDe, nomeDaTarefa, nomeDoModelo, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
 import { rotuloDoModelo } from "../regras/limites";
 import { donoDaSegurada } from "../regras/times";
 import type { Modelo } from "../tipos";
@@ -35,7 +35,7 @@ function desde({ pendente: p, terminal: t, tipo }: ItemEspera, travados: Set<str
 
 /** `item.motivo` é cortado para caber numa linha; aqui há espaço para o texto todo. */
 const motivoInteiro = ({ motivo, terminal: t }: ItemEspera) =>
-  (motivo.endsWith("…") && semPrefixo(t?.status_msg)) || motivo;
+  (motivo.endsWith("…") && t && mensagemDe(t)) || motivo;
 
 function EscolherModelo({ cadeia, uso, de, preso, escolher }: { cadeia: string[]; uso: unknown; de: string; preso: boolean; escolher(escolha: string): void }) {
   const [aberta, setAberta] = useState(false);

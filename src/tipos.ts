@@ -191,3 +191,76 @@ export interface Pendente {
   /** Quando a pergunta foi feita, em segundos. */
   em: number;
 }
+
+/** O líder que recebe um pedido, como a tela o manda ao `enviar_pedido`. */
+export interface NovoDestino {
+  /** O endereço. */
+  terminal: string;
+  nome: string;
+  /** O `leaderKind` dele. */
+  tipo: string;
+  /** A do projeto primeiro; depois, se for outra, a pasta onde ele roda. */
+  pastas: string[];
+  created_ms: number | null;
+}
+
+/** Um líder de um pedido, no terminal em que recebeu a última mensagem. */
+export interface Destino extends NovoDestino {
+  /** As 4 letras que ligam a ele as tarefas, as respostas e as perguntas deste pedido. */
+  codigo: string;
+}
+
+/** O terminal em que um líder está agora: ele pode ter sido reaberto. */
+export type Vivo = Pick<NovoDestino, "terminal" | "created_ms">;
+
+export interface Envio {
+  /** "recusado": não chegou, e dá para tentar de novo. "incerto": pode ter chegado. */
+  estado: "enviando" | "enviado" | "recusado" | "incerto";
+  motivo: string | null;
+  /** Em ms: quando começou a sair e, depois, quando o `hc` respondeu. */
+  em: number;
+}
+
+export interface Mensagem {
+  /** De 1 em diante, dentro do pedido. */
+  n: number;
+  texto: string;
+  /** Quando a pessoa a mandou, em ms. */
+  em: number;
+  /** Por código. */
+  envios: Record<string, Envio>;
+}
+
+/** A última cópia de um texto que um líder gravou. */
+export interface Copia {
+  texto: string;
+  /** Em segundos, com fração. */
+  em: number;
+}
+
+/** O que a pessoa pediu a um ou mais líderes. */
+export interface PedidoDaCentral {
+  /** O código do primeiro líder. */
+  id: string;
+  /** Em ms. */
+  criado: number;
+  destinos: Destino[];
+  /** Em ordem. */
+  mensagens: Mensagem[];
+  /** Por `<código>-<n>`. */
+  respostas: Record<string, Copia>;
+  /** Pelo `dir` da tarefa. */
+  resumos: Record<string, Copia & { codigo: string; titulo: string }>;
+  /** O maior `em` de resposta ou resumo que a pessoa já viu, em segundos. */
+  visto: number;
+  /** Em ms; `null` se está aberto. */
+  concluido: number | null;
+}
+
+/** O `dux://pedidos`, que traz também um `erro`. */
+export interface Pedidos {
+  /** Do mais antigo ao mais novo. */
+  lista: PedidoDaCentral[];
+  /** `para`: os endereços dos líderes. */
+  rascunho: { texto: string; para: string[] };
+}

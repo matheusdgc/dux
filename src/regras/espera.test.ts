@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { pendente, terminal } from "../../tests/exemplos";
 import type { Pendente, Terminal } from "../tipos";
-import { esperando, separarPergunta } from "./espera";
+import { esperando, mensagemDe, pedidoDe, separarPergunta } from "./espera";
 import { rememberAgents } from "./painel";
 
 afterEach(() => rememberAgents({}));
@@ -26,7 +26,7 @@ test("pergunta com opções", () => {
   const t = front({ status: "blocked", status_ms: 9000, status_msg: "answer: Posso publicar? (Sim · Não)" });
   expect(ver([t])).toEqual([{
     chave: "t2", vez: expect.any(Number), tipo: "pergunta", terminal: t, titulo: "Front, login", papel: "Front", tarefa: "login", time: "loja",
-    motivo: "Posso publicar?", opcoes: ["Sim", "Não"],
+    motivo: "Posso publicar?", opcoes: ["Sim", "Não"], codigos: [],
   }]);
 });
 
@@ -35,6 +35,28 @@ test("um · dentro de um parêntese não abre outra opção", () => {
   expect(opcoes("Pix · Boleto · Outro")).toEqual(["Pix", "Boleto", "Outro"]);
   expect(opcoes("Pix (hoje · amanhã) · Boleto (Recommended) · Outro")).toEqual(["Pix (hoje · amanhã)", "Boleto (Recommended)", "Outro"]);
   expect(opcoes("A (x · (y)) · B")).toEqual(["A (x · (y))", "B"]);
+});
+
+test("a marca de um pedido sai da tela, e o que vai para o núcleo continua com ela", () => {
+  const status_msg = "answer: Qual cor? [pedido r8d3] (Azul · Verde)";
+  const [item] = ver([cto({ status: "blocked", status_kind: "question", status_msg, status_ms: 9000 })]);
+  expect(item).toMatchObject({ tipo: "pergunta", motivo: "Qual cor?", opcoes: ["Azul", "Verde"], codigos: ["r8d3"] });
+  expect(pedidoDe(item)).toEqual({ status_ms: 9000, turn: 1, status_msg });
+  expect(mensagemDe(item.terminal!)).toBe("Qual cor? (Azul · Verde)");
+});
+
+test("uma pergunta comprida não é cortada no meio da marca", () => {
+  const motivo = "p".repeat(255);
+  expect(ver([cto({ status: "blocked", status_msg: `answer: ${motivo} [pedido r8d3-2]` })])).toMatchObject([{ motivo, codigos: ["r8d3"] }]);
+});
+
+test("a marca numa opção fica: o núcleo confere o texto da opção", () => {
+  expect(ver([cto({ status: "blocked", status_msg: "answer: Qual? (Azul · Verde [pedido r8d3])" })])[0].opcoes).toEqual(["Azul", "Verde [pedido r8d3]"]);
+});
+
+test("numa permissão, o texto aparece inteiro e não aponta pedido", () => {
+  const status_msg = "Bash: echo [pedido r8d3]";
+  expect(ver([cto({ status: "blocked", status_kind: "permission", status_msg })])).toMatchObject([{ motivo: status_msg, codigos: [] }]);
 });
 
 test("opções compridas não são cortadas: o número delas é a resposta", () => {
@@ -91,7 +113,8 @@ test("agente paralelo parado num diálogo é permissão", () => {
 test("pergunta no texto só vale para um líder que parou", () => {
   const perguntas = { t1: "Publico agora? (+1 pergunta)", t2: "Continuo?" };
   expect(ver([cto({ status: "done" }), front({ status: "done" })], { perguntas }))
-    .toMatchObject([{ chave: "t1", tipo: "pergunta", titulo: "CTO, cto-loja", time: "loja (CTO)", motivo: "Publico agora? (+1 pergunta)", opcoes: [] }]);
+    .toMatchObject([{ chave: "t1", tipo: "pergunta", titulo: "CTO, cto-loja", time: "loja (CTO)", motivo: "Publico agora? (+1 pergunta)", opcoes: [], codigos: [] }]);
+  expect(ver([cto({ status: "done" })], { perguntas: { t1: "Publico agora? [pedido r8d3]" } })).toMatchObject([{ motivo: "Publico agora?", codigos: ["r8d3"] }]);
   expect(ver([cto({ status: "working" })], { perguntas })).toEqual([]);
 });
 
@@ -99,7 +122,7 @@ test("tarefa segurada só aparece sem escolha", () => {
   const p = pendente();
   expect(ver([], { pendentes: [p] })).toEqual([{
     chave: "modelo:login-front", vez: 500, tipo: "modelo", pendente: p, titulo: "Front, login", papel: "Front", tarefa: "login", time: "",
-    motivo: "Claude está em 80% do limite de 5 horas. A tarefa espera você escolher.", opcoes: [],
+    motivo: "Claude está em 80% do limite de 5 horas. A tarefa espera você escolher.", opcoes: [], codigos: [],
   }]);
   for (const escolha of ["esperar", "continuar", "proximo", "usar:qwen-dev"])
     expect(ver([], { pendentes: [pendente({ escolha })] }), escolha).toEqual([]);

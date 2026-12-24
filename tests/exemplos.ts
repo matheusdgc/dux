@@ -1,4 +1,4 @@
-import type { Papel, Pendente, Rodada, Run, Terminal } from "../src/tipos";
+import type { Destino, Envio, Mensagem, Papel, PedidoDaCentral, Pendente, Rodada, Run, Terminal } from "../src/tipos";
 
 export const terminal = (t: Partial<Terminal> = {}): Terminal => ({
   address: "t1", name: null, template: null, state: "live", status: null, status_msg: null, status_kind: null, status_ms: null,
@@ -24,4 +24,19 @@ export const run = (r: Partial<Run> = {}): Run => ({
 export const pendente = (p: Partial<Pendente> = {}): Pendente => ({
   terminal: "login-front", modelo: "claude", motivo: "80% do limite de 5 horas", proximo: null, volta: null,
   cadeia: ["claude"], escolha: null, em: 500, ...p,
+});
+
+export const destino = (codigo: string, d: Partial<Destino> = {}): Destino => ({
+  codigo, terminal: "t1", nome: "loja (CTO)", tipo: "CTO", pastas: ["C:/projetos/loja"], created_ms: 1, ...d,
+});
+
+/** Que chegou a todos estes códigos em `em`, em ms. */
+export const mensagem = (n: number, em: number, codigos: string[], envio: Partial<Envio> = {}): Mensagem => ({
+  n, texto: `Mensagem ${n}`, em, envios: Object.fromEntries(codigos.map((c) => [c, { estado: "enviado", motivo: null, em, ...envio }])),
+});
+
+/** Um pedido ao CTO da loja, com o código `r8d3`, enviado em 1000 s. */
+export const pedido = (p: Partial<PedidoDaCentral> = {}): PedidoDaCentral => ({
+  id: "r8d3", criado: 1_000_000, destinos: [destino("r8d3")], mensagens: [mensagem(1, 1_000_000, ["r8d3"])],
+  respostas: {}, resumos: {}, visto: 0, concluido: null, ...p,
 });

@@ -1,7 +1,7 @@
 import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AGORA, chaves, cto, dux, front, lado, lidas, montar, passar, times } from "../../tests/dux";
-import { papel, pendente, rodada, run, terminal } from "../../tests/exemplos";
+import { papel, pedido, pendente, rodada, run, terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, semLimites, semTarefas, tudoLido } from "../../tests/nucleo";
 import { rememberAgents } from "../regras/painel";
 import { listaCortada, MAXIMO_DE_TAREFAS } from "../regras/times";
@@ -15,7 +15,7 @@ afterEach(() => {
 test("uma assinatura de cada evento, mesmo com dois blocos e StrictMode, e nenhuma ao desmontar", async () => {
   const nucleo = nucleoFalso({ estado_atual: tudoLido });
   const { unmount } = await montar();
-  expect(nucleo.assinaturas()).toBe(5);
+  expect(nucleo.assinaturas()).toBe(6);
   unmount();
   await vi.advanceTimersByTimeAsync(0);
   expect(nucleo.assinaturas()).toBe(0);
@@ -173,10 +173,82 @@ test("Responder depois tira da tela na hora, mas não do ctx das tarefas", async
   await act(() => dux.responderDepois(dux.itens[0]));
   expect(nucleo.de("responder_depois")).toEqual([{ chave: "t2", numero: vez }]);
   expect(chaves()).toEqual([]);
-  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000 });
+  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000, perguntas: new Map() });
   // O mesmo status_ms com outro texto é outro pedido.
   await nucleo.emitir("terminais", [front({ status: "blocked", status_msg: "answer: E agora?", status_ms: 5 })]);
   expect(chaves()).toEqual(["t2"]);
+});
+
+describe("os pedidos da Central", () => {
+  const rascunho = { texto: "Oi", para: ["t1"] };
+  const chegou = { lista: [pedido()], rascunho, erro: null };
+  const NAO_ENTENDE = "O Dux recebeu pedidos que não entende.";
+
+  test("chegam no estado_atual e no evento, com o erro à parte", async () => {
+    const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, pedidos: null } });
+    await montar();
+    expect([dux.pedidos, dux.erroPedidos]).toEqual([null, null]);
+    await nucleo.emitir("pedidos", { ...chegou, erro: "sem espaço" });
+    expect([dux.pedidos, dux.erroPedidos]).toEqual([{ lista: [pedido()], rascunho }, "sem espaço"]);
+    await nucleo.emitir("pedidos", chegou);
+    expect(dux.erroPedidos).toBeNull();
+  });
+
+  const com = (p: object) => ({ ...chegou, lista: [{ ...pedido(), ...p }] });
+  test.each([
+    null, {}, { ...chegou, lista: null }, { ...chegou, lista: [null] }, { ...chegou, rascunho: null }, { ...chegou, rascunho: { texto: "Oi", para: null } },
+    com({ destinos: null }), com({ destinos: [{ codigo: "r8d3" }] }), com({ mensagens: [null] }), com({ mensagens: [{ n: 1, texto: "Oi", envios: { r8d3: null } }] }),
+    com({ respostas: null }), com({ respostas: { "r8d3-1": { texto: {}, em: 1 } } }), com({ resumos: { x: null } }), com({ visto: null }),
+  ])("um malformado vira erro, com o último bom à vista: %j", async (estranho) => {
+    const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, pedidos: chegou } });
+    await montar();
+    await nucleo.emitir("pedidos", estranho);
+    expect([dux.pedidos, dux.erroPedidos, dux.erro]).toEqual([{ lista: [pedido()], rascunho }, NAO_ENTENDE, null]);
+  });
+
+  test("um run com `pedidos` que não é uma lista é recusado como os outros malformados", async () => {
+    const nucleo = nucleoFalso({ estado_atual: tudoLido });
+    await montar();
+    await nucleo.emitir("tarefas", { runs: [{ ...run(), pedidos: "r8d3" }] });
+    expect([dux.runs, dux.erroTarefas]).toEqual([[], "O herdr-runs devolveu dados que o Dux não entende."]);
+  });
+
+  test("os líderes vivos vêm com o nome que têm em Times", async () => {
+    const padaria = cto({ address: "t5", name: "cto-padaria", cwd: "C:/projetos/padaria" });
+    nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto(), front(), padaria, cto({ address: "t6", state: "finished" })] } });
+    await montar();
+    expect(dux.lideres).toEqual([{ terminal: cto(), nome: "loja (CTO)" }, { terminal: padaria, nome: "padaria (CTO)" }]);
+    expect(dux.lideres.map((l) => l.nome).sort()).toEqual(times!.map((t) => t.nome).sort());
+  });
+
+  test("a pergunta marcada entra no ctx, mesmo deixada para depois", async () => {
+    const status_msg = "answer: Qual cor? [pedido r8d3] (Azul · Verde)";
+    nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto({ status: "blocked", status_kind: "question", status_msg, status_ms: 5 })] } });
+    await montar();
+    await act(() => dux.responderDepois(dux.itens[0]));
+    expect(chaves()).toEqual([]);
+    expect(dux.ctx.perguntas).toEqual(new Map([["r8d3", "Qual cor?"]]));
+  });
+
+  test("cada ação chama o seu comando, e a recusa chega a quem chamou", async () => {
+    const nucleo = nucleoFalso({ estado_atual: tudoLido, enviar_pedido: "r8d3", concluir_pedido: () => { throw "não existe"; } });
+    await montar();
+    const vivo = { terminal: "t1", created_ms: 1 }, destino = { ...vivo, nome: "loja (CTO)", tipo: "CTO", pastas: ["C:/projetos/loja"] };
+    expect(await dux.enviarPedido("Oi", [destino])).toBe("r8d3");
+    await dux.falarDoPedido("r8d3", "E aí?", { r8d3: vivo });
+    await dux.tentarEnvio("r8d3", 2, "r8d3", vivo);
+    await dux.verPedido("r8d3", 1006.25);
+    await dux.salvarRascunho("Oi", ["t1"]);
+    await expect(dux.concluirPedido("r8d3", true)).rejects.toBe("não existe");
+    expect(nucleo.chamadas.slice(-6)).toEqual([
+      ["enviar_pedido", { texto: "Oi", destinos: [destino] }],
+      ["falar_do_pedido", { id: "r8d3", texto: "E aí?", vivos: { r8d3: vivo } }],
+      ["tentar_envio", { id: "r8d3", n: 2, codigo: "r8d3", vivo }],
+      ["ver_pedido", { id: "r8d3", ate: 1006.25 }],
+      ["salvar_rascunho", { texto: "Oi", para: ["t1"] }],
+      ["concluir_pedido", { id: "r8d3", concluido: true }],
+    ]);
+  });
 });
 
 test("sem conexão, só ficam as tarefas seguradas", async () => {

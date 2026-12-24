@@ -44,6 +44,17 @@ test("lastQuestion acha a pergunta da última resposta", () => {
   expect(lastQuestion("● Ainda trabalhando?")).toBe(null);
 });
 
+test("lastQuestion guarda a marca do pedido, que vem depois da pergunta", () => {
+  const fim = "✻ Cogitated for 2m 52s";
+  expect(lastQuestion(`● Publico agora? [pedido r8d3]\n${fim}`)).toBe("Publico agora? [pedido r8d3]");
+  // O terminal quebra a linha onde couber.
+  expect(lastQuestion(`● Qual cor? E qual letra? [pedido\n  r8d3-1]\n${fim}`)).toBe("Qual cor? (+1 pergunta) [pedido r8d3]");
+  expect(lastQuestion(`● Publico agora?\n\n  [pedido r8d3]\n${fim}`)).toBe("Publico agora? [pedido r8d3]");
+  expect(lastQuestion(`● Gravei. [pedido r8d3]\n${fim}`)).toBe(null);
+  // A da mensagem da pessoa não é do líder.
+  expect(lastQuestion(`❯ Oi [pedido r8d3]\n\n● Publico agora?\n${fim}`)).toBe("Publico agora?");
+});
+
 test("lastQuestion aceita acento no fim da pergunta e no fim da vez", () => {
   for (const q of ["Publico já?", "Quem faz é você?", "Está lá?", "Uso a opção **A ou à**?", "Começo pela fase 2?"])
     expect(lastQuestion(`● Pronto. ${q}\n✻ Cooked for 3s`), q).toBe(q);

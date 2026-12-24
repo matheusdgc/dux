@@ -16,6 +16,8 @@ export interface ContextoTarefa {
   uso?: unknown;
   /** Em segundos, como o `mtime` do run. */
   agora: number;
+  /** Código de um pedido da Central → a pergunta que o marcou, com ou sem "Responder depois". Só `cartoesDePedido` usa. */
+  perguntas?: Map<string, string>;
 }
 
 export interface SituacaoTarefa {

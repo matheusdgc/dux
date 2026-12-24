@@ -81,6 +81,14 @@ describe("a lista", () => {
     expect(item.getByText(longa)).toBeTruthy();
   });
 
+  test("a pergunta de um líder aparece sem a marca do pedido, e a resposta leva a mensagem original", async () => {
+    const longa = `Qual cor ${"clara ".repeat(60)}você prefere?`, status_msg = `answer: ${longa} [pedido r8d3] (Azul · Verde)`;
+    const { de } = await montar({ terminais: [{ ...cto, address: "t9", status: "blocked", status_kind: "question", status_msg, status_ms: 9000 }] });
+    expect(bloco().getByText(`${longa} (Azul · Verde)`)).toBeTruthy();
+    await clicar(/^Verde/);
+    expect(de("responder_opcao")).toMatchObject([{ terminal: "t9", numero: 2, rotulo: "Verde", pedido: { status_msg } }]);
+  });
+
   test("a tarefa tem o nome que tem em Times, e nunca o da mesma tarefa de outro projeto", async () => {
     const { emitir } = await montar({ terminais: [front()] });
     const nome = () => bloco().getByRole("heading", { level: 3 }).textContent;

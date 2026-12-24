@@ -1,5 +1,6 @@
 /** Quem está esperando a pessoa: as regras `waitingAgents`, `asking` e `splitAsk` do `main.js` do painel. */
 import type { Pendente, Run, Terminal } from "../tipos";
+import { codigosDe, semCodigo } from "./codigo";
 import { rotuloDoModelo } from "./limites";
 import { fimDaTela, isCto, isSide, knownRoles, leaderKind, norm, onDialog, roleName, slug } from "./painel";
 
@@ -23,6 +24,8 @@ export interface ItemEspera {
   motivo: string;
   /** Na ordem da tela: a opção 1 é a primeira. */
   opcoes: string[];
+  /** Os dos pedidos da Central que uma pergunta marcou. O Dux pode não conhecer um deles. */
+  codigos: string[];
 }
 
 /** O pedido que está na tela. A resposta leva estes campos, para o núcleo recusar se ele mudou. */
@@ -70,9 +73,12 @@ export function separarPergunta(msg: string | null | undefined): { question?: st
   return { question: cut(question, 260), options: cut(options, 160) };
 }
 
+/** A mensagem inteira de um terminal, como a pessoa a lê. Numa permissão nada sai: o texto é o que o agente vai fazer. */
+export const mensagemDe = (t: Terminal) => semPrefixo(tipoDoBloqueio(t) === "pergunta" ? semCodigo(t.status_msg ?? "") : t.status_msg);
+
 /** Por que um terminal espera, em uma linha. `naTela`: parou num diálogo que só a tela mostra. */
 export function motivoDoTerminal(t: Terminal, naTela = false): string {
-  const { question } = separarPergunta(t.status_msg);
+  const { question } = separarPergunta(mensagemDe(t));
   if (question) return question.replace(/\s+/g, " ");
   if (t.status === "error") return "Parou com um erro. Abra o terminal para ver.";
   if (t.status === "blocked") {
@@ -186,16 +192,18 @@ export function esperando(
     const dele = isCto(t) ? null : roleName(t.name);
     const pergunta = !parado && isCto(t) && (t.status === "done" || t.status === "idle") ? perguntas.get(t.address) : undefined;
     if (!pergunta && !(parado && (isCto(t) || roleName(t.name) || isSide(t, all)))) continue;
+    const tipo = pergunta ? "pergunta" : t.status === "error" ? "erro" : t.status === "blocked" ? tipoDoBloqueio(t) : "permissao";
     itens.push({
       chave: t.address,
       vez: vezDe(t, pergunta ?? tela, soNaTela),
-      tipo: pergunta ? "pergunta" : t.status === "error" ? "erro" : t.status === "blocked" ? tipoDoBloqueio(t) : "permissao",
+      tipo,
       terminal: t,
       titulo: titulo(t),
       ...(dele && { papel: nomeDoPapel(dele.role), tarefa: dele.run }),
       time: time(t, all, projetos),
-      motivo: pergunta ?? motivoDoTerminal(t, emDialogo),
+      motivo: pergunta ? semCodigo(pergunta) : motivoDoTerminal(t, emDialogo),
       opcoes: pergunta ? [] : separarOpcoes(partir(t.status_msg).options),
+      codigos: tipo === "pergunta" ? codigosDe(pergunta ?? t.status_msg) : [],
     });
   }
   for (const p of pendentes.filter(semEscolha)) {
@@ -210,6 +218,7 @@ export function esperando(
       time: "",
       motivo: motivoDoPendente(p, uso),
       opcoes: [],
+      codigos: [],
     });
   }
   return itens.filter((i) => i.vez === null || responderDepois[i.chave] !== i.vez);
