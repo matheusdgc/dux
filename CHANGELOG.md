@@ -2,6 +2,20 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.3.0
+
+A Central: escreva um pedido e receba cada resposta no cartão dele.
+
+- **Um pedido, um cartão.** Escreva a um ou mais líderes, e o estado, as respostas, as tarefas e os resumos daquele pedido ficam juntos, sem se misturar com os outros.
+- **Dá para pedir com o líder ocupado.** O cartão diz quando ele está no meio de outra coisa.
+- **"Falar deste pedido"** continua a conversa dentro do cartão. Se o líder fechou e você abriu outro na mesma pasta, a mensagem vai para o novo.
+- **Quem espera você vem primeiro,** com a pergunta escrita no cartão.
+- **Nada vai sozinho nem duas vezes.** Se o Dux não tem certeza de que a mensagem chegou, ele diz "Não sei se chegou" e não manda de novo. Um líder parado numa pergunta ou permissão não recebe nada: o cartão diz por quê, com "Tentar de novo".
+- **O que você escreve fica guardado** até enviar, mesmo fechando o Dux.
+- **Tarefa aberta mais completa,** na Central e em Times: o resumo do líder, o plano, e o que foi pedido e o que voltou de cada papel, rodada por rodada.
+
+**Se você já usava o Dux:** o seu arranjo de blocos não muda. Abra a **Central** pelo menu à esquerda. Atualize também o Dux Herdr, senão as respostas não chegam aos cartões; a Central avisa quando ele é antigo.
+
 ## 0.2.0
 
 Visual novo, mais sóbrio, e tudo o que importa numa tela só.

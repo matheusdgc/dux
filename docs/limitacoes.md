@@ -1,5 +1,17 @@
 # Limitações conhecidas
 
+## Na Central
+
+- As respostas dependem de o líder seguir as regras que vão no fim da mensagem. Se ele não marcar a resposta, o cartão diz que ele parou sem marcar, e o texto fica só no terminal.
+- Tarefas pedidas direto no terminal não têm cartão na Central. Elas continuam em Times.
+- Duas perguntas numa caixa só, de pedidos diferentes, não são separadas: os dois cartões dizem que o líder tem perguntas no terminal.
+- O Dux acompanha todos os pedidos abertos e os 20 concluídos mais novos, e guarda até 200. Os concluídos mais velhos saem primeiro.
+- Uma resposta com mais de 256 KB não é copiada para o cartão, e um resumo é cortado em 8 mil letras.
+- Se a pasta de uma tarefa refeita for apagada, o cartão pode continuar mostrando a falha da primeira tentativa.
+- Se o Herdr reiniciar com um texto por enviar, as caixas dos líderes voltam desmarcadas, para nada ir ao líder errado. Marque de novo.
+
+## No resto do app
+
 - Com o Dux aberto, o Windows não deixa renomear nem mover a pasta de um projeto observado. Feche o Dux, ou tire o projeto da lista (só sai um projeto sem líder aberto nem tarefa por terminar).
 - Tirar um projeto tira também as frentes dele, as subpastas diretas com um time próprio (`.herdr/team.md`). O que estiver mais fundo fica na lista.
 - A lista tem no máximo 8 tarefas ativas e 20 arquivadas, somando todos os projetos: é o corte do `herdr-runs`. As tarefas nas worktrees de um projeto tirado da lista não aparecem, mas ainda contam nas 8. Com 8 ativas, uma escolha de modelo não diz o time: outra tarefa com o mesmo nome pode estar fora da lista.

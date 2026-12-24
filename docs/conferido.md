@@ -1,6 +1,20 @@
 # O que foi conferido no Dux
 
-22 e 23/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+22 a 24/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+
+## Na 0.3.0
+
+Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr separado. Os papéis do time eram simulados.
+
+- Três pedidos seguidos, dois com o líder trabalhando: cada um chegou uma vez, com o próprio código, e a resposta, a pergunta, as tarefas e os resumos caíram no cartão certo.
+- A pergunta do líder respondida pelo bloco "Esperando você", com um clique.
+- Um pedido com o líder parado numa pergunta: recusado, com o motivo no cartão. "Tentar de novo", depois, mandou uma vez.
+- "Falar deste pedido" num pedido já entregue: abriu uma tarefa nova no mesmo cartão.
+- O Dux encerrado 76 ms depois do Enter: ao abrir, "Não sei se chegou", sem mandar de novo. Quando o líder entregou, o cartão mudou sozinho para "Entregue".
+- O núcleo do Herdr reiniciado: o Dux religou em menos de 10 segundos.
+- O líder fechado e aberto de novo: a caixa dele voltou desmarcada, e o texto por enviar ficou.
+- Uma tarefa que o líder fez sozinho, sem chamar o time, aparece com o resumo.
+- A tela com dados inventados: 1600x900, 1000x700 e 640x480, claro e escuro, a maior letra, só pelo teclado e com movimento reduzido.
 
 ## Na 0.2.0
 
@@ -26,7 +40,10 @@
 
 ## Não conferido
 
-- Atualizar da 0.1.1 para a 0.2.0 pelo botão.
+- Atualizar para a 0.2.0 e para a 0.3.0 pelo botão.
+- Um pedido a dois líderes de verdade ao mesmo tempo (só nos testes).
+- A Central com líderes CMO ou de frente livre de verdade, e com outro modelo além do Opus 5.6.
+- A Central com um leitor de tela de verdade, e com uma pasta de rede.
 - Na 0.2.0, responder a um pedido de um agente de verdade: não havia nenhum esperando na hora. O caminho da resposta não mudou desde a 0.1.
 - A volta de um projeto tirado quando um líder novo abre, no app real (só nos testes).
 - O Windows trocar de tema com o Dux aberto em "Igual ao Windows" (só nos testes), e os ajustes com um leitor de tela.

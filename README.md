@@ -1,10 +1,10 @@
 # Dux
 
-O app para acompanhar os seus times de agentes: quem espera você, o que cada time entregou e quanto falta dos limites dos modelos.
+O app para acompanhar os seus times de agentes: você escreve um pedido, vê quem espera você, o que cada time entregou e quanto falta dos limites dos modelos.
 
 ![O Dux no tema escuro, com times de exemplo](docs/dux.png)
 
-**Versão atual:** 0.2.0. Veja [o que mudou em cada versão](CHANGELOG.md).
+**Versão atual:** 0.3.0. Veja [o que mudou em cada versão](CHANGELOG.md).
 
 ## Instalar
 
@@ -16,8 +16,11 @@ O app para acompanhar os seus times de agentes: quem espera você, o que cada ti
 
 ## Usar
 
+- **Central:** escreva o que precisa, marque um ou mais líderes e tecle Enter (Shift+Enter quebra a linha). Cada pedido vira um cartão, com o estado, as respostas, as tarefas e o resumo de cada uma.
+- **Falar deste pedido** continua a conversa no mesmo cartão. **Concluir** o guarda em **Concluídos**, com **Desfazer**.
+- **"Não enviado"** diz o motivo e tem **Tentar de novo**. **"Não sei se chegou"** pede para você olhar o terminal: o Dux nunca manda de novo sozinho.
 - **Quem espera você** aparece no alto de Times: perguntas, permissões, escolhas de modelo e erros. Uma pergunta com opções se responde com um clique. Permissões e logins se respondem no terminal, de propósito.
-- **Um cartão por tarefa,** com o estado, as fases e o último retorno. **Terminal** leva a quem espera você ou a quem está trabalhando, e **Relatório** abre o texto ao lado. Um clique no cartão mostra o retorno de cada papel.
+- **Um cartão por tarefa,** com o estado, as fases e o último retorno. **Terminal** leva a quem espera você ou a quem está trabalhando, e **Relatório** abre o texto ao lado. Um clique no cartão mostra o resumo do líder, o plano, e o que foi pedido e o que voltou de cada papel.
 - **O menu à esquerda** tem um atalho para cada time e o uso de cada modelo. Numa janela estreita, vira uma faixa de ícones.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
 - **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com algum cartão à vista, ou clicar em **Marcar como visto**, conta como visita. O que você já viu continua em **Mostrar**, embaixo de cada time.
@@ -31,11 +34,11 @@ O app para acompanhar os seus times de agentes: quem espera você, o que cada ti
 
 Não abre líderes nem times, não muda modelos nem limites, não arquiva tarefas e não manda notificações: isso continua no Herdr. A lista tem no máximo 8 tarefas ativas, somando todos os projetos. As outras [limitações conhecidas](docs/limitacoes.md) têm página própria.
 
-**A seguir:** a Central, para escrever um pedido a um ou mais líderes e receber cada resposta no cartão dele.
+**A seguir:** o mapa do time, com quem faz o quê em cada tarefa.
 
 ## O que ele guarda
 
-Um arquivo só, `%APPDATA%\dux\estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, o que ficou para depois e a aparência. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se o arquivo estragar, o Dux guarda uma cópia (`estado.json.ruim`), começa do zero e avisa.
+Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, o que ficou para depois e a aparência; e `pedidos.json`, com os seus pedidos, as respostas e o rascunho. Ele também escreve `~/.config/dux/pedidos.md`, as regras que o líder lê para responder no cartão certo. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se um deles estragar, o Dux guarda uma cópia (`.ruim`), começa do zero e avisa.
 
 ## Mexer no código
 
