@@ -116,8 +116,13 @@ mod tests {
         observar_a_cada(RAPIDA, move || alvos(&pastas))
     }
 
+    /// Com folga: logo depois de compilar, a máquina atrasa. Quem mede o prazo é `pausa_nova_avisa_em_2_s`.
     async fn avisou(rx: &mut mpsc::Receiver<()>) -> bool {
-        avisou_em(Duration::from_secs(3), rx).await
+        avisou_em(Duration::from_secs(15), rx).await
+    }
+
+    async fn quieto(rx: &mut mpsc::Receiver<()>) -> bool {
+        !avisou_em(Duration::from_secs(3), rx).await
     }
 
     /// Se chega um aviso a tempo. Depois dele, espera os avisos da mesma mudança acabarem.
@@ -181,16 +186,16 @@ mod tests {
         mudar(&marketing);
         assert!(avisou(&mut rx).await);
         // Um aviso atrasado da mudança anterior pode cair na primeira vez, não em todas.
-        let mut quieto = false;
+        let mut calado = false;
         for _ in 0..3 {
             mudar(&solta);
             fs::write(loja.join("index.js"), "x").unwrap();
-            quieto = !avisou(&mut rx).await;
-            if quieto {
+            calado = quieto(&mut rx).await;
+            if calado {
                 break;
             }
         }
-        assert!(quieto, "avisou de fora das tarefas");
+        assert!(calado, "avisou de fora das tarefas");
         fs::write(solta.join(".herdr/team.md"), "area: x").unwrap();
         assert!(avisou(&mut rx).await, "a frente nova");
     }
@@ -236,7 +241,7 @@ mod tests {
         criar_runs(&loja);
         fs::create_dir(&vazia).unwrap();
         let mut rx = observar_rapido(vec![padaria.clone(), vazia.clone(), loja.clone()]);
-        assert!(!avisou(&mut rx).await, "nada mudou");
+        assert!(quieto(&mut rx).await, "nada mudou");
         for nova in [&padaria, &vazia] {
             criar_runs(nova);
             assert!(avisou(&mut rx).await);
