@@ -30,7 +30,7 @@ const GRANDE_DEMAIS: &str =
     "Esta resposta tem mais de 256 KiB, e o Dux não mostra uma tão grande. Veja no projeto.";
 /// O que os líderes leem na primeira mensagem.
 const REGRAS: &str = include_str!("../../recursos/pedidos.md");
-const FECHOU_NO_MEIO: &str = "O Dux fechou antes de saber se chegou.";
+const FECHOU_NO_MEIO: &str = "O Dux fechou antes de saber se chegou. Veja no terminal.";
 const NAO_EXISTE: &str = "Este pedido não existe mais.";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -560,7 +560,8 @@ impl Leituras {
             self.discos.insert(disco.clone(), false);
             let ler = ler.clone();
             self.lendo.spawn_blocking(move || {
-                // Um pânico aqui não pode deixar o disco marcado para sempre.
+                // Um pânico aqui não pode deixar o disco marcado para sempre. Só vale em dev e nos testes: a versão final
+                // usa `panic = "abort"`, e um pânico fecha o Dux.
                 let lidas = catch_unwind(AssertUnwindSafe(|| ler(&procurar)));
                 (disco, lidas.unwrap_or_default())
             });
@@ -1028,7 +1029,7 @@ mod tests {
         assert_eq!(envios[&id]["estado"], "incerto");
         assert_eq!(
             envios[&id]["motivo"],
-            "O Dux fechou antes de saber se chegou."
+            "O Dux fechou antes de saber se chegou. Veja no terminal."
         );
         assert_eq!(envios[outro]["estado"], "enviado");
         let de_novo = depois.mudar(|p| p.tentar(&id, 1, &id, &vivo("t1"), 2000));
