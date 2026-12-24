@@ -10,7 +10,7 @@ listed with "archived": true after the others, and restored.
 
 Usage: herdr-runs [folder ...]      herdr-runs --self-test
        herdr-runs --archive <run dir>      herdr-runs --restore <archived run dir>
-HERDR_RUNS_PEDIDOS=p7k2,m4x9: also the runs of these Dux requests past the limits ("fora_do_limite": true).
+HERDR_RUNS_PEDIDOS=p7k2,m4x9: also the runs of these Dux requests past the limits, or done by the leader alone, without roles ("fora_do_limite": true).
 """
 import json, os, re, shutil, subprocess, sys
 from pathlib import Path
@@ -350,7 +350,8 @@ def scan(folders, limit=8, pedidos=()):
             mtime = max([p.stat().st_mtime for p in files] or [d.stat().st_mtime])
             project = project_of(f)
             roles = [{**r, **role_meta(r['role'], project), **({'agent_first': r['first']} if 'first' in r else {})} for r in (role_info(d, n) for n in role_names(d, project)) if r]
-            if not roles:
+            dos_pedidos, dito = codigos(_ler(d / 'objetivo.md')), resumo(d)
+            if not roles and not (dito and set(dos_pedidos) & set(pedidos)):   # sem papel, só o que o líder fez sozinho para um pedido
                 continue
             team = Path(project) / '.herdr/team.md' 
             dec = d / 'decisoes.md'
@@ -364,12 +365,12 @@ def scan(folders, limit=8, pedidos=()):
                          'project': project, 'team': str(team) if team.exists() else None,
                          'decisions': str(dec) if dec.exists() else None, 'cto': cto, 'models': here, 'padrao': models,   # padrao: the CLIs' defaults, what a leader runs on
                          'decisions_tail': [l for l in dec_text.splitlines() if l.strip()][-6:],
-                         'objetivo': objetivo(d, f), 'pedidos': codigos(_ler(d / 'objetivo.md')), 'resumo': resumo(d), 'etapas': etapas(d), 'fases': fases(team), 'refazendo': rodadas(roles)})
+                         'objetivo': objetivo(d, f), 'pedidos': dos_pedidos, 'resumo': dito, 'etapas': etapas(d), 'fases': fases(team), 'refazendo': rodadas(roles)})
     agrupar(runs)
     runs.sort(key=lambda r: -r['mtime'])
-    live, arq = [r for r in runs if not r['archived']], [r for r in runs if r['archived']]
+    live, arq, sozinho = [r for r in runs if r['roles'] and not r['archived']], [r for r in runs if r['roles'] and r['archived']], [r for r in runs if not r['roles']]
     alem = [r for r in (live[limit:] if limit is not None else []) + arq[20:] if set(r['pedidos']) & set(pedidos)]
-    return live[:limit] + arq[:20] + [{**r, 'fora_do_limite': True} for r in alem]
+    return live[:limit] + arq[:20] + [{**r, 'fora_do_limite': True} for r in alem + sozinho]
 
 
 def move_run(src, archive):
@@ -605,6 +606,16 @@ def self_test():
         com = rodar('p7k2, M4X9,n3w5')   # n3w5 já está entre os 8: não repete nem ganha a marca
         assert com[:len(base)] == base and nomes(com[len(base):]) == ['r0', 'a0'], nomes(com)
         assert all(r['fora_do_limite'] is True for r in com[len(base):])
+        # O líder fez sozinho: sem papel, só entra com o resumo e o código de um pedido, e sempre com a marca.
+        for n, dito in (('so', 'Feito.'), ('comecou', '')):
+            d = runs / n
+            d.mkdir()
+            (d / 'objetivo.md').write_text('Página\nPedido: s2z4\n', encoding='utf-8')
+            (d / 'resumo.md').write_text(dito, encoding='utf-8')
+        assert rodar() == base and rodar('p7k2') == base + com[len(base):len(base) + 1]
+        so = rodar('s2z4')
+        assert so[:len(base)] == base and nomes(so[len(base):]) == ['so'], nomes(so)
+        assert so[-1]['fora_do_limite'] is True and so[-1]['roles'] == [] and so[-1]['resumo']['texto'] == 'Feito.', so[-1]
         # Resumo do líder e rodadas guardadas de um papel.
         d = runs / 'r9'
         assert resumo(d) is None and base[0]['resumo'] is None
