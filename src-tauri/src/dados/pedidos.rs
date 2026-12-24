@@ -5,13 +5,16 @@ use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::task::JoinSet;
 
 use crate::dados::estado::{carregar, salvar, trocar};
+use crate::dados::projetos::norm;
 
 /// Sem `i l o 0 1`, que se confundem.
 const LETRAS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
@@ -26,7 +29,6 @@ const GRANDE_DEMAIS: &str =
     "Esta resposta tem mais de 256 KiB, e o Dux não mostra uma tão grande. Veja no projeto.";
 /// O que os líderes leem na primeira mensagem.
 const REGRAS: &str = include_str!("../../recursos/pedidos.md");
-const RECOMECOU: &str = "O arquivo dos pedidos estava danificado. Guardei uma cópia (pedidos.json.ruim) e comecei de novo.";
 const FECHOU_NO_MEIO: &str = "O Dux fechou antes de saber se chegou.";
 const NAO_EXISTE: &str = "Este pedido não existe mais.";
 
@@ -119,8 +121,29 @@ pub enum EstadoEnvio {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Copia {
     pub texto: String,
+    #[serde(flatten)]
+    pub origem: Origem,
+}
+
+/// De que arquivo veio uma cópia.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Origem {
+    /// A do líder, como em `Destino::pastas`.
+    #[serde(default)]
+    pub pasta: String,
     /// Em segundos, como o `mtime` das tarefas.
     pub em: f64,
+}
+
+impl Origem {
+    /// Na mesma pasta, qualquer outra hora: o líder pode ter gravado por cima com uma mais velha. De
+    /// outra pasta, só a mais nova: a que está guardada pode ter sumido com a pasta dela.
+    fn traz_novidade(&self, guardada: Option<&Origem>) -> bool {
+        guardada.is_none_or(|g| match g.pasta == self.pasta {
+            true => g.em != self.em,
+            false => g.em < self.em,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -144,8 +167,10 @@ pub struct Saida {
     pub texto: String,
 }
 
-/// As marcas (`p7k2-1`) a procurar em cada pasta.
-pub type AProcurar = BTreeMap<String, BTreeSet<String>>;
+/// As marcas (`p7k2-1`) a procurar em cada pasta, com a origem da cópia que já existe.
+pub type AProcurar = BTreeMap<String, BTreeMap<String, Option<Origem>>>;
+/// As cópias por marca.
+pub type Lidas = Vec<(String, Copia)>;
 
 fn enviando(agora_ms: u64) -> Envio {
     Envio {
@@ -155,9 +180,11 @@ fn enviando(agora_ms: u64) -> Envio {
     }
 }
 
-/// O texto sem os caracteres de controle, que num terminal são teclas; só a quebra de linha fica.
+/// O texto sem os caracteres de controle, que num terminal são teclas; só a quebra de linha fica. A
+/// tabulação vira um espaço, para não grudar duas palavras.
 fn limpar(texto: &str) -> Result<String, String> {
     let texto = texto.replace("\r\n", "\n");
+    let texto = texto.replace('\r', "\n").replace('\t', " ");
     let texto: String = texto
         .chars()
         .filter(|c| *c == '\n' || !c.is_control())
@@ -319,16 +346,18 @@ impl Pedidos {
         if pedido.repetido(&texto, agora_ms) {
             return Ok(Vec::new());
         }
+        let destinos = pedido.destinos.iter_mut();
+        let mut abertos: Vec<_> = destinos
+            .filter_map(|d| Some((vivos.get(&d.codigo)?, d)))
+            .collect();
+        // Dois códigos no mesmo terminal seriam a mesma mensagem duas vezes: fica o de quem já estava nele.
+        abertos.sort_by_key(|(vivo, d)| vivo.terminal != d.terminal);
         let mut terminais = BTreeSet::new();
+        abertos.retain(|(vivo, _)| terminais.insert(&vivo.terminal));
         let mut codigos = Vec::new();
-        for destino in &mut pedido.destinos {
-            // Dois códigos no mesmo terminal seriam a mesma mensagem duas vezes.
-            if let Some(vivo) = vivos.get(&destino.codigo)
-                && terminais.insert(&vivo.terminal)
-            {
-                destino.mudar_para(vivo);
-                codigos.push(destino.codigo.clone());
-            }
+        for (vivo, destino) in abertos {
+            destino.mudar_para(vivo);
+            codigos.push(destino.codigo.clone());
         }
         if codigos.is_empty() {
             return Err("Nenhum líder deste pedido está aberto.".into());
@@ -348,9 +377,17 @@ impl Pedidos {
     ) -> Result<Vec<Saida>, String> {
         let pedido = self.pedido(id)?;
         let mensagem = pedido.mensagens.iter_mut().find(|m| m.n == n);
-        let envio = mensagem.and_then(|m| m.envios.get_mut(codigo));
-        let envio = envio.ok_or(NAO_EXISTE)?;
+        let envios = &mut mensagem.ok_or(NAO_EXISTE)?.envios;
+        // O líder deste código fechou, e o que está vivo pode ser o de outro código do pedido.
+        let repetiria = pedido.destinos.iter().any(|d| {
+            let envio = envios.get(&d.codigo).filter(|_| d.codigo != codigo);
+            d.terminal == vivo.terminal && envio.is_some_and(|e| e.estado != EstadoEnvio::Recusado)
+        });
+        let envio = envios.get_mut(codigo).ok_or(NAO_EXISTE)?;
         match envio.estado {
+            EstadoEnvio::Recusado if repetiria => {
+                return Err("Este líder já recebeu esta mensagem.".into());
+            }
             EstadoEnvio::Recusado => *envio = enviando(agora_ms),
             EstadoEnvio::Enviando => return Err("Esta mensagem já está sendo enviada.".into()),
             EstadoEnvio::Enviado => return Err("Esta mensagem já foi enviada.".into()),
@@ -406,7 +443,9 @@ impl Pedidos {
             for d in &p.destinos {
                 let suas = p.mensagens.iter();
                 let suas = suas.filter(|m| m.envios.contains_key(&d.codigo));
-                let marcas: Vec<_> = suas.map(|m| format!("{}-{}", d.codigo, m.n)).collect();
+                let marcas = suas.map(|m| format!("{}-{}", d.codigo, m.n));
+                let guardada = |marca: &str| p.respostas.get(marca).map(|c| c.origem.clone());
+                let marcas: Vec<_> = marcas.map(|m| (m.clone(), guardada(&m))).collect();
                 for pasta in &d.pastas {
                     let da_pasta = procurar.entry(pasta.clone()).or_default();
                     da_pasta.extend(marcas.iter().cloned());
@@ -416,16 +455,27 @@ impl Pedidos {
         procurar
     }
 
-    /// Guarda uma cópia das respostas lidas e dos resumos dos `runs`, cada uma no pedido do código dela.
-    /// O que sumiu do disco fica como estava.
-    pub fn anotar_lidos(&mut self, lidas: &BTreeMap<String, Copia>, runs: &Value) {
+    /// Guarda uma cópia de cada resposta lida no pedido do código dela.
+    pub fn anotar_respostas(&mut self, lidas: Lidas) {
         for p in &mut self.lista {
-            for (marca, copia) in lidas {
+            for (marca, copia) in &lidas {
                 let codigo = marca.split('-').next();
-                if p.destinos.iter().any(|d| Some(&*d.codigo) == codigo) {
+                let guardada = p.respostas.get(marca).map(|c| &c.origem);
+                if p.destinos.iter().any(|d| Some(&*d.codigo) == codigo)
+                    && copia.origem.traz_novidade(guardada)
+                {
                     p.respostas.insert(marca.clone(), copia.clone());
                 }
             }
+        }
+    }
+
+    /// Guarda uma cópia do resumo de cada run no pedido do código dele. O que sumiu do disco fica como
+    /// estava, menos o de um run que só mudou de lugar ao ser arquivado ou restaurado.
+    pub fn anotar_resumos(&mut self, runs: &Value) {
+        let todos = runs.as_array().into_iter().flatten();
+        let existem: BTreeSet<_> = todos.filter_map(|r| r["dir"].as_str()).collect();
+        for p in &mut self.lista {
             for run in runs.as_array().into_iter().flatten() {
                 let do_run = |d: &&Destino| {
                     let codigos = run["pedidos"].as_array().into_iter().flatten();
@@ -444,11 +494,19 @@ impl Pedidos {
                         texto: texto.to_owned(),
                         em,
                     };
+                    // Uma tarefa nova pode ter o nome da arquivada: as duas existem, e as duas ficam.
+                    let mesmo = |d: &str| sem_arquivo(d) == sem_arquivo(dir);
+                    p.resumos.retain(|d, _| existem.contains(&**d) || !mesmo(d));
                     p.resumos.insert(dir.to_owned(), copia);
                 }
             }
         }
     }
+}
+
+/// O `dir` de um run como ele é fora do arquivo, para comparar.
+fn sem_arquivo(dir: &str) -> String {
+    norm(dir).replace("/.herdr/runs/_arquivo/", "/.herdr/runs/")
 }
 
 impl Destino {
@@ -458,30 +516,62 @@ impl Destino {
     }
 }
 
-/// As respostas que os líderes gravaram em `<pasta>/.herdr/pedidos/<código>-<n>.md`.
-pub fn ler_respostas(procurar: &AProcurar) -> BTreeMap<String, Copia> {
-    let mut lidas: BTreeMap<String, Copia> = BTreeMap::new();
+/// Quem está lendo as respostas em cada disco.
+pub type Vezes = BTreeMap<String, Arc<Mutex<()>>>;
+
+/// Uma leitura por disco, cada uma na sua thread. Um disco de rede que caiu pode prender a dele para
+/// sempre: enquanto ela não soltar a vez, nenhuma outra começa nele, e os outros discos seguem.
+pub fn ler_por_disco(
+    procurar: AProcurar,
+    vezes: &mut Vezes,
+    ler: impl Fn(&AProcurar) -> Lidas + Clone + Send + 'static,
+) -> JoinSet<Lidas> {
+    let mut discos: BTreeMap<String, AProcurar> = BTreeMap::new();
     for (pasta, marcas) in procurar {
-        let pasta = Path::new(pasta);
-        let real = pasta.canonicalize().ok().filter(|_| pasta.is_absolute());
+        let disco = Path::new(&pasta).components().next();
+        let disco = disco.map(|d| d.as_os_str().to_string_lossy().to_lowercase());
+        let do_disco = discos.entry(disco.unwrap_or_default()).or_default();
+        do_disco.insert(pasta, marcas);
+    }
+    let mut leituras = JoinSet::new();
+    for (disco, procurar) in discos {
+        let vez = vezes.entry(disco).or_default().clone();
+        if let Ok(minha) = vez.try_lock_owned() {
+            let ler = ler.clone();
+            leituras.spawn_blocking(move || {
+                let _minha = minha;
+                ler(&procurar)
+            });
+        }
+    }
+    leituras
+}
+
+/// As respostas novas que os líderes gravaram em `<pasta>/.herdr/pedidos/<código>-<n>.md`.
+pub fn ler_respostas(procurar: &AProcurar) -> Lidas {
+    let mut lidas = Lidas::new();
+    for (pasta, marcas) in procurar {
+        let raiz = Path::new(pasta);
+        let real = raiz.canonicalize().ok().filter(|_| raiz.is_absolute());
         let Some(pedidos) = real.map(|p| p.join(".herdr").join("pedidos")) else {
             continue;
         };
-        for marca in marcas {
-            let Some(copia) = ler_resposta(&pedidos, marca) else {
-                continue;
-            };
-            // Em duas pastas do mesmo líder, vale a mais nova.
-            if lidas.get(marca).is_none_or(|l| l.em < copia.em) {
-                lidas.insert(marca.clone(), copia);
+        for (marca, guardada) in marcas {
+            if let Some(copia) = ler_resposta(&pedidos, pasta, marca, guardada.as_ref()) {
+                lidas.push((marca.clone(), copia));
             }
         }
     }
     lidas
 }
 
-/// `None` se não há o que mostrar. A que passa do limite vira um texto que diz isso.
-fn ler_resposta(pedidos: &Path, marca: &str) -> Option<Copia> {
+/// `None` se não há nada novo. A que passa do limite vira um texto que diz isso.
+fn ler_resposta(
+    pedidos: &Path,
+    pasta: &str,
+    marca: &str,
+    guardada: Option<&Origem>,
+) -> Option<Copia> {
     // Sem links nem junções, como nos relatórios: um deles poderia levar a qualquer arquivo da pessoa.
     let real = pedidos.join(format!("{marca}.md")).canonicalize().ok()?;
     if !real.starts_with(pedidos) {
@@ -490,7 +580,13 @@ fn ler_resposta(pedidos: &Path, marca: &str) -> Option<Copia> {
     let arquivo = File::open(&real).ok()?;
     // A hora antes do texto: se ele mudar no meio, a leitura seguinte vê outra hora.
     let em = arquivo.metadata().ok()?.modified().ok()?;
-    let em = em.duration_since(UNIX_EPOCH).ok()?.as_secs_f64();
+    let origem = Origem {
+        pasta: pasta.to_owned(),
+        em: em.duration_since(UNIX_EPOCH).ok()?.as_secs_f64(),
+    };
+    if !origem.traz_novidade(guardada) {
+        return None;
+    }
     let mut bytes = Vec::new();
     let mut ate_o_limite = arquivo.take(LIMITE_RESPOSTA + 1);
     ate_o_limite.read_to_end(&mut bytes).ok()?;
@@ -499,7 +595,7 @@ fn ler_resposta(pedidos: &Path, marca: &str) -> Option<Copia> {
         false => String::from_utf8_lossy(&bytes).into_owned(),
     };
     // Vazio, o líder ainda está gravando.
-    (!texto.trim().is_empty()).then_some(Copia { texto, em })
+    (!texto.trim().is_empty()).then_some(Copia { texto, origem })
 }
 
 /// Onde os líderes acham as regras: o caminho que vai no fim de cada mensagem.
@@ -508,44 +604,34 @@ pub fn caminho_das_regras() -> PathBuf {
     casa.join(".config/dux/pedidos.md")
 }
 
-/// A única dona dos `Pedidos` e do arquivo deles.
-pub struct Caixa {
-    caminho: PathBuf,
-    regras: PathBuf,
-    dentro: Mutex<Dentro>,
-}
+/// A única dona dos `Pedidos` e do arquivo deles. O disco é lido e gravado fora das threads do Tokio.
+pub struct Caixa(Arc<Mutex<Dentro>>);
 
 struct Dentro {
+    caminho: PathBuf,
+    regras: PathBuf,
     pedidos: Pedidos,
     /// Por que não dá para gravar: o arquivo existe e não deu para ler.
     ilegivel: Option<String>,
-    recomecou: bool,
+    /// O que dizer à pessoa se o arquivo estava danificado.
+    recomecou: Option<String>,
     /// A última gravação de um resultado ou de uma resposta falhou: a memória sabe mais que o disco.
     falha: Option<String>,
 }
 
 impl Dentro {
-    /// O valor de `dux://pedidos`.
-    fn para_a_tela(&self) -> Value {
-        let recomecou = self.recomecou.then_some(RECOMECOU);
-        let falha = self.falha.as_deref().or(self.ilegivel.as_deref());
-        json!({
-            "lista": self.pedidos.lista,
-            "rascunho": self.pedidos.rascunho,
-            "erro": falha.or(recomecou),
-        })
-    }
-}
-
-impl Caixa {
     /// Lê o `pedidos.json`. O que estava saindo quando o Dux fechou fica `Incerto`: nada é reenviado.
-    pub fn abrir(caminho: PathBuf, regras: PathBuf) -> Caixa {
+    fn abrir(caminho: PathBuf, regras: PathBuf) -> Dentro {
         let lido = carregar::<Pedidos>(&caminho).map_err(|e| {
             let onde = caminho.display();
             format!("Não deu para ler {onde}: {e}. Nenhum pedido sai até o Dux ser aberto de novo.")
         });
         let ilegivel = lido.as_ref().err().cloned();
-        let (mut pedidos, recomecou) = lido.unwrap_or_default();
+        let (mut pedidos, copia) = lido.unwrap_or_default();
+        let recomecou = copia.map(|copia| {
+            let nome = copia.file_name().unwrap_or_default().display();
+            format!("O arquivo dos pedidos estava danificado. Guardei uma cópia ({nome}) e comecei de novo.")
+        });
         let mensagens = pedidos.lista.iter_mut().flat_map(|p| &mut p.mensagens);
         for envio in mensagens.flat_map(|m| m.envios.values_mut()) {
             if envio.estado == EstadoEnvio::Enviando {
@@ -553,90 +639,142 @@ impl Caixa {
                 envio.motivo = Some(FECHOU_NO_MEIO.into());
             }
         }
-        Caixa {
+        Dentro {
             caminho,
             regras,
-            dentro: Mutex::new(Dentro {
-                pedidos,
-                ilegivel,
-                recomecou,
-                falha: None,
-            }),
+            pedidos,
+            ilegivel,
+            recomecou,
+            falha: None,
         }
     }
 
-    /// Publica o valor de agora, com a vez na mão, como no `mudar`.
-    pub fn mostrar(&self, publicar: impl FnOnce(Value)) {
-        publicar(self.dentro.lock().unwrap().para_a_tela());
+    /// O valor de `dux://pedidos`.
+    fn para_a_tela(&self) -> Value {
+        let falha = self.falha.as_ref().or(self.ilegivel.as_ref());
+        json!({
+            "lista": self.pedidos.lista,
+            "rascunho": self.pedidos.rascunho,
+            "erro": falha.or(self.recomecou.as_ref()),
+        })
     }
 
-    #[cfg(test)]
-    pub fn para_a_tela(&self) -> Value {
-        self.dentro.lock().unwrap().para_a_tela()
-    }
-
-    /// Os códigos para o `HERDR_RUNS_PEDIDOS`.
-    pub fn codigos(&self) -> Vec<String> {
-        self.dentro.lock().unwrap().pedidos.codigos()
-    }
-
-    pub fn a_procurar(&self) -> AProcurar {
-        self.dentro.lock().unwrap().pedidos.a_procurar()
-    }
-
-    /// Muda, grava e só então publica. Se não der para gravar, nada mudou. `publicar` roda com a vez
-    /// na mão, para um valor mais velho não sair depois: não pode chamar a `Caixa`.
-    pub fn mudar<T>(
-        &self,
-        publicar: impl FnOnce(Value),
+    /// Se não der para gravar, nada mudou. Diz também se a tela tem o que ver.
+    // shortcut: cada mudança copia, grava e emite o arquivo todo; acima de uns 5 MB, um por pedido.
+    fn mudar<T>(
+        &mut self,
         mudar: impl FnOnce(&mut Pedidos) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let mut dentro = self.dentro.lock().unwrap();
-        let mut depois = dentro.pedidos.clone();
+    ) -> Result<(T, bool), String> {
+        let mut depois = self.pedidos.clone();
         let fim = mudar(&mut depois)?;
-        if depois != dentro.pedidos {
-            self.gravar(&dentro, &depois)?;
-            dentro.pedidos = depois;
-            dentro.falha = None;
-            publicar(dentro.para_a_tela());
+        let mudou = depois != self.pedidos;
+        if mudou {
+            self.gravar(&depois)?;
+            self.pedidos = depois;
+            self.falha = None;
         }
-        Ok(fim)
+        Ok((fim, mudou))
     }
 
     /// Como `mudar`, para o que já aconteceu: vale mesmo sem gravar, e a próxima vez tenta de novo.
-    pub fn anotar(&self, publicar: impl FnOnce(Value), mudar: impl FnOnce(&mut Pedidos)) {
-        let mut dentro = self.dentro.lock().unwrap();
-        let mut depois = dentro.pedidos.clone();
+    fn anotar(&mut self, mudar: impl FnOnce(&mut Pedidos)) -> bool {
+        let mut depois = self.pedidos.clone();
         mudar(&mut depois);
-        let mudou = depois != dentro.pedidos;
-        if !mudou && dentro.falha.is_none() {
-            return;
+        let mudou = depois != self.pedidos;
+        if !mudou && self.falha.is_none() {
+            return false;
         }
-        let falha = self.gravar(&dentro, &depois).err();
-        if mudou || falha != dentro.falha {
-            (dentro.pedidos, dentro.falha) = (depois, falha);
-            publicar(dentro.para_a_tela());
-        }
+        let falha = self.gravar(&depois).err();
+        let ver = mudou || falha != self.falha;
+        (self.pedidos, self.falha) = (depois, falha);
+        ver
     }
 
-    fn gravar(&self, dentro: &Dentro, pedidos: &Pedidos) -> Result<(), String> {
-        if let Some(erro) = &dentro.ilegivel {
+    fn gravar(&self, pedidos: &Pedidos) -> Result<(), String> {
+        if let Some(erro) = &self.ilegivel {
             return Err(erro.clone());
         }
         let onde = self.caminho.display();
         salvar(&self.caminho, pedidos).map_err(|e| format!("Não deu para salvar {onde}: {e}."))
     }
 
-    /// Põe as regras onde o rodapé diz, se lá não estão iguais.
-    pub fn escrever_regras(&self) -> Result<(), String> {
-        // Um por vez, por causa do `.tmp`.
-        let _vez = self.dentro.lock().unwrap();
+    fn escrever_regras(&self) -> Result<(), String> {
         if fs::read(&self.regras).is_ok_and(|b| b == REGRAS.as_bytes()) {
             return Ok(());
         }
         let onde = self.regras.display();
         trocar(&self.regras, REGRAS.as_bytes())
             .map_err(|e| format!("Não deu para gravar as regras dos pedidos em {onde}: {e}."))
+    }
+}
+
+impl Caixa {
+    pub fn abrir(caminho: PathBuf, regras: PathBuf) -> Caixa {
+        Caixa(Arc::new(Mutex::new(Dentro::abrir(caminho, regras))))
+    }
+
+    /// Roda `f` e devolve a vez ainda na mão: publicar com ela impede um valor mais velho de sair depois.
+    async fn na_vez<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Dentro) -> T + Send + 'static,
+    ) -> (OwnedMutexGuard<Dentro>, T) {
+        let mut dentro = self.0.clone().lock_owned().await;
+        let rodar = move || {
+            let fim = f(&mut dentro);
+            (dentro, fim)
+        };
+        let fim = tauri::async_runtime::spawn_blocking(rodar).await;
+        fim.expect("a mudança dos pedidos parou no meio")
+    }
+
+    /// Publica o valor de agora.
+    pub async fn mostrar(&self, publicar: impl FnOnce(Value)) {
+        publicar(self.0.lock().await.para_a_tela());
+    }
+
+    #[cfg(test)]
+    pub fn para_a_tela(&self) -> Value {
+        self.0.try_lock().unwrap().para_a_tela()
+    }
+
+    /// Os códigos para o `HERDR_RUNS_PEDIDOS`.
+    pub async fn codigos(&self) -> Vec<String> {
+        self.0.lock().await.pedidos.codigos()
+    }
+
+    pub async fn a_procurar(&self) -> AProcurar {
+        self.0.lock().await.pedidos.a_procurar()
+    }
+
+    /// Muda, grava e só então publica. Se não der para gravar, nada mudou.
+    pub async fn mudar<T: Send + 'static>(
+        &self,
+        publicar: impl FnOnce(Value),
+        mudar: impl FnOnce(&mut Pedidos) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let (dentro, fim) = self.na_vez(|d| d.mudar(mudar)).await;
+        let (fim, mudou) = fim?;
+        if mudou {
+            publicar(dentro.para_a_tela());
+        }
+        Ok(fim)
+    }
+
+    /// Como `mudar`, para o que já aconteceu: vale mesmo sem gravar.
+    pub async fn anotar(
+        &self,
+        publicar: impl FnOnce(Value),
+        mudar: impl FnOnce(&mut Pedidos) + Send + 'static,
+    ) {
+        let (dentro, mudou) = self.na_vez(|d| d.anotar(mudar)).await;
+        if mudou {
+            publicar(dentro.para_a_tela());
+        }
+    }
+
+    /// Põe as regras onde o rodapé diz, se lá não estão iguais.
+    pub async fn escrever_regras(&self) -> Result<(), String> {
+        self.na_vez(|d| d.escrever_regras()).await.1
     }
 }
 
@@ -659,9 +797,23 @@ pub(crate) mod teste {
         Caixa::abrir(pasta.join("pedidos.json"), pasta.join("regras/pedidos.md"))
     }
 
+    pub fn copia(texto: &str) -> Copia {
+        Copia {
+            texto: texto.into(),
+            origem: Origem {
+                pasta: "C:/loja".into(),
+                em: 1.0,
+            },
+        }
+    }
+
+    /// As marcas procuradas em uma pasta.
+    pub fn marcas(da_pasta: &BTreeMap<String, Option<Origem>>) -> impl Iterator<Item = &String> {
+        da_pasta.keys()
+    }
+
     /// O pedido no valor que vai para a tela.
-    pub fn na_tela(caixa: &Caixa, id: &str) -> Value {
-        let valor = caixa.para_a_tela();
+    pub fn na_tela(valor: &Value, id: &str) -> Value {
         let lista = valor["lista"].as_array().unwrap();
         lista.iter().find(|p| p["id"] == id).unwrap().clone()
     }
@@ -671,7 +823,7 @@ pub(crate) mod teste {
 mod tests {
     use std::time::{Duration, SystemTime};
 
-    use super::teste::{caixa, lider, na_tela};
+    use super::teste::{lider, na_tela};
     use super::*;
     use crate::dados::teste::Pasta;
 
@@ -703,32 +855,41 @@ mod tests {
         id
     }
 
-    fn sem_publicar(_: Value) {}
+    fn caixa(pasta: &Path) -> Dentro {
+        Dentro::abrir(pasta.join("pedidos.json"), pasta.join("regras/pedidos.md"))
+    }
 
-    fn criar_em(caixa: &Caixa, texto: &str, destinos: Vec<NovoDestino>) -> (String, Vec<Saida>) {
-        caixa
-            .mudar(sem_publicar, |p| p.criar(texto, destinos, 1000))
-            .unwrap()
+    fn criar_em(
+        caixa: &mut Dentro,
+        texto: &str,
+        destinos: Vec<NovoDestino>,
+    ) -> (String, Vec<Saida>) {
+        let criar = |p: &mut Pedidos| p.criar(texto, destinos, 1000);
+        caixa.mudar(criar).unwrap().0
     }
 
     #[test]
     fn gravar_e_abrir_devolve_o_mesmo() {
         let pasta = Pasta::nova();
-        let antes = caixa(&pasta);
-        let (id, _) = criar_em(&antes, "Pão de queijo\n\"já\"", vec![na_loja("t1")]);
+        let mut antes = caixa(&pasta);
+        let (id, _) = criar_em(&mut antes, "Pão de queijo\n\"já\"", vec![na_loja("t1")]);
         let runs = json!([{"dir": "C:/r", "run": "pao", "pedidos": [id],
             "resumo": {"arquivo": "x", "texto": "Feito", "em": 1766500000.1234567_f64}}]);
         // Horas de arquivo com todas as casas: uma casa a menos faria o cartão voltar a "Novo".
         let lidas = (0..200).map(|i| {
             let copia = Copia {
                 texto: "Sim".into(),
-                em: 1_766_500_000.0 + f64::from(i) * 0.001_234_567_8,
+                origem: Origem {
+                    pasta: LOJA.into(),
+                    em: 1_766_500_000.0 + f64::from(i) * 0.001_234_567_8,
+                },
             };
             (format!("{id}-{i}"), copia)
         });
         let lidas = lidas.collect();
-        antes.anotar(sem_publicar, |p| {
-            p.anotar_lidos(&lidas, &runs);
+        antes.anotar(|p| {
+            p.anotar_respostas(lidas);
+            p.anotar_resumos(&runs);
             p.resultado(&id, 1, &id, fim(EstadoEnvio::Enviado));
             p.ver(&id, 1_766_500_000.123_456_7).unwrap();
             p.concluir(&id, true, 2000).unwrap();
@@ -739,7 +900,7 @@ mod tests {
         });
         let depois = caixa(&pasta);
         assert_eq!(depois.para_a_tela(), antes.para_a_tela());
-        let p = na_tela(&depois, &id);
+        let p = na_tela(&depois.para_a_tela(), &id);
         assert_eq!(p["respostas"].as_object().unwrap().len(), 200);
         assert_eq!(p["resumos"]["C:/r"]["titulo"], "pao");
         assert_eq!(depois.para_a_tela()["erro"], Value::Null);
@@ -749,12 +910,12 @@ mod tests {
     #[test]
     fn valor_para_a_tela() {
         let pasta = Pasta::nova();
-        let caixa = caixa(&pasta);
+        let mut caixa = caixa(&pasta);
         assert_eq!(
             caixa.para_a_tela(),
             json!({"lista": [], "rascunho": {"texto": "", "para": []}, "erro": null})
         );
-        let (id, _) = criar_em(&caixa, "Oi", vec![na_loja("t1")]);
+        let (id, _) = criar_em(&mut caixa, "Oi", vec![na_loja("t1")]);
         let esperado = json!({
             "id": id, "criado": 1000,
             "destinos": [{"codigo": id, "terminal": "t1", "nome": "CTO da loja", "tipo": "cto",
@@ -763,7 +924,7 @@ mod tests {
                 "envios": {&id: {"estado": "enviando", "motivo": null, "em": 1000}}}],
             "respostas": {}, "resumos": {}, "visto": 0.0, "concluido": null,
         });
-        assert_eq!(na_tela(&caixa, &id), esperado);
+        assert_eq!(na_tela(&caixa.para_a_tela(), &id), esperado);
         for (estado, nome) in [
             (EstadoEnvio::Enviado, "enviado"),
             (EstadoEnvio::Recusado, "recusado"),
@@ -784,8 +945,15 @@ mod tests {
         assert!(erro.contains("danificado"), "{erro}");
         let copia = fs::read_to_string(pasta.join("pedidos.json.ruim")).unwrap();
         assert_eq!(copia, "{\"lista\": [");
+        assert!(erro.contains("(pedidos.json.ruim)"), "{erro}");
+        // Da segunda vez, a cópia é outra.
+        fs::write(pasta.join("pedidos.json"), "[").unwrap();
+        let mut caixa = self::caixa(&pasta);
+        let valor = caixa.para_a_tela();
+        let erro = valor["erro"].as_str().unwrap();
+        assert!(erro.contains("(pedidos.json.ruim2)"), "{erro}");
         // Daqui em diante, grava.
-        criar_em(&caixa, "Oi", vec![na_loja("t1")]);
+        criar_em(&mut caixa, "Oi", vec![na_loja("t1")]);
         assert!(pasta.join("pedidos.json").exists());
     }
 
@@ -794,13 +962,10 @@ mod tests {
         let pasta = Pasta::nova();
         let caminho = pasta.join("pedidos.json");
         fs::create_dir(&caminho).unwrap();
-        let caixa = caixa(&pasta);
+        let mut caixa = caixa(&pasta);
         assert!(caixa.para_a_tela()["erro"].is_string());
         fs::remove_dir(&caminho).unwrap();
-        let fim = caixa.mudar(
-            |_| panic!("publicou"),
-            |p| p.criar("Oi", vec![na_loja("t1")], 1000),
-        );
+        let fim = caixa.mudar(|p| p.criar("Oi", vec![na_loja("t1")], 1000));
         assert!(fim.unwrap_err().contains("pedidos.json"));
         assert!(!caminho.exists());
     }
@@ -808,23 +973,23 @@ mod tests {
     #[test]
     fn o_que_saia_quando_o_dux_fechou_fica_incerto() {
         let pasta = Pasta::nova();
-        let antes = caixa(&pasta);
-        let (id, saidas) = criar_em(&antes, "Oi", vec![na_loja("t1"), na_loja("t2")]);
+        let mut antes = caixa(&pasta);
+        let (id, saidas) = criar_em(&mut antes, "Oi", vec![na_loja("t1"), na_loja("t2")]);
         let outro = &saidas[1].codigo;
-        antes.anotar(sem_publicar, |p| {
+        antes.anotar(|p| {
             p.resultado(&id, 1, outro, fim(EstadoEnvio::Enviado));
         });
         drop(antes);
 
-        let depois = caixa(&pasta);
-        let envios = na_tela(&depois, &id)["mensagens"][0]["envios"].clone();
+        let mut depois = caixa(&pasta);
+        let envios = na_tela(&depois.para_a_tela(), &id)["mensagens"][0]["envios"].clone();
         assert_eq!(envios[&id]["estado"], "incerto");
         assert_eq!(
             envios[&id]["motivo"],
             "O Dux fechou antes de saber se chegou."
         );
         assert_eq!(envios[outro]["estado"], "enviado");
-        let de_novo = depois.mudar(sem_publicar, |p| p.tentar(&id, 1, &id, &vivo("t1"), 2000));
+        let de_novo = depois.mudar(|p| p.tentar(&id, 1, &id, &vivo("t1"), 2000));
         assert!(de_novo.is_err());
     }
 
@@ -888,9 +1053,16 @@ mod tests {
         let (id, saidas) = pedidos.criar(sujo, vec![na_loja("t1")], 1000).unwrap();
         assert_eq!(
             saidas[0].texto,
-            format!("  Ação:\n[31mjá\nfim\n\n[pedido {id}-1, regras em ~/.config/dux/pedidos.md]")
+            format!(
+                "  Ação:\n[31mjá\nfim\n\n\n[pedido {id}-1, regras em ~/.config/dux/pedidos.md]"
+            )
         );
-        assert_eq!(pedidos.lista[0].mensagens[0].texto, "  Ação:\n[31mjá\nfim");
+        assert_eq!(
+            pedidos.lista[0].mensagens[0].texto,
+            "  Ação:\n[31mjá\nfim\n"
+        );
+        // A tabulação e o `\r` sozinho separam palavras.
+        assert_eq!(limpar("a\tb\rc\r\nd").unwrap(), "a b\nc\nd");
         for vazio in ["", " \r\n\t", "\u{1b}"] {
             assert!(pedidos.criar(vazio, vec![na_loja("t1")], 1000).is_err());
             assert!(pedidos.falar(&id, vazio, &BTreeMap::new(), 1000).is_err());
@@ -977,6 +1149,60 @@ mod tests {
         assert_eq!(pedidos.lista[0].destinos[0].terminal, "t8");
     }
 
+    /// A fechou, e o líder vivo da pasta dele é o B: o "Tentar de novo" do A aponta para o terminal do B.
+    #[test]
+    fn tentar_nao_repete_no_lider_que_ja_recebeu() {
+        for (do_b, repete) in [
+            (EstadoEnvio::Enviado, true),
+            (EstadoEnvio::Incerto, true),
+            (EstadoEnvio::Enviando, true),
+            (EstadoEnvio::Recusado, false),
+        ] {
+            let mut pedidos = Pedidos::default();
+            let dois = vec![na_loja("t1"), na_loja("t2")];
+            let (id, saidas) = pedidos.criar("Oi", dois, 1000).unwrap();
+            pedidos.resultado(&id, 1, &saidas[0].codigo, fim(EstadoEnvio::Recusado));
+            pedidos.resultado(&id, 1, &saidas[1].codigo, fim(do_b));
+            let antes = pedidos.clone();
+            let tentou = pedidos.tentar(&id, 1, &saidas[0].codigo, &vivo("t2"), 2000);
+            assert_eq!(tentou.is_err(), repete, "{do_b:?}");
+            if repete {
+                assert_eq!(tentou.unwrap_err(), "Este líder já recebeu esta mensagem.");
+                assert_eq!(pedidos, antes);
+            }
+        }
+    }
+
+    /// Os dois recusaram, só um foi reaberto, e a pessoa clica nos dois botões.
+    #[test]
+    fn dois_recusados_no_mesmo_lider_mandam_um() {
+        let mut pedidos = Pedidos::default();
+        let dois = vec![na_loja("t1"), na_loja("t2")];
+        let (id, saidas) = pedidos.criar("Oi", dois, 1000).unwrap();
+        let [a, b] = [0, 1].map(|i: usize| saidas[i].codigo.clone());
+        for codigo in [&a, &b] {
+            pedidos.resultado(&id, 1, codigo, fim(EstadoEnvio::Recusado));
+        }
+        let tentar = |p: &mut Pedidos, codigo: &str| p.tentar(&id, 1, codigo, &vivo("t9"), 2000);
+        assert_eq!(tentar(&mut pedidos, &a).unwrap().len(), 1);
+        assert!(tentar(&mut pedidos, &b).is_err());
+        // Se o primeiro também não chegou, o segundo pode ir.
+        pedidos.resultado(&id, 1, &a, fim(EstadoEnvio::Recusado));
+        assert_eq!(tentar(&mut pedidos, &b).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn falar_prefere_quem_ja_esta_no_terminal() {
+        let mut pedidos = Pedidos::default();
+        let dois = vec![na_loja("t1"), na_loja("t2")];
+        let (id, saidas) = pedidos.criar("Oi", dois, 1000).unwrap();
+        let vivos = saidas.iter().map(|s| (s.codigo.clone(), vivo("t2")));
+        let foram = pedidos.falar(&id, "E aí?", &vivos.collect(), 9000).unwrap();
+        let foram: Vec<_> = foram.iter().map(|s| (&s.codigo, &*s.terminal)).collect();
+        assert_eq!(foram, [(&saidas[1].codigo, "t2")]);
+        assert_eq!(pedidos.lista[0].destinos[0].terminal, "t1");
+    }
+
     #[test]
     fn visto_nunca_volta() {
         let mut pedidos = Pedidos::default();
@@ -991,13 +1217,10 @@ mod tests {
     #[test]
     fn sem_gravar_nada_muda() {
         let pasta = Pasta::nova();
-        let caixa = caixa(&pasta.join("dux"));
+        let mut caixa = caixa(&pasta.join("dux"));
         // Um arquivo no lugar da pasta `dux`.
         fs::write(pasta.join("dux"), "").unwrap();
-        let fim = caixa.mudar(
-            |_| panic!("publicou"),
-            |p| p.criar("Oi", vec![na_loja("t1")], 1000),
-        );
+        let fim = caixa.mudar(|p| p.criar("Oi", vec![na_loja("t1")], 1000));
         assert!(fim.unwrap_err().contains("salvar"));
         assert_eq!(caixa.para_a_tela()["lista"], json!([]));
         assert!(caixa.escrever_regras().unwrap_err().contains("regras"));
@@ -1008,26 +1231,24 @@ mod tests {
     fn um_resultado_vale_mesmo_sem_gravar() {
         let pasta = Pasta::nova();
         let dux = pasta.join("dux");
-        let caixa = caixa(&dux);
-        let (id, _) = criar_em(&caixa, "Oi", vec![na_loja("t1")]);
+        let mut caixa = caixa(&dux);
+        let (id, _) = criar_em(&mut caixa, "Oi", vec![na_loja("t1")]);
         fs::remove_dir_all(&dux).unwrap();
         fs::write(&dux, "").unwrap();
-        let publicados = Mutex::new(Vec::new());
-        let publicar = |v: Value| publicados.lock().unwrap().push(v["erro"].clone());
-        caixa.anotar(publicar, |p| {
-            p.resultado(&id, 1, &id, fim(EstadoEnvio::Enviado));
-        });
-        let envio = |c: &Caixa| na_tela(c, &id)["mensagens"][0]["envios"][&id]["estado"].clone();
+        let erro = |c: &Dentro| c.para_a_tela()["erro"].clone();
+        assert!(caixa.anotar(|p| p.resultado(&id, 1, &id, fim(EstadoEnvio::Enviado))));
+        assert!(erro(&caixa).as_str().unwrap().contains("salvar"));
+        let envio = |c: &Dentro| {
+            na_tela(&c.para_a_tela(), &id)["mensagens"][0]["envios"][&id]["estado"].clone()
+        };
         assert_eq!(envio(&caixa), "enviado");
         // O mesmo erro não se repete na tela.
-        caixa.anotar(publicar, |_| {});
+        assert!(!caixa.anotar(|_| {}));
         fs::remove_file(&dux).unwrap();
-        caixa.anotar(publicar, |_| {});
-        caixa.anotar(publicar, |_| {});
-        let publicados = publicados.lock().unwrap();
-        assert!(publicados[0].as_str().unwrap().contains("salvar"));
-        assert_eq!(publicados[1..], [Value::Null]);
-        assert_eq!(envio(&teste::caixa(&dux)), "enviado");
+        assert!(caixa.anotar(|_| {}));
+        assert_eq!(erro(&caixa), Value::Null);
+        assert!(!caixa.anotar(|_| {}));
+        assert_eq!(envio(&self::caixa(&dux)), "enviado");
     }
 
     #[test]
@@ -1071,83 +1292,133 @@ mod tests {
     }
 
     /// Uma caixa com um pedido para um líder dessa pasta, o código dele e onde ele grava.
-    fn com_projeto(pasta: &Path) -> (Caixa, String, PathBuf) {
-        let caixa = caixa(pasta);
+    fn com_projeto(pasta: &Path) -> (Dentro, String, PathBuf) {
+        let mut caixa = caixa(pasta);
         let loja = pasta.join("Padaria Ção");
         let respostas = loja.join(".herdr").join("pedidos");
         fs::create_dir_all(&respostas).unwrap();
-        let (id, _) = criar_em(&caixa, "Oi", vec![lider("t1", &loja)]);
+        let (id, _) = criar_em(&mut caixa, "Oi", vec![lider("t1", &loja)]);
         (caixa, id, respostas)
     }
 
+    fn gravar(arquivo: &Path, bytes: &[u8], em: f64) {
+        fs::write(arquivo, bytes).unwrap();
+        let hora = UNIX_EPOCH + Duration::from_secs_f64(em);
+        let arquivo = File::options().write(true).open(arquivo).unwrap();
+        arquivo.set_modified(hora).unwrap();
+    }
+
     /// Lê do disco e anota. Devolve quantas vezes publicou.
-    fn ler_e_anotar(caixa: &Caixa, runs: &Value) -> usize {
-        let lidas = ler_respostas(&caixa.a_procurar());
-        let vezes = Mutex::new(0);
-        caixa.anotar(
-            |_| *vezes.lock().unwrap() += 1,
-            |p| p.anotar_lidos(&lidas, runs),
-        );
-        vezes.into_inner().unwrap()
+    fn ler_e_anotar(caixa: &mut Dentro, runs: &Value) -> usize {
+        let lidas = ler_respostas(&caixa.pedidos.a_procurar());
+        let mudou = caixa.anotar(|p| {
+            p.anotar_respostas(lidas);
+            p.anotar_resumos(runs);
+        });
+        usize::from(mudou)
     }
 
     #[test]
     fn a_resposta_do_lider_entra_no_pedido() {
         let pasta = Pasta::nova();
-        let (caixa, id, respostas) = com_projeto(&pasta);
-        assert_eq!(ler_e_anotar(&caixa, &Value::Null), 0);
+        let (mut caixa, id, respostas) = com_projeto(&pasta);
+        assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 0);
         let arquivo = respostas.join(format!("{id}-1.md"));
-        let gravar = |texto: &str, em: f64| {
-            fs::write(&arquivo, texto).unwrap();
-            let hora = UNIX_EPOCH + Duration::from_secs_f64(em);
-            let arquivo = File::options().write(true).open(&arquivo).unwrap();
-            arquivo.set_modified(hora).unwrap();
-        };
+        let gravar = |texto: &str, em: f64| gravar(&arquivo, texto.as_bytes(), em);
         gravar("São 3 páginas.", 1_766_000_000.25);
         // Um código que ninguém conhece, uma mensagem que não existe e outro nome.
         for nome in ["zzzz-1.md".into(), format!("{id}-2.md"), format!("{id}.md")] {
             fs::write(respostas.join(nome), "de outro").unwrap();
         }
         let marca = format!("{id}-1");
-        let copia = |texto: &str, em: f64| json!({&marca: {"texto": texto, "em": em}});
-        assert_eq!(ler_e_anotar(&caixa, &Value::Null), 1);
+        let loja = pasta.join("Padaria Ção");
+        let copia =
+            |texto: &str, em: f64| json!({&marca: {"texto": texto, "pasta": *loja, "em": em}});
+        assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 1);
         let lida = copia("São 3 páginas.", 1_766_000_000.25);
-        assert_eq!(na_tela(&caixa, &id)["respostas"], lida);
+        assert_eq!(na_tela(&caixa.para_a_tela(), &id)["respostas"], lida);
 
         // Sem mudança, nada é gravado nem publicado.
         let json = pasta.join("pedidos.json");
         fs::remove_file(&json).unwrap();
-        assert_eq!(ler_e_anotar(&caixa, &Value::Null), 0);
+        assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 0);
         assert!(!json.exists());
 
         gravar("São 4.", 1_766_000_001.5);
-        assert_eq!(ler_e_anotar(&caixa, &Value::Null), 1);
+        assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 1);
         let nova = copia("São 4.", 1_766_000_001.5);
-        assert_eq!(na_tela(&caixa, &id)["respostas"], nova);
+        assert_eq!(na_tela(&caixa.para_a_tela(), &id)["respostas"], nova);
         // Pela metade ou apagado, fica a cópia.
         gravar("", 1_766_000_002.0);
-        assert_eq!(ler_e_anotar(&caixa, &Value::Null), 0);
+        assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 0);
         fs::remove_dir_all(pasta.join("Padaria Ção")).unwrap();
-        assert_eq!(ler_e_anotar(&caixa, &Value::Null), 0);
-        assert_eq!(na_tela(&caixa, &id)["respostas"], nova);
-        assert_eq!(na_tela(&teste::caixa(&pasta), &id)["respostas"], nova);
+        assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 0);
+        assert_eq!(na_tela(&caixa.para_a_tela(), &id)["respostas"], nova);
+        assert_eq!(
+            na_tela(&teste::caixa(&pasta).para_a_tela(), &id)["respostas"],
+            nova
+        );
     }
 
     #[test]
     fn resposta_grande_demais_diz_isso() {
         let pasta = Pasta::nova();
-        let (caixa, id, respostas) = com_projeto(&pasta);
+        let (mut caixa, id, respostas) = com_projeto(&pasta);
         let arquivo = respostas.join(format!("{id}-1.md"));
-        let lida = || na_tela(&caixa, &id)["respostas"][format!("{id}-1")]["texto"].clone();
-        fs::write(&arquivo, vec![b'a'; 256 * 1024]).unwrap();
-        ler_e_anotar(&caixa, &Value::Null);
-        assert_eq!(lida().as_str().unwrap().len(), 256 * 1024);
-        fs::write(&arquivo, vec![b'a'; 256 * 1024 + 1]).unwrap();
-        ler_e_anotar(&caixa, &Value::Null);
-        assert!(lida().as_str().unwrap().contains("256 KiB"));
-        fs::write(&arquivo, b"a\xffb").unwrap();
-        ler_e_anotar(&caixa, &Value::Null);
-        assert_eq!(lida(), "a\u{fffd}b");
+        let mut ler = |bytes: &[u8], em: f64| {
+            gravar(&arquivo, bytes, em);
+            ler_e_anotar(&mut caixa, &Value::Null);
+            let pedido = na_tela(&caixa.para_a_tela(), &id);
+            let lida = &pedido["respostas"][format!("{id}-1")]["texto"];
+            lida.as_str().unwrap().to_owned()
+        };
+        assert_eq!(ler(&[b'a'; 256 * 1024], 1.0).len(), 256 * 1024);
+        assert!(ler(&[b'a'; 256 * 1024 + 1], 2.0).contains("256 KiB"));
+        assert_eq!(ler(b"a\xffb", 3.0), "a\u{fffd}b");
+    }
+
+    /// A mesma hora é o mesmo arquivo: não se lê de novo.
+    #[test]
+    fn resposta_com_a_mesma_hora_nao_e_relida() {
+        let pasta = Pasta::nova();
+        let (mut caixa, id, respostas) = com_projeto(&pasta);
+        let arquivo = respostas.join(format!("{id}-1.md"));
+        gravar(&arquivo, b"Sim.", 1_766_000_000.25);
+        assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 1);
+        assert!(ler_respostas(&caixa.pedidos.a_procurar()).is_empty());
+        // Também depois de o Dux ser aberto de novo.
+        let aberta = self::caixa(&pasta);
+        assert!(ler_respostas(&aberta.pedidos.a_procurar()).is_empty());
+    }
+
+    #[test]
+    fn a_resposta_mais_nova_vale_mesmo_se_a_pasta_dela_sumiu() {
+        let pasta = Pasta::nova();
+        let mut caixa = caixa(&pasta);
+        let [loja, frente] = ["loja", "loja/frente"].map(|p| pasta.join(p));
+        let mut destino = lider("t1", &loja);
+        destino.pastas.push(frente.to_str().unwrap().into());
+        let (id, _) = criar_em(&mut caixa, "Oi", vec![destino]);
+        let escrever = |pasta: &Path, texto: &str, em: f64| {
+            let respostas = pasta.join(".herdr").join("pedidos");
+            fs::create_dir_all(&respostas).unwrap();
+            gravar(&respostas.join(format!("{id}-1.md")), texto.as_bytes(), em);
+        };
+        let mut ler = || {
+            ler_e_anotar(&mut caixa, &Value::Null);
+            let pedido = na_tela(&caixa.para_a_tela(), &id);
+            pedido["respostas"][format!("{id}-1")]["texto"].clone()
+        };
+        escrever(&loja, "velha", 1000.0);
+        escrever(&frente, "nova", 2000.0);
+        assert_eq!(ler(), "nova");
+        fs::remove_dir_all(&frente).unwrap();
+        assert_eq!(ler(), "nova");
+        // O mesmo arquivo gravado por cima vale, até com uma hora mais velha.
+        escrever(&frente, "corrigida", 1500.0);
+        assert_eq!(ler(), "corrigida");
+        escrever(&loja, "a última", 3000.0);
+        assert_eq!(ler(), "a última");
     }
 
     #[cfg(windows)]
@@ -1160,7 +1431,7 @@ mod tests {
         };
         for nivel in ["pedidos", ".herdr"] {
             let pasta = Pasta::nova();
-            let (caixa, id, respostas) = com_projeto(&pasta);
+            let (mut caixa, id, respostas) = com_projeto(&pasta);
             let fora = pasta.join("fora");
             fs::create_dir_all(fora.join("pedidos")).unwrap();
             for onde in [fora.clone(), fora.join("pedidos")] {
@@ -1173,14 +1444,59 @@ mod tests {
             fs::remove_dir_all(&trocada).unwrap();
             ligar(&trocada, &fora);
             assert!(respostas.join(format!("{id}-1.md")).exists());
-            assert_eq!(ler_e_anotar(&caixa, &Value::Null), 0, "{nivel}");
+            assert_eq!(ler_e_anotar(&mut caixa, &Value::Null), 0, "{nivel}");
         }
+    }
+
+    #[test]
+    fn arquivar_a_tarefa_nao_deixa_dois_resumos() {
+        let mut pedidos = Pedidos::default();
+        let id = com_um(&mut pedidos);
+        let run = |dir: &str| {
+            json!({"run": "vitrine", "dir": dir, "pedidos": [id],
+                "resumo": {"arquivo": "r", "texto": "Pronto.", "em": 1.5}})
+        };
+        let mut ficam = |runs: Value| {
+            pedidos.anotar_resumos(&runs);
+            let resumos = pedidos.lista[0].resumos.keys();
+            resumos.cloned().collect::<Vec<_>>()
+        };
+        let aberta = "C:\\Loja\\.herdr\\runs\\vitrine";
+        let arquivada = "c:/loja/.herdr/runs/_arquivo/Vitrine";
+        assert_eq!(ficam(json!([run(aberta)])), [aberta]);
+        assert_eq!(ficam(json!([run(arquivada)])), [arquivada]);
+        assert_eq!(ficam(json!([run(aberta)])), [aberta]);
+        // Uma tarefa nova com o nome da arquivada: são duas de verdade.
+        let duas = ficam(json!([run(aberta), run(arquivada)]));
+        assert_eq!(duas, [aberta, arquivada]);
+        // Outra tarefa, e uma pasta que só tem o mesmo nome.
+        for outra in [
+            "C:/loja/.herdr/runs/caixa",
+            "C:/_arquivo/loja/.herdr/runs/vitrine",
+        ] {
+            assert!(ficam(json!([run(outra)])).contains(&aberta.to_owned()));
+        }
+    }
+
+    /// O disco e as esperas dele não podem parar uma thread do Tokio.
+    #[tokio::test]
+    async fn a_caixa_nao_prende_o_tokio() {
+        let pasta = Pasta::nova();
+        let caixa = teste::caixa(&pasta);
+        let (soltar, preso) = std::sync::mpsc::channel::<()>();
+        let esperar = move |_: &mut Pedidos| {
+            let solto = preso.recv_timeout(Duration::from_secs(5));
+            assert!(solto.is_ok(), "o teste, na mesma thread, não andou");
+        };
+        tokio::join!(caixa.anotar(|_| {}, esperar), async {
+            soltar.send(()).unwrap()
+        });
     }
 
     #[test]
     fn o_resumo_da_tarefa_entra_no_pedido() {
         let pasta = Pasta::nova();
-        let (caixa, id, _) = com_projeto(&pasta);
+        let (mut caixa, id, _) = com_projeto(&pasta);
         let run = |dir: &str, pedidos: Value, texto: &str| {
             json!({"run": "vitrine", "dir": dir, "objetivo": "Trocar a vitrine", "pedidos": pedidos,
                 "resumo": {"arquivo": "r", "texto": texto, "em": 1766000000.5}})
@@ -1194,13 +1510,13 @@ mod tests {
             {"pedidos": [id], "resumo": {"texto": "x", "em": 1.0}},
             7,
         ]);
-        assert_eq!(ler_e_anotar(&caixa, &runs), 1);
+        assert_eq!(ler_e_anotar(&mut caixa, &runs), 1);
         let esperado = json!({"C:/r/vitrine": {"codigo": id, "titulo": "Trocar a vitrine",
             "texto": "Pronto.", "em": 1766000000.5}});
-        assert_eq!(na_tela(&caixa, &id)["resumos"], esperado);
-        assert_eq!(ler_e_anotar(&caixa, &runs), 0);
+        assert_eq!(na_tela(&caixa.para_a_tela(), &id)["resumos"], esperado);
+        assert_eq!(ler_e_anotar(&mut caixa, &runs), 0);
         // A worktree foi apagada.
-        assert_eq!(ler_e_anotar(&caixa, &json!([])), 0);
-        assert_eq!(na_tela(&caixa, &id)["resumos"], esperado);
+        assert_eq!(ler_e_anotar(&mut caixa, &json!([])), 0);
+        assert_eq!(na_tela(&caixa.para_a_tela(), &id)["resumos"], esperado);
     }
 }

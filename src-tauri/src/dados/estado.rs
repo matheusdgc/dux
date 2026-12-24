@@ -67,23 +67,23 @@ fn insistir<T>(tentar: impl Fn() -> io::Result<T>) -> io::Result<T> {
 
 /// O `estado.json` gravado, com o `recomecou` do `carregar`.
 pub fn carregar_estado(caminho: &Path) -> io::Result<EstadoDux> {
-    let (estado, recomecou) = carregar(caminho)?;
+    let (estado, copia) = carregar(caminho)?;
     Ok(EstadoDux {
-        recomecou,
+        recomecou: copia.is_some(),
         ..estado
     })
 }
 
-/// O que está gravado, e se recomeçou: um JSON inválido vira `<arquivo>.ruim` (o seguinte, `.ruim2`),
-/// para o próximo `salvar` não apagar o que havia nele. Com erro, o arquivo segue lá e pode estar bom:
+/// O que está gravado. Um JSON inválido vira `<arquivo>.ruim` (o seguinte, `.ruim2`), para o próximo
+/// `salvar` não apagar o que havia nele: recomeça do padrão e devolve também essa cópia. Com erro, o arquivo segue lá e pode estar bom:
 /// quem chama não deve salvar por cima.
-pub fn carregar<T: DeserializeOwned + Default>(caminho: &Path) -> io::Result<(T, bool)> {
+pub fn carregar<T: DeserializeOwned + Default>(caminho: &Path) -> io::Result<(T, Option<PathBuf>)> {
     let bytes = match insistir(|| fs::read(caminho)) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Default::default()),
         lido => lido?,
     };
     if let Ok(lido) = serde_json::from_slice(&bytes) {
-        return Ok((lido, false));
+        return Ok((lido, None));
     }
     let mut backup = vizinho(caminho, ".ruim");
     let mut n = 1;
@@ -92,7 +92,7 @@ pub fn carregar<T: DeserializeOwned + Default>(caminho: &Path) -> io::Result<(T,
         backup = vizinho(caminho, &format!(".ruim{n}"));
     }
     insistir(|| fs::rename(caminho, &backup))?;
-    Ok((T::default(), true))
+    Ok((T::default(), Some(backup)))
 }
 
 pub fn salvar<T: Serialize>(caminho: &Path, valor: &T) -> io::Result<()> {

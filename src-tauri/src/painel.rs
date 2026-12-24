@@ -6,11 +6,14 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, watch};
+use tokio::time::{Instant, timeout_at};
 
 use crate::comandos::Guarda;
 use crate::dados::estado::EstadoDux;
 use crate::dados::observador::observar_pasta;
-use crate::dados::pedidos::{Caixa, Pedidos, Saida, ler_respostas};
+use crate::dados::pedidos::{
+    AProcurar, Caixa, Lidas, Pedidos, Saida, Vezes, ler_por_disco, ler_respostas,
+};
 use crate::dados::projetos::{juntar, semear, tem_lider, tirar};
 use crate::dados::{scripts, seguir_limites, seguir_tarefas};
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
@@ -161,26 +164,27 @@ impl Painel {
     }
 
     /// Muda os pedidos, grava e emite. O que não deu para gravar não vale.
-    pub fn mudar_pedidos<T>(
+    pub async fn mudar_pedidos<T: Send + 'static>(
         &self,
         caixa: &Caixa,
         emitir: &impl Fn(&str, &Value),
-        mudar: impl FnOnce(&mut Pedidos) -> Result<T, String>,
+        mudar: impl FnOnce(&mut Pedidos) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
-        caixa.mudar(|v| self.publicar_pedidos(v, emitir), mudar)
+        let publicar = |v| self.publicar_pedidos(v, emitir);
+        caixa.mudar(publicar, mudar).await
     }
 
     /// Como `mudar_pedidos`, para o que vai sair: cada `Saida` do resultado já está gravada como
     /// `Enviando`, e ainda falta o `entregar` dela. Só a partir de um clique ou Enter da pessoa.
-    pub fn escrever_pedido<T>(
+    pub async fn escrever_pedido<T: Send + 'static>(
         &self,
         caixa: &Caixa,
         emitir: &impl Fn(&str, &Value),
-        mudar: impl FnOnce(&mut Pedidos) -> Result<T, String>,
+        mudar: impl FnOnce(&mut Pedidos) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         // Antes de tudo: sem elas, o líder não saberia onde responder.
-        caixa.escrever_regras()?;
-        let fim = self.mudar_pedidos(caixa, emitir, mudar)?;
+        caixa.escrever_regras().await?;
+        let fim = self.mudar_pedidos(caixa, emitir, mudar).await?;
         self.tarefas.notify_one();
         Ok(fim)
     }
@@ -190,22 +194,32 @@ impl Painel {
         let ligacao = &self.ligacao;
         let envio = ligacao.mandar(&saida.terminal, saida.created_ms, &saida.texto);
         let envio = envio.await;
-        caixa.anotar(
-            |v| self.publicar_pedidos(v, emitir),
-            |p| p.resultado(&saida.id, saida.n, &saida.codigo, envio),
-        );
+        let publicar = |v| self.publicar_pedidos(v, emitir);
+        let resultado =
+            move |p: &mut Pedidos| p.resultado(&saida.id, saida.n, &saida.codigo, envio);
+        caixa.anotar(publicar, resultado).await;
     }
 
     /// Copia para os pedidos as respostas no disco e os resumos da última leitura das tarefas.
-    async fn anotar_respostas(&self, caixa: &Caixa, emitir: &impl Fn(&str, &Value)) {
-        let procurar = caixa.a_procurar();
-        // Um disco que não responde prende só este laço.
-        let lidas = tauri::async_runtime::spawn_blocking(move || ler_respostas(&procurar)).await;
+    async fn anotar_respostas(
+        &self,
+        caixa: &Caixa,
+        vezes: &mut Vezes,
+        ler: impl Fn(&AProcurar) -> Lidas + Clone + Send + 'static,
+        emitir: &impl Fn(&str, &Value),
+    ) {
+        let publicar = |v| self.publicar_pedidos(v, emitir);
         let runs = self.atual.lock().unwrap().tarefas["runs"].clone();
-        caixa.anotar(
-            |v| self.publicar_pedidos(v, emitir),
-            |p| p.anotar_lidos(&lidas.unwrap_or_default(), &runs),
-        );
+        caixa
+            .anotar(publicar, move |p| p.anotar_resumos(&runs))
+            .await;
+        let mut leituras = ler_por_disco(caixa.a_procurar().await, vezes, ler);
+        let prazo = Instant::now() + scripts::LIMITE;
+        while let Ok(Some(lidas)) = timeout_at(prazo, leituras.join_next()).await {
+            let lidas = lidas.unwrap_or_default();
+            let anotar = |p: &mut Pedidos| p.anotar_respostas(lidas);
+            caixa.anotar(publicar, anotar).await;
+        }
     }
 
     fn publicar_pedidos(&self, pedidos: Value, emitir: &impl Fn(&str, &Value)) {
@@ -220,7 +234,7 @@ impl Painel {
         fontes: &Fontes,
         emitir: impl Fn(&str, &Value),
     ) {
-        caixa.mostrar(|v| self.publicar_pedidos(v, &emitir));
+        caixa.mostrar(|v| self.publicar_pedidos(v, &emitir)).await;
         let ouvir_pastas = {
             let _vez = self.mudando.lock().unwrap();
             let estado = guarda.estado();
@@ -271,13 +285,16 @@ impl Painel {
         };
         let vez = &scripts::VezDeDatar::default();
         let ler_runs = |pastas: Vec<String>| async move {
-            scripts::runs_por(&fontes.herdr_runs, &pastas, &caixa.codigos(), vez).await
+            let pedidos = caixa.codigos().await;
+            scripts::runs_por(&fontes.herdr_runs, &pastas, &pedidos, vez).await
         };
         let leu_tarefas = Notify::new();
         let respostas = async {
+            let mut vezes = Vezes::default();
             loop {
                 leu_tarefas.notified().await;
-                self.anotar_respostas(caixa, &emitir).await;
+                self.anotar_respostas(caixa, &mut vezes, ler_respostas, &emitir)
+                    .await;
             }
         };
         tokio::join!(
@@ -315,6 +332,8 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     use std::time::Duration;
 
     use tokio::time::{sleep, timeout};
@@ -322,7 +341,7 @@ mod tests {
     use super::*;
     use crate::dados::estado::salvar;
     use crate::dados::pedidos::Vivo;
-    use crate::dados::pedidos::teste::{caixa, lider, na_tela};
+    use crate::dados::pedidos::teste::{caixa, copia, lider, marcas, na_tela};
     use crate::dados::projetos::{acrescentar, devolver, tirar};
     use crate::dados::teste::Pasta;
     use crate::hc::ligacao::teste::{falso, registro};
@@ -681,7 +700,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         };
         let dois = vec![lider("t1", &pasta), lider("t2", &pasta)];
         let criar = painel.escrever_pedido(&caixa, &emitir, |p| p.criar("Oi", dois, 1000));
-        let (id, saidas) = criar.unwrap();
+        let (id, saidas) = criar.await.unwrap();
         assert_eq!(estados(&vistos.borrow()[0]), ["enviando", "enviando"]);
         assert!(registro(&pasta).is_empty(), "mandou antes da hora");
         assert!(pasta.join("regras/pedidos.md").exists());
@@ -694,7 +713,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             painel.entregar(&caixa, &emitir, b)
         );
         assert_eq!(receberam(&pasta), ["t2"]);
-        let pedido = na_tela(&caixa, &id);
+        let pedido = na_tela(&caixa.para_a_tela(), &id);
         assert_eq!(estados(&pedido), ["recusado", "enviado"]);
         assert_eq!(vistos.borrow().len(), 3);
         assert_eq!(vistos.borrow()[2], pedido);
@@ -714,7 +733,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             let emitir = |_: &str, _: &Value| panic!("emitiu");
             let um = vec![lider("t1", &pasta)];
             let fim = painel.escrever_pedido(&caixa, &emitir, |p| p.criar("Oi", um, 1000));
-            assert!(fim.unwrap_err().contains(preso), "{preso}");
+            assert!(fim.await.unwrap_err().contains(preso), "{preso}");
             assert_eq!(caixa.para_a_tela()["lista"], json!([]));
             assert!(registro(&pasta).is_empty());
         }
@@ -728,13 +747,14 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let emitir = |_: &str, _: &Value| {};
         let um = vec![lider("t1", &pasta)];
         let criar = painel.escrever_pedido(&caixa, &emitir, |p| p.criar("Oi", um, 1000));
-        let (id, mut saidas) = criar.unwrap();
+        let (id, mut saidas) = criar.await.unwrap();
         painel.entregar(&caixa, &emitir, saidas.remove(0)).await;
         // O líder foi reaberto em outro terminal.
         let vivo = vivo_em("t2");
         let clique = async || {
-            let tentar = |p: &mut Pedidos| p.tentar(&id, 1, &id, &vivo, 2000);
-            let saidas = painel.escrever_pedido(&caixa, &emitir, tentar)?;
+            let (id, vivo) = (id.clone(), vivo.clone());
+            let tentar = move |p: &mut Pedidos| p.tentar(&id, 1, &id, &vivo, 2000);
+            let saidas = painel.escrever_pedido(&caixa, &emitir, tentar).await?;
             for saida in saidas {
                 painel.entregar(&caixa, &emitir, saida).await;
             }
@@ -744,7 +764,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         assert!(a.is_ok() && b.is_err(), "{a:?} {b:?}");
         assert!(clique().await.is_err(), "mandou de novo o que chegou");
         assert_eq!(receberam(&pasta), ["t2"]);
-        assert_eq!(estados(&na_tela(&caixa, &id)), ["enviado"]);
+        assert_eq!(estados(&na_tela(&caixa.para_a_tela(), &id)), ["enviado"]);
     }
 
     /// Do disco à tela: a resposta gravada antes de abrir, a que chega depois e o resumo da tarefa.
@@ -759,12 +779,13 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             ..Default::default()
         };
         salvar(&pasta.join("estado.json"), &estado).unwrap();
+        let nela = lider("t1", &loja);
         let criar = |p: &mut Pedidos| {
-            let (id, _) = p.criar("Oi", vec![lider("t1", &loja)], 1000)?;
+            let (id, _) = p.criar("Oi", vec![nela], 1000)?;
             p.falar(&id, "E aí?", &[(id.clone(), vivo_em("t1"))].into(), 9000)?;
             Ok(id)
         };
-        let id = caixa(&pasta).mudar(|_| {}, criar).unwrap();
+        let id = caixa(&pasta).mudar(|_| {}, criar).await.unwrap();
         fs::write(respostas.join(format!("{id}-1.md")), "São 3.").unwrap();
 
         let foto = json!({"channel": 5, "seq": 1, "terminals": []});
@@ -789,9 +810,64 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         .await;
         // Nada saiu sozinho: as duas mensagens que estavam saindo ficaram como estão.
         assert!(receberam(&pasta).is_empty());
-        let pedido = na_tela(&caixa(&pasta), &id);
+        let pedido = na_tela(&caixa(&pasta).para_a_tela(), &id);
         assert_eq!(estados(&pedido), ["incerto"]);
         assert_eq!(pedido["respostas"].as_object().unwrap().len(), 2);
+    }
+
+    /// Um disco de rede que caiu: as respostas dos outros chegam, e ele não prende uma thread por leitura.
+    #[tokio::test]
+    async fn um_disco_preso_nao_prende_as_outras_respostas() {
+        let pasta = Pasta::nova();
+        let painel = Painel::novo(falso(&pasta, json!({})));
+        let caixa = caixa(&pasta);
+        const REDE: &str = "//servidor/times/loja";
+        let pastas = ["C:/projetos/loja", REDE, "//servidor/times/doca"];
+        let destinos = pastas.map(|p| lider(p, Path::new(p))).into();
+        let criar = |p: &mut Pedidos| p.criar("Oi", destinos, 1000);
+        let (_, saidas) = caixa.mudar(|_| {}, criar).await.unwrap();
+
+        let (soltar, preso) = std::sync::mpsc::channel::<()>();
+        let preso = Arc::new(Mutex::new(preso));
+        let presas = Arc::new(AtomicUsize::new(0));
+        let na_rede = presas.clone();
+        let ler = move |procurar: &AProcurar| {
+            if procurar.contains_key(REDE) {
+                na_rede.fetch_add(1, SeqCst);
+                _ = preso.lock().unwrap().recv();
+            }
+            let marcas = procurar.values().flat_map(marcas);
+            marcas.map(|m| (m.clone(), copia("Sim."))).collect()
+        };
+        let emitir = |_: &str, _: &Value| {};
+        let quantas = || {
+            let respostas = &painel.atual().pedidos["lista"][0]["respostas"];
+            respostas.as_object().map_or(0, |r| r.len())
+        };
+        let mut vezes = Vezes::default();
+        tokio::join!(
+            painel.anotar_respostas(&caixa, &mut vezes, ler.clone(), &emitir),
+            async {
+                ate("a resposta do disco bom", || quantas() == 1).await;
+                tokio::time::pause();
+                tokio::time::advance(scripts::LIMITE).await;
+                tokio::time::resume();
+            }
+        );
+        // As leituras seguintes não esperam nem prendem mais uma.
+        for _ in 0..3 {
+            let leitura = painel.anotar_respostas(&caixa, &mut vezes, ler.clone(), &emitir);
+            let fim = timeout(Duration::from_secs(5), leitura).await;
+            assert!(fim.is_ok(), "esperou o disco preso");
+        }
+        assert_eq!(presas.load(SeqCst), 1);
+        // O disco voltou.
+        drop(soltar);
+        while quantas() < saidas.len() {
+            painel
+                .anotar_respostas(&caixa, &mut vezes, ler.clone(), &emitir)
+                .await;
+        }
     }
 
     /// O runtime do Tauri exige `Send`.

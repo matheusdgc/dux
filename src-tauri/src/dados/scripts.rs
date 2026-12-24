@@ -14,7 +14,7 @@ use tokio::time::timeout;
 use crate::hc::ligacao::Resposta;
 use crate::processo::comando;
 
-const LIMITE: Duration = Duration::from_secs(20);
+pub const LIMITE: Duration = Duration::from_secs(20);
 /// A primeira leitura do dia leva uns 30 s, e parar no meio perde tudo: o cache só é gravado no fim.
 const LIMITE_USO: Duration = Duration::from_secs(120);
 

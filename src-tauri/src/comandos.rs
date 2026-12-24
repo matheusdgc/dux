@@ -439,17 +439,12 @@ pub async fn salvar_rascunho(
     mudar_pedidos(app, guardar).await
 }
 
-/// Fora das threads do Tokio, porque lê e grava arquivos.
 async fn mudar_pedidos(
     app: AppHandle,
     mudar: impl FnOnce(&mut Pedidos) -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
-    let mudar = move || {
-        let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
-        painel.mudar_pedidos(&caixa, &emissor(&app), mudar)
-    };
-    let fim = tauri::async_runtime::spawn_blocking(mudar).await;
-    fim.map_err(|e| e.to_string())?
+    let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
+    painel.mudar_pedidos(&caixa, &emissor(&app), mudar).await
 }
 
 /// Grava o que vai sair e começa os envios, um por líder e ao mesmo tempo, sem esperar por eles.
@@ -457,20 +452,17 @@ async fn escrever_pedido<T: Send + 'static>(
     app: AppHandle,
     mudar: impl FnOnce(&mut Pedidos) -> Result<(T, Vec<Saida>), String> + Send + 'static,
 ) -> Result<T, String> {
-    let escrever = move || {
-        let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
-        let (fim, saidas) = painel.escrever_pedido(&caixa, &emissor(&app), mudar)?;
-        for saida in saidas {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
-                painel.entregar(&caixa, &emissor(&app), saida).await;
-            });
-        }
-        Ok(fim)
-    };
-    let fim = tauri::async_runtime::spawn_blocking(escrever).await;
-    fim.map_err(|e| e.to_string())?
+    let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
+    let emitir = emissor(&app);
+    let (fim, saidas) = painel.escrever_pedido(&caixa, &emitir, mudar).await?;
+    for saida in saidas {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
+            painel.entregar(&caixa, &emissor(&app), saida).await;
+        });
+    }
+    Ok(fim)
 }
 
 /// Como o painel fala com a tela.
