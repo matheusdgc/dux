@@ -752,6 +752,62 @@ describe("um cartão", () => {
     expect(cartao("Mensagem 1").queryByText("Separei os vasos.")).toBeNull();
   });
 
+  test("fechado, toda resposta não lida aparece, na ordem das mensagens e com a mensagem a que responde", async () => {
+    const duas = (um: number, dois: number, visto: number) => pedido({
+      mensagens: [mensagem(1, 1_000_000, ["r8d3"]), mensagem(2, 1_010_000, ["r8d3"])], visto,
+      respostas: { "r8d3-2": { texto: "Dois.", em: dois }, "r8d3-1": { texto: "Um.", em: um } },
+    });
+    const vistas = () => [...central().getByRole("group", { name: "loja (CTO)" }).querySelectorAll(".retorno")].map((e) => e.textContent).filter((t) => t!.startsWith("Resposta"));
+    const { chegam, emitir } = await montar({ lista: [duas(1050, 1020, 1020)] });
+    // A de uma mensagem anterior chegou depois da última, que já foi lida.
+    expect(vistas()).toEqual(["Resposta a “Mensagem 1” Um."]);
+    await chegam([duas(1050, 1020, 0)]);
+    expect(vistas()).toEqual(["Resposta a “Mensagem 1” Um.", "Resposta a “Mensagem 2” Dois."]);
+    await emitir("tarefas", { runs: [vitrine()], lido_em: SEG });
+    expect(vistas()).toHaveLength(2);
+    await chegam([duas(1050, 1020, 1020)]);
+    expect(vistas()).toEqual(["Resposta a “Mensagem 1” Um."]);
+    // Lidas, só a da última mensagem, e só sem uma tarefa mais nova.
+    await chegam([duas(1050, 1020, 1050)]);
+    expect(vistas()).toEqual([]);
+    await emitir("tarefas", { runs: [], lido_em: SEG });
+    expect(vistas()).toEqual(["Resposta Dois."]);
+  });
+
+  test("um cartão aberto fecha ao ser concluído: uma resposta que vem depois pode ser vista", async () => {
+    const um = pedido({ respostas: { "r8d3-1": { texto: "Feito.", em: 1010 } }, visto: 1010 });
+    const { chegam, de } = await montar({ lista: [um] });
+    await clicar("Mensagem 1");
+    await clicar("Concluir: Mensagem 1");
+    const tarde = { ...um, concluido: AGORA, respostas: { "r8d3-1": { texto: "Feito, com fotos.", em: 1050 } } };
+    await chegam([tarde]);
+    await clicar("Mostrar: pedidos concluídos");
+    expect(botao("Mensagem 1").getAttribute("aria-expanded")).toBe("false");
+    await clicar("Mensagem 1");
+    expect(ultimo(de("ver_pedido"))).toEqual({ id: "r8d3", ate: 1050 });
+  });
+
+  test.each([["cortado", 90, 1], ["que cabe", 60, 0]])("um título %s, sem mais nada: Mostrar tudo só quando ele esconde algo", async (_, inteira, quantos) => {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private mediu: () => void) {}
+      observe(el: Element) { if (el.matches("h3 .cortado")) this.mediu(); }
+      unobserve() {}
+      disconnect() {}
+    });
+    const altura = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(inteira);
+    const visivel = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(60);
+    try {
+      await montar({ lista: [pedido()] });
+      expect(central().queryAllByRole("button", { name: "Mostrar tudo: Mensagem 1" })).toHaveLength(quantos);
+      await clicar("Mensagem 1");
+      expect(central().queryAllByRole("button", { name: "Mostrar menos: Mensagem 1" })).toHaveLength(quantos);
+    } finally {
+      altura.mockRestore();
+      visivel.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("uma resposta que chega com o cartão aberto é marcada junto da hora dela, até ser vista", async () => {
     const um = pedido({ mensagens: [mensagem(1, 1_000_000, ["r8d3"]), mensagem(2, 1_030_000, ["r8d3"])], respostas: { "r8d3-1": { texto: "Um.", em: 1010 } }, visto: 1010 });
     const { chegam } = await montar({ lista: [um] });

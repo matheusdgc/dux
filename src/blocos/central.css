@@ -152,6 +152,11 @@
   white-space: pre-line;
 }
 
+/* O título, como o resto do que se lê. */
+.bloco .do-pedido .alto > h3 > button {
+  max-width: min(100%, 70ch);
+}
+
 /* "Mostrar tudo", alinhado com o texto que ele abre. 8px: a folga de um botão quieto, igual em todo espaço. */
 .do-pedido .rodape > button {
   margin-inline-start: calc(-8px - var(--traco));

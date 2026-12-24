@@ -1,5 +1,5 @@
 /** Um pedido da Central: o que a pessoa mandou, o que cada líder respondeu e as tarefas que ele abriu. */
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { ha, quando } from "../regras/datas";
 import { norm, roleLabel } from "../regras/painel";
@@ -104,14 +104,19 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
 
   const mensagens = pedido.mensagens.filter((m) => m.envios[codigo]);
   const recusadas = mensagens.filter((m) => m.envios[codigo].estado === "recusado");
-  const respostas = mensagens.flatMap((m) => pedido.respostas[`${codigo}-${m.n}`] ?? []);
+  const respostas = mensagens.flatMap((m) => {
+    const r = pedido.respostas[`${codigo}-${m.n}`];
+    return r ? [{ ...r, a: m }] : [];
+  });
   const copias = Object.entries(pedido.resumos).filter(([, c]) => c.codigo === codigo);
   const guardadas = copias.filter(([dir]) => !todosRuns?.some((r) => r.dir === dir));
   // Uma pasta fora do ar não diz nada sobre as tarefas dela.
   const alcancou = (dir: string) => !ausentes.some((p) => norm(dir).startsWith(`${norm(p)}/`));
   const vistos: Copia[] = [...respostas, ...copias.map(([, c]) => c)];
   const mudou = Math.max(...mensagens.map((m) => m.em), ...vistos.map((c) => c.em * 1000), ...runs.map((r) => r.mtime * 1000));
-  const ultima = respostas[respostas.length - 1];
+  // Fechado: tudo o que a pessoa não leu. Já lida, só a última, e só enquanto uma tarefa não souber mais que ela.
+  const ultima = respostas[respostas.length - 1], naoLidas = respostas.filter((r) => r.em > pedido.visto);
+  const aVista = naoLidas.length ? naoLidas : respostas.slice(-1).filter(({ em }) => runs.every((r) => r.mtime <= em));
   const delas = [...runs].sort((a, b) => b.mtime - a.mtime);
 
   // O de uma tarefa fica junto dela, menos a pergunta, que fica junto do botão.
@@ -155,7 +160,9 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
       ))}
       {!recusadas.length && verPedido && <div className="botoes">{verPedido}</div>}
       {erro && <Aviso titulo="Não deu para tentar de novo" erro={erro} />}
-      {!aberto && ultima && (ultima.em > pedido.visto || runs.every((r) => r.mtime <= ultima.em)) && <Cortado quem="Resposta" texto={semCodigo(ultima.texto)} />}
+      {!aberto && aVista.map((r) => (
+        <Cortado key={r.a.n} quem={aVista.length > 1 || r !== ultima ? `Resposta a “${curto(r.a.texto)}”` : "Resposta"} texto={semCodigo(r.texto)} />
+      ))}
       {delas.map((r) => (
         <Tarefa key={r.dir} run={r} chave={`${pedido.id}|${r.dir}`} time={nome} lider={lider} acima={delas.length > 1 ? undefined : varios ? estado : doCartao} dito={dito} abre={aberto} sozinha={partes.flatMap((p) => p.runs).length === 1} />
       ))}
@@ -223,7 +230,15 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
   const trava = useRef(false);
   const motivo = useId();
   const texto = pedido.mensagens[0].texto, titulo = curto(texto), concluido = pedido.concluido !== null;
-  const temMais = pedido.mensagens.length > 1 || partes.some((p) => p.runs.length) || [pedido.respostas, pedido.resumos].some((o) => Object.keys(o).length);
+  // Medido, e não pela conta das letras: quantas cabem em três linhas depende da janela e da letra.
+  const [cortou, setCortou] = useState(false);
+  const medir = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const tamanho = new ResizeObserver(() => setCortou(el.scrollHeight > el.clientHeight + 1));
+    tamanho.observe(el);
+    return () => tamanho.disconnect();
+  }, []);
+  const temMais = cortou || pedido.mensagens.length > 1 || partes.some((p) => p.runs.length) || [pedido.respostas, pedido.resumos].some((o) => Object.keys(o).length);
   const abertas = partes.flatMap((p) => (p.lider ? [{ ...p, lider: p.lider }] : []));
   const semQuem = !conexao?.ok ? `${SEM_CONEXAO}.`
     : abertas.length ? undefined
@@ -244,8 +259,11 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
     concluirPedido(id, !concluido).then(() => {
       setErro(undefined);
       avisar(concluido ? `O pedido “${titulo}” voltou para a lista.` : `Pedido “${titulo}” concluído. Ele está em Concluídos.`);
+      if (concluido) return;
+      // Fechar também marca como visto. Aberto entre os concluídos, o que chegasse depois nunca deixaria de ser "Novo".
+      if (aberto) alternar();
       // Se falhar, ele só continua "Novo".
-      if (!concluido && novo) verPedido(id, ate).catch(() => {});
+      else if (novo) verPedido(id, ate).catch(() => {});
     }, (e) => setErro(String(e))).finally(() => { trava.current = false; });
   }
 
@@ -253,7 +271,7 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
     <li className="tarefa do-pedido" data-chave={id} data-pedido={id} tabIndex={-1}>
       <div className="linha">
         <div className="alto">
-          <h3><button type="button" aria-expanded={aberto} onClick={alternar}>{aberto ? <span className="fala">{texto}</span> : <span className="cortado">{comeco(texto)}</span>}</button></h3>
+          <h3><button type="button" aria-expanded={aberto} onClick={alternar}>{aberto ? <span className="fala">{texto}</span> : <span ref={medir} className="cortado">{comeco(texto)}</span>}</button></h3>
           <Estado texto={cartao.estado} />
         </div>
         {aberto && <Conversa pedido={pedido} partes={partes} />}
