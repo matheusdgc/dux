@@ -1,4 +1,4 @@
-//! O único arquivo próprio do Dux: `%APPDATA%\dux\estado.json`.
+//! O `estado.json` e como o Dux lê e grava os arquivos dele, em `%APPDATA%\dux`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -64,16 +65,25 @@ fn insistir<T>(tentar: impl Fn() -> io::Result<T>) -> io::Result<T> {
     tentar()
 }
 
-/// O estado gravado. Um JSON inválido vira `estado.json.ruim` (o seguinte, `.ruim2`), para o
-/// próximo `salvar` não apagar o que havia nele. Com erro, o arquivo segue lá e pode estar bom:
+/// O `estado.json` gravado, com o `recomecou` do `carregar`.
+pub fn carregar_estado(caminho: &Path) -> io::Result<EstadoDux> {
+    let (estado, recomecou) = carregar(caminho)?;
+    Ok(EstadoDux {
+        recomecou,
+        ..estado
+    })
+}
+
+/// O que está gravado, e se recomeçou: um JSON inválido vira `<arquivo>.ruim` (o seguinte, `.ruim2`),
+/// para o próximo `salvar` não apagar o que havia nele. Com erro, o arquivo segue lá e pode estar bom:
 /// quem chama não deve salvar por cima.
-pub fn carregar(caminho: &Path) -> io::Result<EstadoDux> {
+pub fn carregar<T: DeserializeOwned + Default>(caminho: &Path) -> io::Result<(T, bool)> {
     let bytes = match insistir(|| fs::read(caminho)) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(EstadoDux::default()),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Default::default()),
         lido => lido?,
     };
-    if let Ok(estado) = serde_json::from_slice(&bytes) {
-        return Ok(estado);
+    if let Ok(lido) = serde_json::from_slice(&bytes) {
+        return Ok((lido, false));
     }
     let mut backup = vizinho(caminho, ".ruim");
     let mut n = 1;
@@ -82,21 +92,22 @@ pub fn carregar(caminho: &Path) -> io::Result<EstadoDux> {
         backup = vizinho(caminho, &format!(".ruim{n}"));
     }
     insistir(|| fs::rename(caminho, &backup))?;
-    Ok(EstadoDux {
-        recomecou: true,
-        ..Default::default()
-    })
+    Ok((T::default(), true))
+}
+
+pub fn salvar<T: Serialize>(caminho: &Path, valor: &T) -> io::Result<()> {
+    trocar(caminho, &serde_json::to_vec_pretty(valor)?)
 }
 
 /// Grava num `.tmp` e renomeia: uma queda no meio não deixa um arquivo pela metade. Um chamador
 /// por vez, porque o `.tmp` é um só.
-pub fn salvar(caminho: &Path, e: &EstadoDux) -> io::Result<()> {
+pub fn trocar(caminho: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(pasta) = caminho.parent() {
         fs::create_dir_all(pasta)?;
     }
     let tmp = vizinho(caminho, ".tmp");
     let mut arquivo = File::create(&tmp)?;
-    arquivo.write_all(&serde_json::to_vec_pretty(e)?)?;
+    arquivo.write_all(bytes)?;
     arquivo.sync_all()?;
     drop(arquivo);
     insistir(|| fs::rename(&tmp, caminho))
@@ -106,6 +117,7 @@ pub fn salvar(caminho: &Path, e: &EstadoDux) -> io::Result<()> {
 mod tests {
     use serde_json::json;
 
+    use super::carregar_estado as carregar;
     use super::*;
     use crate::dados::teste::Pasta;
 

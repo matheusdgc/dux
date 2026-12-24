@@ -87,7 +87,7 @@ pub fn herdr_uso() -> PathBuf {
 /// Os modelos que os times podem usar, como o `herdr-models list --json` os dá.
 pub async fn modelos() -> Result<Value, ErroScript> {
     let script = caminho("HERDR_MODELS_CMD", "herdr-models");
-    ler_json(&script, &["list", "--json"], LIMITE).await
+    ler_json(&script, &["list", "--json"], &[], LIMITE).await
 }
 
 /// Responde a uma tarefa segurada. Só a partir de um clique da pessoa.
@@ -97,21 +97,23 @@ pub async fn escolher(terminal: &str, em: f64, escolha: Escolha) -> Resposta {
 
 /// O uso e os limites de cada modelo.
 pub async fn uso_por(script: &Path) -> Result<Value, ErroScript> {
-    ler_json(script, &[], LIMITE_USO).await
+    ler_json(script, &[], &[], LIMITE_USO).await
 }
 
 /// As tarefas seguradas antes do limite do modelo.
 pub async fn pendentes_por(script: &Path) -> Result<Value, ErroScript> {
-    ler_json(script, &["pendentes"], LIMITE).await
+    ler_json(script, &["pendentes"], &[], LIMITE).await
 }
 
 /// Quem está datando os relatórios. Uma leitura presa num disco que caiu não solta a vez.
 pub type VezDeDatar = Arc<Mutex<()>>;
 
-/// `runs`: as tarefas dos times, como o `herdr-runs` as dá. `ausentes`: as `pastas` que não existem.
+/// `runs`: as tarefas dos times, como o `herdr-runs` as dá, com as destes `pedidos` mesmo que antigas.
+/// `ausentes`: as `pastas` que não existem.
 pub async fn runs_por(
     script: &Path,
     pastas: &[String],
+    pedidos: &[String],
     vez: &VezDeDatar,
 ) -> Result<Value, ErroScript> {
     // O herdr-runs lê `--archive` e `--restore` como ordens de mover pastas: só passa pasta que existe.
@@ -121,7 +123,8 @@ pub async fn runs_por(
         .filter(|p| !p.is_empty())
         .partition(|p| Path::new(p).is_absolute() && Path::new(p).is_dir());
     // Mesmo sem nenhuma: ele lê sempre as worktrees.
-    let runs = ler_json(script, &existem, LIMITE).await?;
+    let variaveis = [("HERDR_RUNS_PEDIDOS", &*pedidos.join(","))];
+    let runs = ler_json(script, &existem, &variaveis, LIMITE).await?;
     let runs = datar(runs, vez, datar_relatorios).await;
     Ok(json!({"runs": runs, "ausentes": ausentes}))
 }
@@ -206,7 +209,7 @@ async fn tentar_escolher(
     }
     // shortcut: o pedido ainda pode mudar entre esta leitura e a gravação; só fecha quando o herdr-uso conferir o `em`.
     let args = [&["escolher", terminal], &resposta[..]].concat();
-    desfecho(rodar(script, &args, LIMITE).await.map(drop))
+    desfecho(rodar(script, &args, &[], LIMITE).await.map(drop))
 }
 
 /// O que se sabe depois de chamar o script que grava.
@@ -239,13 +242,23 @@ fn template_valido(nome: &str) -> bool {
         && nome.chars().all(|c| minuscula(c) || c == '-')
 }
 
-async fn ler_json(script: &Path, args: &[&str], limite: Duration) -> Result<Value, ErroScript> {
-    let saida = rodar(script, args, limite).await?;
+async fn ler_json(
+    script: &Path,
+    args: &[&str],
+    variaveis: &[(&str, &str)],
+    limite: Duration,
+) -> Result<Value, ErroScript> {
+    let saida = rodar(script, args, variaveis, limite).await?;
     serde_json::from_slice(&saida).map_err(|e| ErroScript::Json(e.to_string()))
 }
 
 /// Roda o script e devolve o que ele escreveu no stdout.
-async fn rodar(script: &Path, args: &[&str], limite: Duration) -> Result<Vec<u8>, ErroScript> {
+async fn rodar(
+    script: &Path,
+    args: &[&str],
+    variaveis: &[(&str, &str)],
+    limite: Duration,
+) -> Result<Vec<u8>, ErroScript> {
     if !script.is_file() {
         return Err(ErroScript::NaoEncontrado);
     }
@@ -254,6 +267,7 @@ async fn rodar(script: &Path, args: &[&str], limite: Duration) -> Result<Vec<u8>
         .arg(script)
         .args(args)
         .env("PYTHONUTF8", "1")
+        .envs(variaveis.iter().copied())
         .stdin(Stdio::null());
     // No estouro, o `output` é largado e leva o processo junto (`kill_on_drop`).
     let saida = timeout(limite, python.output())
@@ -312,14 +326,26 @@ print(json.dumps(sys.argv[1:], ensure_ascii=False))";
 
         let vez = VezDeDatar::default();
         // Sem nenhuma, ele roda assim mesmo: o herdr-runs lê sempre as worktrees.
-        let lido = runs_por(&script, &ruins, &vez).await.unwrap();
+        let lido = runs_por(&script, &ruins, &[], &vez).await.unwrap();
         assert!(rodou(&script));
         // As que ficaram de fora vão junto, para a tela dizer.
         let faltam: Vec<_> = ruins.iter().filter(|p| !p.is_empty()).collect();
         assert_eq!(lido, json!({"runs": [], "ausentes": faltam}));
         let todas = [&ruins[..], std::slice::from_ref(&boa)].concat();
-        let lido = runs_por(&script, &todas, &vez).await.unwrap();
+        let lido = runs_por(&script, &todas, &[], &vez).await.unwrap();
         assert_eq!(lido, json!({"runs": [boa], "ausentes": faltam}));
+    }
+
+    #[tokio::test]
+    async fn os_codigos_dos_pedidos_vao_ao_herdr_runs() {
+        let pasta = Pasta::nova();
+        let codigo = "import json, os\nprint(json.dumps([os.environ['HERDR_RUNS_PEDIDOS']]))";
+        let script = falso(&pasta, codigo);
+        for (pedidos, visto) in [(&["p7k2", "m4x9"][..], "p7k2,m4x9"), (&[], "")] {
+            let pedidos: Vec<_> = pedidos.iter().map(|p| p.to_string()).collect();
+            let lido = runs_por(&script, &[], &pedidos, &VezDeDatar::default()).await;
+            assert_eq!(lido.unwrap()["runs"], json!([visto]));
+        }
     }
 
     #[tokio::test]
@@ -350,7 +376,7 @@ print(json.dumps(sys.argv[1:], ensure_ascii=False))";
         ]);
         let script = falso(&pasta, &format!("print(r'''{runs}''')"));
 
-        let lido = runs_por(&script, &[], &VezDeDatar::default())
+        let lido = runs_por(&script, &[], &[], &VezDeDatar::default())
             .await
             .unwrap();
         let mut espera = runs.clone();
@@ -398,7 +424,7 @@ print(json.dumps(sys.argv[1:], ensure_ascii=False))";
         let pasta = Pasta::nova();
         let script = falso(&pasta, codigo);
         let pastas = [pasta.to_str().unwrap().to_owned()];
-        runs_por(&script, &pastas, &VezDeDatar::default())
+        runs_por(&script, &pastas, &[], &VezDeDatar::default())
             .await
             .unwrap_err()
     }
@@ -425,7 +451,7 @@ print(json.dumps(sys.argv[1:], ensure_ascii=False))";
     async fn script_ausente() {
         let pasta = Pasta::nova();
         let pastas = [pasta.to_str().unwrap().to_owned()];
-        let erro = runs_por(&pasta.join("nada.py"), &pastas, &VezDeDatar::default()).await;
+        let erro = runs_por(&pasta.join("nada.py"), &pastas, &[], &VezDeDatar::default()).await;
         assert!(matches!(erro, Err(ErroScript::NaoEncontrado)), "{erro:?}");
     }
 
@@ -464,7 +490,7 @@ open(sys.argv[0] + '.terminou', 'w').close()";
         para_em(
             20,
             &script,
-            runs_por(&script, &pastas, &VezDeDatar::default()),
+            runs_por(&script, &pastas, &[], &VezDeDatar::default()),
         )
         .await;
         std::thread::sleep(Duration::from_secs(4));
@@ -639,7 +665,7 @@ open(sys.argv[0] + '.gravou', 'a').write(' '.join(sys.argv[1:]) + ';')
     async fn scripts_reais() {
         let pastas = [env!("CARGO_MANIFEST_DIR").to_owned()];
         for pastas in [&pastas[..], &[]] {
-            let lido = runs_por(&herdr_runs(), pastas, &VezDeDatar::default())
+            let lido = runs_por(&herdr_runs(), pastas, &[], &VezDeDatar::default())
                 .await
                 .unwrap();
             assert!(lido["runs"].is_array());

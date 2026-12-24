@@ -9,11 +9,13 @@ use tokio::sync::mpsc;
 
 /// O maior ritmo dos avisos.
 const INTERVALO: Duration = Duration::from_millis(500);
-/// De quanto em quanto tempo `observar` procura um `.herdr/runs` que nasceu, sumiu ou voltou. Só olha se as
+/// O que os times gravam em cada projeto: as tarefas e as respostas aos pedidos.
+const VIGIADAS: [&str; 2] = [".herdr/runs", ".herdr/pedidos"];
+/// De quanto em quanto tempo `observar` procura uma das `VIGIADAS` que nasceu, sumiu ou voltou. Só olha se as
 /// pastas existem: vigiar os pais delas traria os eventos do projeto inteiro.
 const REVISAO: Duration = Duration::from_secs(5);
 
-/// Avisa quando algo muda no `.herdr/runs` de uma das pastas ou de uma frente dela (subpasta com
+/// Avisa quando algo muda nas `VIGIADAS` de uma das pastas ou de uma frente dela (subpasta com
 /// `.herdr/team.md`). Ao voltar, já está vigiando. Para quando o `Receiver` é largado.
 pub fn observar(pastas: Vec<PathBuf>) -> mpsc::Receiver<()> {
     observar_a_cada(REVISAO, move || alvos(&pastas))
@@ -67,7 +69,7 @@ fn observar_a_cada(
     rx
 }
 
-/// Os `.herdr/runs` que existem agora.
+/// As `VIGIADAS` que existem agora.
 fn alvos(pastas: &[PathBuf]) -> BTreeSet<PathBuf> {
     let mut alvos = BTreeSet::new();
     for pasta in pastas.iter().filter(|p| p.is_absolute()) {
@@ -75,8 +77,9 @@ fn alvos(pastas: &[PathBuf]) -> BTreeSet<PathBuf> {
         let frentes = filhas
             .map(|f| f.path())
             .filter(|f| f.join(".herdr/team.md").is_file());
-        alvos.extend(frentes.map(|f| f.join(".herdr/runs")));
-        alvos.insert(pasta.join(".herdr/runs"));
+        for projeto in frentes.chain([pasta.clone()]) {
+            alvos.extend(VIGIADAS.map(|v| projeto.join(v)));
+        }
     }
     alvos.retain(|a| a.is_dir());
     alvos
@@ -190,6 +193,21 @@ mod tests {
         assert!(quieto, "avisou de fora das tarefas");
         fs::write(solta.join(".herdr/team.md"), "area: x").unwrap();
         assert!(avisou(&mut rx).await, "a frente nova");
+    }
+
+    #[tokio::test]
+    async fn a_resposta_a_um_pedido_avisa() {
+        let loja = Pasta::nova();
+        let marketing = loja.join("marketing");
+        for projeto in [&*loja, &marketing] {
+            fs::create_dir_all(projeto.join(".herdr/pedidos")).unwrap();
+        }
+        fs::write(marketing.join(".herdr/team.md"), "area: marketing").unwrap();
+        let mut rx = observar_rapido(vec![loja.to_path_buf()]);
+        for projeto in [&*loja, &marketing] {
+            fs::write(projeto.join(".herdr/pedidos/p7k2-1.md"), "x").unwrap();
+            assert!(avisou(&mut rx).await, "{}", projeto.display());
+        }
     }
 
     /// A pasta das pausas: do disco ao aviso em até 2 s, exista ela ou não quando o Dux abre.

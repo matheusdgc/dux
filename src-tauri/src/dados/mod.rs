@@ -2,6 +2,7 @@
 
 pub mod estado;
 pub mod observador;
+pub mod pedidos;
 pub mod projetos;
 pub mod scripts;
 
@@ -24,6 +25,11 @@ const RELER_LIMITES: Duration = Duration::from_secs(5 * 60);
 /// Em segundos, com a fração: o `mtime` das tarefas também a tem.
 pub fn agora() -> f64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_secs_f64()
+}
+
+/// Em ms, como o `created_ms` dos terminais.
+pub fn agora_ms() -> u64 {
+    (agora() * 1000.0) as u64
 }
 
 fn ou_erro(lido: Result<Value, ErroScript>) -> Value {
@@ -185,6 +191,13 @@ pub fn pasta_core(
         )
     };
     core.map(PathBuf::from).or_else(padrao)
+}
+
+/// Onde ficam os arquivos do Dux. Numa versão de desenvolvimento, `DUX_DADOS` troca a pasta, para um
+/// teste não mexer nos da pessoa.
+pub fn pasta_dux(var: impl Fn(&str) -> Option<OsString>, config: PathBuf) -> PathBuf {
+    let outra = var("DUX_DADOS").filter(|d| cfg!(debug_assertions) && !d.is_empty());
+    outra.map_or_else(|| config.join("dux"), PathBuf::from)
 }
 
 #[cfg(test)]
@@ -637,5 +650,22 @@ else:
         );
         assert_eq!(com(&[], Some("/config")), Some("/config/herdr-core".into()));
         assert_eq!(com(&[], None), None);
+    }
+
+    #[test]
+    fn onde_ficam_os_dados() {
+        let com = |valor: Option<&str>| {
+            let var = |nome: &str| valor.filter(|_| nome == "DUX_DADOS").map(OsString::from);
+            pasta_dux(var, "/roaming".into())
+        };
+        for normal in [None, Some("")] {
+            assert_eq!(com(normal), PathBuf::from("/roaming/dux"));
+        }
+        // O app publicado nunca sai da pasta da pessoa.
+        let outra = match cfg!(debug_assertions) {
+            true => "/teste",
+            false => "/roaming/dux",
+        };
+        assert_eq!(com(Some("/teste")), PathBuf::from(outra));
     }
 }

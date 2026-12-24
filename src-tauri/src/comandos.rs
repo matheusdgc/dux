@@ -1,5 +1,6 @@
 //! Os comandos que a interface chama, e o estado do Dux que eles dividem.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -10,13 +11,14 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::webview::Color;
-use tauri::{AppHandle, Emitter, State, Theme, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 use tokio::time::sleep;
 
-use crate::dados::agora;
-use crate::dados::estado::{EstadoDux, carregar, salvar, textos};
+use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
+use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
 use crate::dados::projetos::devolver;
 use crate::dados::scripts::{self, Escolha};
+use crate::dados::{agora, agora_ms};
 use crate::hc::ligacao::{Pedido, Resposta};
 use crate::hc::sessao::{Alvo, Fim, Sessoes};
 use crate::hc::terminais::Terminal;
@@ -65,7 +67,7 @@ pub struct EstadoInicial {
 impl Guarda {
     /// Lê o arquivo. Se não der, o app funciona com o padrão e todo pedido de gravação devolve o erro.
     pub fn abrir(caminho: PathBuf) -> Guarda {
-        let lido = carregar(&caminho).map_err(|e| {
+        let lido = carregar_estado(&caminho).map_err(|e| {
             let onde = caminho.display();
             format!("Não deu para ler {onde}: {e}. Nada será salvo até o Dux ser aberto de novo.")
         });
@@ -359,8 +361,7 @@ pub async fn tirar_projeto(
     guarda: State<'_, Guarda>,
     pasta: String,
 ) -> Result<(), String> {
-    let agora_ms = (agora() * 1000.0) as u64;
-    painel.tirar_projeto(&guarda, &emissor(&app), &pasta, agora_ms)
+    painel.tirar_projeto(&guarda, &emissor(&app), &pasta, agora_ms())
 }
 
 /// O "Desfazer" do `tirar_projeto`.
@@ -372,6 +373,104 @@ pub async fn devolver_projeto(
     pasta: String,
 ) -> Result<(), String> {
     painel.mudar_projetos(&guarda, &emissor(&app), |e| devolver(e, &pasta))
+}
+
+/// Um pedido novo aos líderes marcados: a tela só chama a partir de um clique ou Enter. Devolve o `id`
+/// assim que ele está gravado; cada envio aparece depois em `dux://pedidos`. Com erro, nada saiu.
+#[tauri::command]
+pub async fn enviar_pedido(
+    app: AppHandle,
+    texto: String,
+    destinos: Vec<NovoDestino>,
+) -> Result<String, String> {
+    escrever_pedido(app, move |p| p.criar(&texto, destinos, agora_ms())).await
+}
+
+/// "Falar deste pedido": a mensagem seguinte, só para os líderes em `vivos`, por código. Só a partir de
+/// um clique ou Enter. Responde como o `enviar_pedido`.
+#[tauri::command]
+pub async fn falar_do_pedido(
+    app: AppHandle,
+    id: String,
+    texto: String,
+    vivos: BTreeMap<String, Vivo>,
+) -> Result<(), String> {
+    let falar = move |p: &mut Pedidos| p.falar(&id, &texto, &vivos, agora_ms()).map(|s| ((), s));
+    escrever_pedido(app, falar).await
+}
+
+/// O "Tentar de novo" de uma mensagem recusada. Só a partir de um clique.
+#[tauri::command]
+pub async fn tentar_envio(
+    app: AppHandle,
+    id: String,
+    n: u32,
+    codigo: String,
+    vivo: Vivo,
+) -> Result<(), String> {
+    let tentar = move |p: &mut Pedidos| {
+        p.tentar(&id, n, &codigo, &vivo, agora_ms())
+            .map(|s| ((), s))
+    };
+    escrever_pedido(app, tentar).await
+}
+
+#[tauri::command]
+pub async fn concluir_pedido(app: AppHandle, id: String, concluido: bool) -> Result<(), String> {
+    mudar_pedidos(app, move |p| p.concluir(&id, concluido, agora_ms())).await
+}
+
+/// A pessoa abriu o cartão, com tudo até `ate`: o maior `em` das respostas e dos resumos nele.
+#[tauri::command]
+pub async fn ver_pedido(app: AppHandle, id: String, ate: f64) -> Result<(), String> {
+    mudar_pedidos(app, move |p| p.ver(&id, ate)).await
+}
+
+#[tauri::command]
+pub async fn salvar_rascunho(
+    app: AppHandle,
+    texto: String,
+    para: Vec<String>,
+) -> Result<(), String> {
+    let guardar = move |p: &mut Pedidos| {
+        p.rascunho = Rascunho { texto, para };
+        Ok(())
+    };
+    mudar_pedidos(app, guardar).await
+}
+
+/// Fora das threads do Tokio, porque lê e grava arquivos.
+async fn mudar_pedidos(
+    app: AppHandle,
+    mudar: impl FnOnce(&mut Pedidos) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    let mudar = move || {
+        let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
+        painel.mudar_pedidos(&caixa, &emissor(&app), mudar)
+    };
+    let fim = tauri::async_runtime::spawn_blocking(mudar).await;
+    fim.map_err(|e| e.to_string())?
+}
+
+/// Grava o que vai sair e começa os envios, um por líder e ao mesmo tempo, sem esperar por eles.
+async fn escrever_pedido<T: Send + 'static>(
+    app: AppHandle,
+    mudar: impl FnOnce(&mut Pedidos) -> Result<(T, Vec<Saida>), String> + Send + 'static,
+) -> Result<T, String> {
+    let escrever = move || {
+        let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
+        let (fim, saidas) = painel.escrever_pedido(&caixa, &emissor(&app), mudar)?;
+        for saida in saidas {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let (painel, caixa) = (app.state::<Painel>(), app.state::<Caixa>());
+                painel.entregar(&caixa, &emissor(&app), saida).await;
+            });
+        }
+        Ok(fim)
+    };
+    let fim = tauri::async_runtime::spawn_blocking(escrever).await;
+    fim.map_err(|e| e.to_string())?
 }
 
 /// Como o painel fala com a tela.
@@ -504,6 +603,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::dados::estado::carregar_estado as carregar;
     use crate::dados::teste::Pasta;
 
     const DECIMO: Duration = Duration::from_millis(100);

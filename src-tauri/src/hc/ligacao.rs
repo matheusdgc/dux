@@ -13,11 +13,17 @@ use tokio::time::{Instant, sleep, timeout};
 use super::conexao::{ErroHc, HcConexao, conectar, nao_abriu};
 use super::dialogo::{self, limpo};
 use super::terminais::ler_terminal;
+use crate::dados::agora_ms;
+use crate::dados::pedidos::{Envio, EstadoEnvio};
 use crate::processo::comando;
 
 pub const PRAZO: Duration = Duration::from_secs(10);
 /// O hc só aperta a tecla 3 s depois de a pessoa parar de digitar naquele terminal.
 const PRAZO_TECLA: Duration = Duration::from_secs(20);
+/// O hc espera até 60 s por um rascunho da pessoa naquele terminal.
+const PRAZO_ENVIO: Duration = Duration::from_secs(90);
+/// Quantas vezes conferir o líder de novo se ele muda de estado antes de o hc digitar.
+const TENTATIVAS: u32 = 3;
 /// Quanto a tela tem para mudar depois da tecla, e de quanto em quanto tempo olhar.
 const ESPERA_TELA: Duration = Duration::from_secs(1);
 const PASSO: Duration = Duration::from_millis(200);
@@ -31,6 +37,10 @@ const CONTINUA_ABERTA: &str =
 const MAIS_PERGUNTAS: &str = "Resposta enviada. O agente tem mais perguntas: continue no terminal.";
 
 const PERMISSAO: &str = "Permissão se responde no terminal.";
+
+const LIDER_FECHOU: &str = "Este líder fechou.";
+const LIDER_ESPERA: &str = "O líder está esperando você.";
+const ENVIO_INCERTO: &str = "Não deu para saber se o pedido chegou. Confira no terminal.";
 
 /// O programa `hc`.
 pub struct Nucleo {
@@ -355,6 +365,80 @@ impl Ligacao {
             incerto: false,
             motivo: aviso.map(Into::into),
         })
+    }
+
+    /// Digita o `texto` no líder e aperta Enter. Só a partir de um clique ou Enter da pessoa, e uma vez
+    /// só: quem chama não repete um envio `Incerto`. Um líder num diálogo, com erro ou sem status não
+    /// recebe nada, porque o texto responderia ao que está na tela. `terminal` é o endereço, não o nome.
+    pub async fn mandar(&self, terminal: &str, created_ms: Option<u64>, texto: &str) -> Envio {
+        let fim = self.tentar_mandar(terminal, created_ms, texto).await;
+        let (estado, motivo) = match fim {
+            Ok(()) => (EstadoEnvio::Enviado, None),
+            Err((estado, motivo)) => (estado, Some(motivo)),
+        };
+        Envio {
+            estado,
+            motivo,
+            em: agora_ms(),
+        }
+    }
+
+    async fn tentar_mandar(
+        &self,
+        terminal: &str,
+        created_ms: Option<u64>,
+        texto: &str,
+    ) -> Result<(), (EstadoEnvio, String)> {
+        let recusar = |motivo: String| (EstadoEnvio::Recusado, motivo);
+        let nada_saiu = |e: ErroHc| recusar(nao_digitou(&e).unwrap_or_else(|| e.to_string()));
+        // Uma conexão só deste envio, que pode esperar mais de um minuto: a dos comandos cai quando uma
+        // leitura esgota o prazo, e levaria o envio junto.
+        let hc = self.nucleo.conectar(false).await.map_err(nada_saiu)?;
+        for _ in 0..TENTATIVAS {
+            let registro = self.registro(&hc, terminal).await.map_err(nada_saiu)?;
+            let lider = ler_terminal(&registro)
+                .filter(|t| t.address == terminal && t.created_ms == created_ms)
+                .filter(|t| t.state == "live")
+                .ok_or_else(|| recusar(LIDER_FECHOU.into()))?;
+            let mut params = json!({"terminal": terminal, "text": texto});
+            match lider.status.as_deref().filter(|_| !lider.lost) {
+                Some(status @ ("idle" | "working")) => params["if"] = json!(status),
+                // O hc não sabe conferir este, mas recusa sozinho um líder que entrou num diálogo.
+                Some("done") => {}
+                Some("blocked") => return Err(recusar(LIDER_ESPERA.into())),
+                Some("error") => {
+                    let motivo = "O líder parou com um erro. Veja no terminal.";
+                    return Err(recusar(motivo.into()));
+                }
+                _ => {
+                    let motivo = "O líder não está pronto. Veja no terminal.";
+                    return Err(recusar(motivo.into()));
+                }
+            }
+            match self.pedir(&hc, "terminal.send", params, PRAZO_ENVIO).await {
+                Ok(_) => return Ok(()),
+                Err(ErroHc::Rpc { kind, .. }) if kind == "status_mismatch" => {}
+                Err(e) => {
+                    let incerto = || (EstadoEnvio::Incerto, ENVIO_INCERTO.into());
+                    return Err(nao_digitou(&e).map_or_else(incerto, recusar));
+                }
+            }
+        }
+        let motivo = "O líder mudou de estado antes de receber o pedido. Tente de novo.";
+        Err(recusar(motivo.into()))
+    }
+}
+
+/// Por que o hc não digitou nada, se é certo que não digitou. Outro erro pode ter vindo depois do texto.
+fn nao_digitou(e: &ErroHc) -> Option<String> {
+    let ErroHc::Rpc { kind, .. } = e else {
+        return None;
+    };
+    match kind.as_str() {
+        "not_found" | "finished" => Some(LIDER_FECHOU.into()),
+        "blocked" => Some(LIDER_ESPERA.into()),
+        "invalid_params" | "cancelled" => Some(e.to_string()),
+        _ => None,
     }
 }
 
@@ -867,6 +951,197 @@ mod tests {
         assert!(!depois.enviado);
         assert!(depois.motivo.unwrap().contains("não é mais esta"));
         assert_eq!(teclas(&pasta), ["1"]);
+    }
+
+    /// O registro de um líder vivo, com este status.
+    fn lider(status: Value) -> Value {
+        json!({"address": "t1", "state": "live", "created_ms": 5, "status": status, "records": {}})
+    }
+
+    fn estado(nome: &str) -> Value {
+        lider(json!({"state": nome}))
+    }
+
+    fn foi() -> Value {
+        json!({"result": {"started": true, "status": {"state": "working"}, "turn": 4}})
+    }
+
+    fn erro_rpc(kind: &str) -> Value {
+        json!({"error": {"code": -32000, "message": "não deu", "data": {"kind": kind}}})
+    }
+
+    /// Manda "Oi" ao `t1` criado em 5, e devolve também os `terminal.send` que o hc recebeu.
+    async fn mandar(roteiro: Value) -> (EstadoEnvio, Option<String>, Vec<Value>) {
+        let pasta = Pasta::nova();
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        let envio = ligacao.mandar("t1", Some(5), "Oi").await;
+        assert!(envio.em > 1_700_000_000_000);
+        (envio.estado, envio.motivo, envios(&pasta))
+    }
+
+    fn envios(pasta: &Pasta) -> Vec<Value> {
+        let linhas = registro(pasta);
+        let envios = linhas
+            .iter()
+            .filter_map(|l| l.strip_prefix("terminal.send "));
+        envios.map(|e| serde_json::from_str(e).unwrap()).collect()
+    }
+
+    #[tokio::test]
+    async fn manda_uma_vez_ao_lider_pronto() {
+        let base = json!({"terminal": "t1", "text": "Oi"});
+        for status in ["idle", "working", "done"] {
+            let mut esperado = base.clone();
+            // O hc só confere estes dois.
+            if status != "done" {
+                esperado["if"] = json!(status);
+            }
+            let roteiro = json!({"terminais": {"t1": estado(status)}, "envios": [foi()]});
+            let fim = mandar(roteiro).await;
+            let certo = (EstadoEnvio::Enviado, None, vec![esperado]);
+            assert_eq!(fim, certo, "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn lider_que_nao_pode_receber_nao_recebe() {
+        const NAO_PRONTO: &str = "O líder não está pronto. Veja no terminal.";
+        let mudar = |campo: &str, valor: Value| {
+            let mut registro = estado("idle");
+            registro[campo] = valor;
+            registro
+        };
+        let filho = json!({"a": {"state": "blocked", "kind": "permission", "msg": "Bash"}});
+        let casos = [
+            (estado("blocked"), LIDER_ESPERA),
+            // O pedido de permissão é de um filho dele, mas o diálogo é na mesma tela.
+            (mudar("records", filho), LIDER_ESPERA),
+            (
+                estado("error"),
+                "O líder parou com um erro. Veja no terminal.",
+            ),
+            (lider(Value::Null), NAO_PRONTO),
+            (estado("starting"), NAO_PRONTO),
+            (mudar("reason", json!("lost")), NAO_PRONTO),
+            (mudar("created_ms", json!(6)), LIDER_FECHOU),
+            (mudar("created_ms", Value::Null), LIDER_FECHOU),
+            (mudar("state", json!("finished")), LIDER_FECHOU),
+            (mudar("address", json!("t2")), LIDER_FECHOU),
+        ];
+        for (registro, motivo) in casos {
+            let roteiro = json!({"terminais": {"t1": registro}, "envios": [foi()]});
+            let fim = mandar(roteiro).await;
+            let certo = (EstadoEnvio::Recusado, Some(motivo.into()), vec![]);
+            assert_eq!(fim, certo, "{registro}");
+        }
+        let (estado, motivo, envios) = mandar(json!({"terminais": {}, "envios": [foi()]})).await;
+        assert_eq!((estado, envios), (EstadoEnvio::Recusado, vec![]));
+        assert_eq!(motivo.unwrap(), LIDER_FECHOU);
+    }
+
+    /// Mudou de estado entre a leitura e a digitação: confere de novo, e o que vale é o estado novo.
+    #[tokio::test]
+    async fn lider_que_muda_antes_de_o_hc_digitar() {
+        let mudou = |depois: &str| {
+            let mut envio = erro_rpc("status_mismatch");
+            envio["depois"] = estado(depois);
+            envio
+        };
+        let roteiro =
+            |envios: Vec<Value>| json!({"terminais": {"t1": estado("idle")}, "envios": envios});
+        let vistos = |envios: &[Value]| {
+            let vistos = envios.iter().map(|e| e["if"].as_str().map(str::to_owned));
+            vistos.collect::<Vec<_>>()
+        };
+        let (idle, working) = (Some("idle".to_owned()), Some("working".to_owned()));
+
+        let fim = mandar(roteiro(vec![mudou("working"), mudou("done"), foi()])).await;
+        assert_eq!((fim.0, fim.1), (EstadoEnvio::Enviado, None));
+        assert_eq!(vistos(&fim.2), [idle.clone(), working, None]);
+
+        // Abriu um diálogo: o texto não pode cair nele.
+        let fim = mandar(roteiro(vec![mudou("blocked"), foi()])).await;
+        assert_eq!(fim.1.as_deref(), Some(LIDER_ESPERA));
+        assert_eq!((fim.0, fim.2.len()), (EstadoEnvio::Recusado, 1));
+
+        let fim = mandar(roteiro(vec![mudou("idle")])).await;
+        assert_eq!(
+            (fim.0, vistos(&fim.2)),
+            (EstadoEnvio::Recusado, vec![idle; 3])
+        );
+        assert!(fim.1.unwrap().contains("mudou"));
+    }
+
+    /// Só é recusa se o hc não chegou a digitar. No resto, tentar de novo poderia repetir o pedido.
+    #[tokio::test]
+    async fn erro_do_hc_ao_mandar() {
+        for (kind, estado_do_envio, motivo) in [
+            ("blocked", EstadoEnvio::Recusado, LIDER_ESPERA),
+            ("finished", EstadoEnvio::Recusado, LIDER_FECHOU),
+            ("not_found", EstadoEnvio::Recusado, LIDER_FECHOU),
+            ("cancelled", EstadoEnvio::Recusado, "não deu"),
+            ("invalid_params", EstadoEnvio::Recusado, "não deu"),
+            ("unavailable", EstadoEnvio::Incerto, ENVIO_INCERTO),
+            ("", EstadoEnvio::Incerto, ENVIO_INCERTO),
+        ] {
+            let roteiro = json!({"terminais": {"t1": estado("idle")}, "envios": [erro_rpc(kind)]});
+            let (fim, dito, envios) = mandar(roteiro).await;
+            assert_eq!((fim, envios.len()), (estado_do_envio, 1), "{kind}");
+            assert!(dito.unwrap().contains(motivo), "{kind}");
+        }
+    }
+
+    #[tokio::test]
+    async fn conexao_que_cai_ao_mandar() {
+        for (cai, fim, envios) in [
+            ("terminal.get", EstadoEnvio::Recusado, 0),
+            ("terminal.send", EstadoEnvio::Incerto, 1),
+        ] {
+            let roteiro = json!({"terminais": {"t1": estado("idle")}, "envios": [foi()],
+                "fim_apos": cai, "mudo": cai});
+            let (estado, motivo, mandados) = mandar(roteiro).await;
+            assert_eq!((estado, mandados.len()), (fim, envios), "{cai}");
+            assert!(motivo.is_some(), "{cai}");
+        }
+        let pasta = Pasta::nova();
+        fs::write(pasta.join("parado"), "").unwrap();
+        let ligacao = Ligacao::nova(falso(&pasta, json!({})));
+        let envio = ligacao.mandar("t1", Some(5), "Oi").await;
+        assert_eq!(envio.estado, EstadoEnvio::Recusado);
+        assert!(envio.motivo.unwrap().contains("parado"));
+        assert_eq!(registro(&pasta), ["server status"], "ligou o core");
+    }
+
+    /// O hc espera a pessoa terminar o que digita lá; a conexão dos comandos segue livre enquanto isso.
+    #[tokio::test]
+    async fn envio_sem_resposta_e_incerto_aos_90_s() {
+        let pasta = Pasta::nova();
+        let roteiro = json!({"terminais": {"t1": estado("idle")}, "envios": [foi()],
+            "mudo": "terminal.send", "telas": {"": NADA}});
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        let passar_o_prazo = async {
+            let saiu = async {
+                while envios(&pasta).is_empty() {
+                    sleep(PASSO).await;
+                }
+            };
+            timeout(PRAZO_TECLA, saiu).await.expect("não mandou");
+            let comandos = ligacao.conexao().await.unwrap();
+            assert_eq!(ligacao.ler_tela("t1", 1).await.unwrap(), NADA);
+            tokio::time::pause();
+            let antes = Instant::now();
+            // Aos poucos: o relógio parado não anda sozinho com um processo aberto.
+            tokio::time::advance(Duration::from_secs(80)).await;
+            tokio::time::advance(Duration::from_secs(10)).await;
+            (comandos, antes)
+        };
+        let mandar = async { (ligacao.mandar("t1", Some(5), "Oi").await, Instant::now()) };
+        let ((envio, fim), (comandos, antes)) = tokio::join!(mandar, passar_o_prazo);
+        assert_eq!(envio.estado, EstadoEnvio::Incerto);
+        assert_eq!(envio.motivo.as_deref(), Some(ENVIO_INCERTO));
+        assert!(fim - antes > Duration::from_secs(80), "desistiu antes");
+        assert_eq!(envios(&pasta).len(), 1);
+        assert!(!*comandos.fechada().borrow(), "derrubou a dos comandos");
     }
 
     #[tokio::test]

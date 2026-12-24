@@ -15,6 +15,9 @@ Uso: python falso_hc.py '<roteiro JSON>' [connect | server status]. Chaves do ro
   telas:      {"": tela inicial, tecla: a tela depois dela}: responde terminal.read e terminal.keys;
               tecla ausente não muda a tela
   registros:  igual a `telas`, com o registro do terminal: responde terminal.get
+  terminais:  {endereço: registro}: responde terminal.get pelo endereço; quem não está aqui dá not_found
+  envios:     um por terminal.send, na ordem, e o último vale para os seguintes: {"result"|"error": ...}.
+              Com `depois`, este é o registro do terminal em `terminais` dali em diante
   atraso:     segundos até a tela e o registro mudarem depois da tecla
   attaches:   um por terminal.attach, na ordem: {"resposta": {"result"|"error": ...}, "depois": quadros
               como os de `antes`}, e então `depois mandado` no registro. Sem eco: só o CLOSE volta, vazio
@@ -110,6 +113,24 @@ def responder_terminal(pedido):
     return {"result": {"turn": 0, "status": None}}
 
 
+terminais = roteiro.get("terminais")
+envios = list(roteiro.get("envios", []))
+
+
+def responder_envio(pedido):
+    """A resposta de terminal.get, por `terminais`, ou de terminal.send, por `envios`."""
+    endereco = pedido["params"].get("terminal")
+    if pedido["method"] == "terminal.get" and terminais is not None:
+        if endereco in terminais:
+            return {"result": terminais[endereco]}
+        return {"error": {"code": -32000, "message": "não existe", "data": {"kind": "not_found"}}}
+    if pedido["method"] != "terminal.send" or not envios:
+        return None
+    envio = dict(envios.pop(0) if len(envios) > 1 else envios[0])
+    terminais[endereco] = envio.pop("depois", terminais[endereco])
+    return envio
+
+
 creditado = 0
 attaches = list(roteiro.get("attaches", []))
 faltam, credito = 0, 256 * 1024
@@ -168,7 +189,7 @@ while True:
             inundar()
         continue
     if resposta is None:
-        resposta = responder_terminal(pedido)
+        resposta = responder_envio(pedido) or responder_terminal(pedido)
     if pedido["method"] == roteiro.get("mudo"):
         if roteiro.get("fim_apos") == pedido["method"]:
             sys.exit(0)

@@ -10,6 +10,7 @@ use tokio::sync::{Notify, watch};
 use crate::comandos::Guarda;
 use crate::dados::estado::EstadoDux;
 use crate::dados::observador::observar_pasta;
+use crate::dados::pedidos::{Caixa, Pedidos, Saida, ler_respostas};
 use crate::dados::projetos::{juntar, semear, tem_lider, tirar};
 use crate::dados::{scripts, seguir_limites, seguir_tarefas};
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
@@ -24,6 +25,8 @@ pub struct EstadoAtual {
     pub limites: Value,
     /// Os projetos que a pessoa tirou da lista.
     pub tirados: Value,
+    /// Os pedidos da pessoa aos líderes: `{lista, rascunho, erro}`.
+    pub pedidos: Value,
 }
 
 /// Um laço que a pessoa pode acordar.
@@ -157,13 +160,67 @@ impl Painel {
         self.publicar("dux://tirados", tirados, |a| &mut a.tirados, emitir);
     }
 
+    /// Muda os pedidos, grava e emite. O que não deu para gravar não vale.
+    pub fn mudar_pedidos<T>(
+        &self,
+        caixa: &Caixa,
+        emitir: &impl Fn(&str, &Value),
+        mudar: impl FnOnce(&mut Pedidos) -> Result<T, String>,
+    ) -> Result<T, String> {
+        caixa.mudar(|v| self.publicar_pedidos(v, emitir), mudar)
+    }
+
+    /// Como `mudar_pedidos`, para o que vai sair: cada `Saida` do resultado já está gravada como
+    /// `Enviando`, e ainda falta o `entregar` dela. Só a partir de um clique ou Enter da pessoa.
+    pub fn escrever_pedido<T>(
+        &self,
+        caixa: &Caixa,
+        emitir: &impl Fn(&str, &Value),
+        mudar: impl FnOnce(&mut Pedidos) -> Result<T, String>,
+    ) -> Result<T, String> {
+        // Antes de tudo: sem elas, o líder não saberia onde responder.
+        caixa.escrever_regras()?;
+        let fim = self.mudar_pedidos(caixa, emitir, mudar)?;
+        self.tarefas.notify_one();
+        Ok(fim)
+    }
+
+    /// Manda a mensagem ao líder e guarda como terminou.
+    pub async fn entregar(&self, caixa: &Caixa, emitir: &impl Fn(&str, &Value), saida: Saida) {
+        let ligacao = &self.ligacao;
+        let envio = ligacao.mandar(&saida.terminal, saida.created_ms, &saida.texto);
+        let envio = envio.await;
+        caixa.anotar(
+            |v| self.publicar_pedidos(v, emitir),
+            |p| p.resultado(&saida.id, saida.n, &saida.codigo, envio),
+        );
+    }
+
+    /// Copia para os pedidos as respostas no disco e os resumos da última leitura das tarefas.
+    async fn anotar_respostas(&self, caixa: &Caixa, emitir: &impl Fn(&str, &Value)) {
+        let procurar = caixa.a_procurar();
+        // Um disco que não responde prende só este laço.
+        let lidas = tauri::async_runtime::spawn_blocking(move || ler_respostas(&procurar)).await;
+        let runs = self.atual.lock().unwrap().tarefas["runs"].clone();
+        caixa.anotar(
+            |v| self.publicar_pedidos(v, emitir),
+            |p| p.anotar_lidos(&lidas.unwrap_or_default(), &runs),
+        );
+    }
+
+    fn publicar_pedidos(&self, pedidos: Value, emitir: &impl Fn(&str, &Value)) {
+        self.publicar("dux://pedidos", pedidos, |a| &mut a.pedidos, emitir);
+    }
+
     /// Roda todos os laços, para sempre. `emitir` recebe o nome do evento e o valor.
     pub async fn acompanhar(
         &self,
         guarda: &Guarda,
+        caixa: &Caixa,
         fontes: &Fontes,
         emitir: impl Fn(&str, &Value),
     ) {
+        caixa.mostrar(|v| self.publicar_pedidos(v, &emitir));
         let ouvir_pastas = {
             let _vez = self.mudando.lock().unwrap();
             let estado = guarda.estado();
@@ -214,7 +271,14 @@ impl Painel {
         };
         let vez = &scripts::VezDeDatar::default();
         let ler_runs = |pastas: Vec<String>| async move {
-            scripts::runs_por(&fontes.herdr_runs, &pastas, vez).await
+            scripts::runs_por(&fontes.herdr_runs, &pastas, &caixa.codigos(), vez).await
+        };
+        let leu_tarefas = Notify::new();
+        let respostas = async {
+            loop {
+                leu_tarefas.notified().await;
+                self.anotar_respostas(caixa, &emitir).await;
+            }
         };
         tokio::join!(
             vigiar(
@@ -228,8 +292,12 @@ impl Painel {
                 ouvir_terminais,
                 &self.tarefas,
                 ler_runs,
-                |v| self.publicar_tarefas(v, &emitir),
+                |v| {
+                    self.publicar_tarefas(v, &emitir);
+                    leu_tarefas.notify_one();
+                },
             ),
+            respostas,
             seguir_limites(
                 observar_pasta(fontes.core.join("pausas")),
                 &self.limites,
@@ -253,9 +321,18 @@ mod tests {
 
     use super::*;
     use crate::dados::estado::salvar;
+    use crate::dados::pedidos::Vivo;
+    use crate::dados::pedidos::teste::{caixa, lider, na_tela};
     use crate::dados::projetos::{acrescentar, devolver, tirar};
     use crate::dados::teste::Pasta;
     use crate::hc::ligacao::teste::{falso, registro};
+
+    /// O `runs.json` da pasta ou, sem ele, as pastas que recebeu. Anota os códigos dos pedidos.
+    const RUNS: &str = "
+pasta = os.path.dirname(sys.argv[0])
+open(pasta + '/codigos', 'w').write(os.environ['HERDR_RUNS_PEDIDOS'])
+runs = pasta + '/runs.json'
+print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
 
     /// Roda o painel inteiro com o hc e os scripts falsos até `passos` acabar. Os `passos` recebem
     /// os eventos emitidos até agora.
@@ -266,18 +343,20 @@ mod tests {
     ) {
         let script = |nome: &str, codigo: &str| {
             let caminho = pasta.join(nome);
-            let codigo =
-                format!("import json, sys\nopen(sys.argv[0] + '.vezes', 'a').write('x')\n{codigo}");
+            let codigo = format!(
+                "import json, os, sys\nopen(sys.argv[0] + '.vezes', 'a').write('x')\n{codigo}"
+            );
             fs::write(&caminho, codigo).unwrap();
             caminho
         };
         let fontes = Fontes {
-            herdr_runs: script("runs.py", "print(json.dumps(sys.argv[1:]))"),
+            herdr_runs: script("runs.py", RUNS),
             herdr_uso: script("uso.py", "print('[]')"),
             core: pasta.join("core"),
         };
         let painel = Painel::novo(falso(pasta, roteiro));
         let guarda = Guarda::abrir(pasta.join("estado.json"));
+        let caixa = caixa(pasta);
         assert_eq!(painel.atual(), EstadoAtual::default());
         let vistos = RefCell::new(Vec::new());
         let emitir = |evento: &str, valor: &Value| {
@@ -287,7 +366,7 @@ mod tests {
             vistos.borrow_mut().push((evento.to_owned(), valor.clone()));
         };
         tokio::select! {
-            _ = painel.acompanhar(&guarda, &fontes, emitir) => panic!("parou"),
+            _ = painel.acompanhar(&guarda, &caixa, &fontes, emitir) => panic!("parou"),
             _ = passos(&painel, &guarda, &vistos) => {}
         }
     }
@@ -539,12 +618,189 @@ mod tests {
         assert_eq!(gravado.responder_depois.len(), 3);
     }
 
+    /// Dois líderes, `t1` e `t2`, com estes status, e um hc que aceita tudo.
+    fn com_lideres(pasta: &Path, status: [&str; 2]) -> Painel {
+        let [a, b] = status.map(|s| json!({"state": s}));
+        let terminais = json!({
+            "t1": {"address": "t1", "state": "live", "created_ms": 5, "status": a},
+            "t2": {"address": "t2", "state": "live", "created_ms": 5, "status": b},
+        });
+        let envios = json!([{"result": {"started": true}}]);
+        Painel::novo(falso(
+            pasta,
+            json!({"terminais": terminais, "envios": envios}),
+        ))
+    }
+
+    fn vivo_em(terminal: &str) -> Vivo {
+        Vivo {
+            terminal: terminal.into(),
+            created_ms: Some(5),
+        }
+    }
+
+    /// Os terminais que receberam um texto, em ordem.
+    fn receberam(pasta: &Path) -> Vec<String> {
+        let linhas = registro(pasta);
+        let envios = linhas
+            .iter()
+            .filter_map(|l| l.strip_prefix("terminal.send "));
+        let mut quem: Vec<_> = envios
+            .map(|e| {
+                let envio: Value = serde_json::from_str(e).unwrap();
+                assert!(envio.get("force").is_none(), "{envio}");
+                envio["terminal"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        quem.sort();
+        quem
+    }
+
+    fn estados(pedido: &Value) -> Vec<&str> {
+        let envios = pedido["mensagens"][0]["envios"].as_object().unwrap();
+        let codigos = pedido["destinos"].as_array().unwrap().iter();
+        let codigos = codigos.map(|d| d["codigo"].as_str().unwrap());
+        codigos
+            .map(|c| envios[c]["estado"].as_str().unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn um_lider_recusa_e_o_outro_recebe() {
+        let pasta = Pasta::nova();
+        let painel = com_lideres(&pasta, ["blocked", "working"]);
+        let caixa = caixa(&pasta);
+        let vistos = RefCell::new(Vec::new());
+        let emitir = |evento: &str, valor: &Value| {
+            assert_eq!((evento, &painel.atual().pedidos), ("dux://pedidos", valor));
+            // O disco já sabe o que a tela mostra.
+            let gravado = fs::read(pasta.join("pedidos.json")).unwrap();
+            let gravado: Value = serde_json::from_slice(&gravado).unwrap();
+            assert_eq!(gravado["lista"], valor["lista"]);
+            vistos.borrow_mut().push(valor["lista"][0].clone());
+        };
+        let dois = vec![lider("t1", &pasta), lider("t2", &pasta)];
+        let criar = painel.escrever_pedido(&caixa, &emitir, |p| p.criar("Oi", dois, 1000));
+        let (id, saidas) = criar.unwrap();
+        assert_eq!(estados(&vistos.borrow()[0]), ["enviando", "enviando"]);
+        assert!(registro(&pasta).is_empty(), "mandou antes da hora");
+        assert!(pasta.join("regras/pedidos.md").exists());
+        let releu = timeout(Duration::ZERO, painel.tarefas.notified()).await;
+        assert!(releu.is_ok(), "não pediu as tarefas");
+
+        let [a, b] = <[Saida; 2]>::try_from(saidas).unwrap();
+        tokio::join!(
+            painel.entregar(&caixa, &emitir, a),
+            painel.entregar(&caixa, &emitir, b)
+        );
+        assert_eq!(receberam(&pasta), ["t2"]);
+        let pedido = na_tela(&caixa, &id);
+        assert_eq!(estados(&pedido), ["recusado", "enviado"]);
+        assert_eq!(vistos.borrow().len(), 3);
+        assert_eq!(vistos.borrow()[2], pedido);
+    }
+
+    #[tokio::test]
+    async fn sem_gravar_nada_e_enviado() {
+        for preso in ["pedidos.json", "regras"] {
+            let pasta = Pasta::nova();
+            let painel = com_lideres(&pasta, ["idle", "idle"]);
+            let caixa = caixa(&pasta);
+            // Uma pasta no lugar do arquivo, ou um arquivo no lugar da pasta.
+            match preso {
+                "regras" => fs::write(pasta.join(preso), "").unwrap(),
+                _ => fs::create_dir(pasta.join(preso)).unwrap(),
+            }
+            let emitir = |_: &str, _: &Value| panic!("emitiu");
+            let um = vec![lider("t1", &pasta)];
+            let fim = painel.escrever_pedido(&caixa, &emitir, |p| p.criar("Oi", um, 1000));
+            assert!(fim.unwrap_err().contains(preso), "{preso}");
+            assert_eq!(caixa.para_a_tela()["lista"], json!([]));
+            assert!(registro(&pasta).is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn dois_cliques_em_tentar_de_novo_mandam_um() {
+        let pasta = Pasta::nova();
+        let painel = com_lideres(&pasta, ["blocked", "idle"]);
+        let caixa = caixa(&pasta);
+        let emitir = |_: &str, _: &Value| {};
+        let um = vec![lider("t1", &pasta)];
+        let criar = painel.escrever_pedido(&caixa, &emitir, |p| p.criar("Oi", um, 1000));
+        let (id, mut saidas) = criar.unwrap();
+        painel.entregar(&caixa, &emitir, saidas.remove(0)).await;
+        // O líder foi reaberto em outro terminal.
+        let vivo = vivo_em("t2");
+        let clique = async || {
+            let tentar = |p: &mut Pedidos| p.tentar(&id, 1, &id, &vivo, 2000);
+            let saidas = painel.escrever_pedido(&caixa, &emitir, tentar)?;
+            for saida in saidas {
+                painel.entregar(&caixa, &emitir, saida).await;
+            }
+            Ok::<_, String>(())
+        };
+        let (a, b) = tokio::join!(clique(), clique());
+        assert!(a.is_ok() && b.is_err(), "{a:?} {b:?}");
+        assert!(clique().await.is_err(), "mandou de novo o que chegou");
+        assert_eq!(receberam(&pasta), ["t2"]);
+        assert_eq!(estados(&na_tela(&caixa, &id)), ["enviado"]);
+    }
+
+    /// Do disco à tela: a resposta gravada antes de abrir, a que chega depois e o resumo da tarefa.
+    #[tokio::test]
+    async fn as_respostas_chegam_com_a_leitura_das_tarefas() {
+        let pasta = Pasta::nova();
+        let loja = pasta.join("Padaria Ção");
+        let respostas = loja.join(".herdr").join("pedidos");
+        fs::create_dir_all(&respostas).unwrap();
+        let estado = EstadoDux {
+            projetos: vec![loja.to_str().unwrap().into()],
+            ..Default::default()
+        };
+        salvar(&pasta.join("estado.json"), &estado).unwrap();
+        let criar = |p: &mut Pedidos| {
+            let (id, _) = p.criar("Oi", vec![lider("t1", &loja)], 1000)?;
+            p.falar(&id, "E aí?", &[(id.clone(), vivo_em("t1"))].into(), 9000)?;
+            Ok(id)
+        };
+        let id = caixa(&pasta).mudar(|_| {}, criar).unwrap();
+        fs::write(respostas.join(format!("{id}-1.md")), "São 3.").unwrap();
+
+        let foto = json!({"channel": 5, "seq": 1, "terminals": []});
+        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}}});
+        com_falsos(&pasta, roteiro, async |painel, _, _| {
+            let texto = |n: u32| {
+                let pedido = &painel.atual().pedidos["lista"][0];
+                pedido["respostas"][format!("{id}-{n}")]["texto"].clone()
+            };
+            ate("a primeira resposta", || texto(1) == "São 3.").await;
+            assert_eq!(fs::read_to_string(pasta.join("codigos")).unwrap(), id);
+            let runs = json!([{"run": "vitrine", "dir": "C:/r", "folder": loja, "pedidos": [id],
+                "resumo": {"arquivo": "r", "texto": "Pronto.", "em": 1766000000.5}}]);
+            fs::write(pasta.join("runs.json"), runs.to_string()).unwrap();
+            fs::write(respostas.join(format!("{id}-2.md")), "Falta pouco.").unwrap();
+            ate("a segunda resposta e o resumo", || {
+                let resumos = &painel.atual().pedidos["lista"][0]["resumos"];
+                texto(2) == "Falta pouco." && resumos["C:/r"]["texto"] == "Pronto."
+            })
+            .await;
+        })
+        .await;
+        // Nada saiu sozinho: as duas mensagens que estavam saindo ficaram como estão.
+        assert!(receberam(&pasta).is_empty());
+        let pedido = na_tela(&caixa(&pasta), &id);
+        assert_eq!(estados(&pedido), ["incerto"]);
+        assert_eq!(pedido["respostas"].as_object().unwrap().len(), 2);
+    }
+
     /// O runtime do Tauri exige `Send`.
     #[test]
     fn acompanhar_e_send() {
         fn exige_send(_: impl Future + Send) {}
-        let _ = |painel: &Painel, guarda: &Guarda, fontes: &Fontes| {
-            exige_send(painel.acompanhar(guarda, fontes, |_, _| {}));
+        let _ = |painel: &Painel, guarda: &Guarda, caixa: &Caixa, fontes: &Fontes, saida: Saida| {
+            exige_send(painel.acompanhar(guarda, caixa, fontes, |_, _| {}));
+            exige_send(painel.entregar(caixa, &|_, _| {}, saida));
         };
     }
 

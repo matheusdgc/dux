@@ -132,7 +132,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::dados::estado::{carregar, salvar};
+    use crate::dados::estado::{carregar_estado as carregar, salvar};
     use crate::dados::teste::{Pasta, terminal};
 
     #[test]

@@ -6,7 +6,8 @@ pub mod painel;
 pub mod processo;
 
 use comandos::Guarda;
-use dados::{agora, pasta_core, scripts};
+use dados::pedidos::{Caixa, caminho_das_regras};
+use dados::{agora, pasta_core, pasta_dux, scripts};
 use hc::ligacao::Nucleo;
 use hc::sessao::Sessoes;
 use painel::{Fontes, Painel};
@@ -39,9 +40,12 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let config = app.path().config_dir()?;
-            let guarda = Guarda::abrir(config.join("dux").join("estado.json"));
+            let dados = pasta_dux(|v| std::env::var_os(v), config.clone());
+            let guarda = Guarda::abrir(dados.join("estado.json"));
             let tema = comandos::tema_de(guarda.estado().aparencia.as_ref());
             app.manage(guarda);
+            let caixa = Caixa::abrir(dados.join("pedidos.json"), caminho_das_regras());
+            app.manage(caixa);
             app.manage(Painel::novo(Nucleo::do_sistema()));
             app.manage(Sessoes::default());
             app.manage(atualizacao::Achada::default());
@@ -55,8 +59,9 @@ pub fn run() {
             let app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let (painel, guarda) = (app.state::<Painel>(), app.state::<Guarda>());
+                let caixa = app.state::<Caixa>();
                 let emitir = comandos::emissor(&app);
-                painel.acompanhar(&guarda, &fontes, emitir).await;
+                painel.acompanhar(&guarda, &caixa, &fontes, emitir).await;
             });
             Ok(())
         })
@@ -85,6 +90,12 @@ pub fn run() {
             comandos::times_na_tela,
             comandos::tirar_projeto,
             comandos::devolver_projeto,
+            comandos::enviar_pedido,
+            comandos::falar_do_pedido,
+            comandos::tentar_envio,
+            comandos::concluir_pedido,
+            comandos::ver_pedido,
+            comandos::salvar_rascunho,
             comandos::abrir_terminal,
             comandos::ativar,
             comandos::digitar,
