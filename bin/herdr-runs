@@ -10,8 +10,9 @@ listed with "archived": true after the others, and restored.
 
 Usage: herdr-runs [folder ...]      herdr-runs --self-test
        herdr-runs --archive <run dir>      herdr-runs --restore <archived run dir>
+HERDR_RUNS_PEDIDOS=p7k2,m4x9: also the runs of these Dux requests past the limits ("fora_do_limite": true).
 """
-import json, os, re, shutil, sys
+import json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 ROLES = ['po', 'uiux', 'back', 'front', 'qa', 'security', 'devops']   # display order of the global team
@@ -20,13 +21,15 @@ ROLE_NAME = re.compile(r'^[a-z][a-z0-9]{1,10}$')
 ARCHIVE = '_arquivo'   # .herdr/runs/_arquivo/<run>: archived runs
 WORKTREES = Path.home() / 'Documents/Repositories/worktrees'
 VERDICT = re.compile(r'^\s*\**\s*VEREDITO:\s*(.+?)\s*\**\s*$', re.M)
+MODELO = re.compile(r'VEREDITO:|(?i: ou .*(?:APROVAD|REPROVAD|BLOQUEI|VEREDITO:))')   # "APROVADO ou REPROVADO": template not filled in
 CLAUDE_PROJECTS = Path.home() / '.claude/projects'   # Claude Code's transcripts, one folder per project path
 
 
 def verdict(text):
     # The role's own closing line, not the template line quoting both options.
-    found = [v for v in VERDICT.findall(text) if '`' not in v and ' ou ' not in v]
-    return found[-1].strip('*. ') if found else None
+    found = [v for v in VERDICT.findall(text) if not MODELO.search(v)]
+    # `APROVADO` in backticks is APROVADO; backticks further on (a file name) stay.
+    return re.sub(r'^`([^`]*)`', r'\1', found[-1].strip('*. ')).strip('*. ') if found else None
 
 
 def pretty(model):
@@ -124,7 +127,7 @@ def role_names(d, project):
     names = set()
     for f in d.glob('*.md'):
         n = f.name[:-len('.task.md')] if f.name.endswith('.task.md') else f.stem
-        if ROLE_NAME.match(n) and n not in ('decisoes', 'tarefa', 'objetivo') \
+        if ROLE_NAME.match(n) and n not in ('decisoes', 'tarefa', 'objetivo', 'resumo') \
                 and ((d / f'{n}.task.md').exists() or n in ROLES or role_file(n, project)):
             names.add(n)
     return sorted(names, key=lambda n: (ROLES.index(n) if n in ROLES else len(ROLES), n))
@@ -182,6 +185,24 @@ def etapas(d):
     return [x.strip() for x in m.group(1).split(',') if x.strip()] if m else None
 
 
+def codigos(texto):
+    """Os códigos dos pedidos do Dux, da linha "Pedido: p7k2, m4x9" do objetivo.md."""
+    # The leader may dress the line up (bold, a list dash, backticks) or copy the message number (p7k2-1).
+    linhas = re.findall(r'^[ \t>*_-]*Pedidos?[ \t*_]*:(.*)$', texto, re.M | re.I)
+    achados = [re.sub(r'-[0-9]+$', '', x.strip(' \t\r*_`.[]').lower()) for linha in linhas for x in linha.split(',')]
+    return list(dict.fromkeys(x for x in achados if re.fullmatch(r'[a-z2-9]{4}', x)))
+
+
+def resumo(d):
+    """O resumo.md que o líder escreve para a pessoa ao terminar o run; None sem ele, ou com ele vazio."""
+    f = d / 'resumo.md'
+    texto = _ler(f)
+    try:
+        return {'arquivo': str(f), 'texto': texto[:8000], 'em': f.stat().st_mtime} if texto.strip() else None
+    except OSError:   # apagado entre a leitura e a hora
+        return None
+
+
 def _campo(team, k):
     """Um campo do frontmatter do team.md, sem aspas em volta; None sem ele."""
     m = re.match(r'---\r?\n(.*?)\r?\n---', _ler(team), re.S)
@@ -235,13 +256,30 @@ def role_meta(role, project):
     return {'label': meta.get('label') or role.capitalize(), 'phase': meta.get('phase') or 'Outros', 'agent_guess': guess, 'agent_first': guess}
 
 
+def rodadas_de(d, role):
+    # The role's earlier rounds, newest first: <role>-v<N>.md, with <role>-v<N>.task.md when herdr-role kept it.
+    out = []
+    for f in d.glob(f'{role}-v*.md'):
+        m = re.fullmatch(rf'{role}-v([0-9]+)\.md', f.name)
+        if not m:
+            continue
+        task = f.with_suffix('.task.md')
+        try:
+            out.append({'n': int(m.group(1)), 'pedido': str(task) if task.exists() else None,
+                        'relatorio': str(f), 'em': f.stat().st_mtime})
+        except OSError:   # archived while we read: only this round is lost, not the whole list
+            pass
+    return sorted(out, key=lambda r: -r['n'])
+
+
 def role_info(d, role):
     task, rep = d / f'{role}.task.md', d / f'{role}.md'
     if not task.exists() and not rep.exists():
         return None
     info = {'role': role, 'task': str(task) if task.exists() else None,
             'report': str(rep) if rep.exists() else None,
-            'rounds': len(list(d.glob(f'{role}-v*.md'))), 'verdict': None, 'fresh': False}
+            'rounds': sum(not f.name.endswith('.task.md') for f in d.glob(f'{role}-v*.md')),
+            'rodadas': rodadas_de(d, role), 'verdict': None, 'fresh': False}
     try:
         a = json.loads((d / f'{role}.agent.json').read_text(encoding='utf-8'))
         info['agent'] = a.get('agent', '').replace('-pro', '') or None
@@ -285,7 +323,7 @@ def rodadas(roles):
     return {'quem': [q['role'] for q in quem], 'por': por} if quem else None
 
 
-def scan(folders, limit=8):
+def scan(folders, limit=8, pedidos=()):
     seen, runs, models = set(), [], default_models()
     cands = [Path(f) for f in folders if f]
     if WORKTREES.is_dir():
@@ -326,11 +364,12 @@ def scan(folders, limit=8):
                          'project': project, 'team': str(team) if team.exists() else None,
                          'decisions': str(dec) if dec.exists() else None, 'cto': cto, 'models': here, 'padrao': models,   # padrao: the CLIs' defaults, what a leader runs on
                          'decisions_tail': [l for l in dec_text.splitlines() if l.strip()][-6:],
-                         'objetivo': objetivo(d, f), 'etapas': etapas(d), 'fases': fases(team), 'refazendo': rodadas(roles)})
+                         'objetivo': objetivo(d, f), 'pedidos': codigos(_ler(d / 'objetivo.md')), 'resumo': resumo(d), 'etapas': etapas(d), 'fases': fases(team), 'refazendo': rodadas(roles)})
     agrupar(runs)
     runs.sort(key=lambda r: -r['mtime'])
-    live = [r for r in runs if not r['archived']]
-    return live[:limit] + [r for r in runs if r['archived']][:20]
+    live, arq = [r for r in runs if not r['archived']], [r for r in runs if r['archived']]
+    alem = [r for r in (live[limit:] if limit is not None else []) + arq[20:] if set(r['pedidos']) & set(pedidos)]
+    return live[:limit] + arq[:20] + [{**r, 'fora_do_limite': True} for r in alem]
 
 
 def move_run(src, archive):
@@ -351,6 +390,21 @@ def self_test():
     assert verdict('x\n**VEREDITO: APROVADO, com ressalvas.**\ny\nVEREDITO: APROVADO\n') == 'APROVADO'
     assert verdict('Termine com uma linha: `VEREDITO: APROVADO` ou `VEREDITO: REPROVADO`.') is None
     assert verdict('VEREDITO: BLOQUEIA (1 achado crítico/alto)') == 'BLOQUEIA (1 achado crítico/alto)'
+    assert verdict('VEREDITO: REPROVADO (ver `login.ts`)') == 'REPROVADO (ver `login.ts`)'
+    assert verdict('VEREDITO: REPROVADO, ver `login.ts`') == 'REPROVADO, ver `login.ts`'
+    assert verdict('**VEREDITO:** `APROVADO`') == 'APROVADO'
+    assert verdict('**VEREDITO: `APROVADO`, corrigir A ou B depois.**') == 'APROVADO, corrigir A ou B depois'
+    assert verdict('VEREDITO: APROVADO` ou `VEREDITO: REPROVADO') is None
+    assert verdict('VEREDITO: APROVADO ou REPROVADO') is None, 'modelo não preenchido'
+    assert verdict('VEREDITO: `APROVADO` ou `REPROVADO`') is None, 'modelo não preenchido, com crases'
+    assert verdict('VEREDITO: SEM BLOQUEIO ou bloqueia') is None, 'modelo não preenchido, em minúsculas'
+    assert verdict('VEREDITO: APROVADO, com 1 ou 2 ressalvas') == 'APROVADO, com 1 ou 2 ressalvas'
+    assert codigos('Página nova\nEtapas: Design\nPedido: p7k2, M4X9 ,p7k2\n') == ['p7k2', 'm4x9']
+    assert codigos('Pedido: do cliente\n') == []          # só ^[a-z2-9]{4}$ é código
+    assert codigos('Pedido:\nnovo\n') == [], 'a linha seguinte não é código'
+    for linha in ('**Pedido:** p7k2', '**Pedido**: p7k2', '- Pedido: p7k2.', 'Pedido: `p7k2`', 'Pedidos: [p7k2-1]', 'pedido: P7K2'):
+        assert codigos(f'Página nova\n{linha}\n') == ['p7k2'], linha
+    assert codigos('O Pedido: p7k2 no meio da frase\n') == []
     assert excerpt('# Papel po\n\n## O que fiz\n- li\n---\n') == ['## O que fiz', '- li']
     assert pretty('claude-opus-5-5[1m]') == 'Opus 5.5'
     assert pretty('opencode/deepseek-v4.1-flash-free') == 'DeepSeek V4.1 Flash Free'
@@ -518,6 +572,61 @@ def self_test():
         assert ver() == ({'qa': True, 'security': True}, None), ver()   # o QA revisando não "refaz" a segurança
         put('qa.md', 'VEREDITO: APROVADO', 600)
         assert ver() == ({'qa': False, 'security': True}, None), ver()
+    # Pedidos do Dux: um run com o código pedido aparece mesmo além dos 8 mais novos e das 20 arquivadas.
+    with tempfile.TemporaryDirectory() as t:
+        proj = Path(t) / 'proj ção'   # espaço e acento no caminho
+        runs = proj / '.herdr/runs'
+        def run(nome, ts, pedido=None):
+            d = runs / nome
+            d.mkdir(parents=True)
+            (d / 'front.md').write_text('ok', encoding='utf-8')
+            (d / 'objetivo.md').write_text('Página\n' + (f'Pedido: {pedido}\n' if pedido else ''), encoding='utf-8')
+            for f in d.iterdir():
+                os.utime(f, (ts, ts))
+            return d
+        run('r0', 1000, 'p7k2')
+        for i in range(1, 10):
+            run(f'r{i}', 1000 + i, 'n3w5' if i == 9 else None)
+        run(f'{ARCHIVE}/a0', 100, 'm4x9')
+        for i in range(1, 21):
+            run(f'{ARCHIVE}/a{i}', 100 + i)
+        # Pela linha de comando, com a casa em t: assim nenhum worktree de verdade entra na conta.
+        def rodar(pedidos=None):
+            env = {**os.environ, 'USERPROFILE': t, 'HOME': t}
+            env.pop('HERDR_RUNS_PEDIDOS', None)
+            if pedidos is not None:
+                env['HERDR_RUNS_PEDIDOS'] = pedidos
+            return json.loads(subprocess.run([sys.executable, __file__, str(proj)], env=env, capture_output=True, check=True).stdout)
+        nomes = lambda rs: [r['run'] for r in rs]
+        base = rodar()
+        assert nomes(base) == [f'r{i}' for i in range(9, 1, -1)] + [f'a{i}' for i in range(20, 0, -1)], nomes(base)
+        assert not any('fora_do_limite' in r for r in base) and base[0]['pedidos'] == ['n3w5'] and base[1]['pedidos'] == []
+        assert rodar('') == base and rodar('zzzz') == base
+        com = rodar('p7k2, M4X9,n3w5')   # n3w5 já está entre os 8: não repete nem ganha a marca
+        assert com[:len(base)] == base and nomes(com[len(base):]) == ['r0', 'a0'], nomes(com)
+        assert all(r['fora_do_limite'] is True for r in com[len(base):])
+        # Resumo do líder e rodadas guardadas de um papel.
+        d = runs / 'r9'
+        assert resumo(d) is None and base[0]['resumo'] is None
+        (d / 'resumo.md').write_text('é' * 9000, encoding='utf-8')
+        os.utime(d / 'resumo.md', (2000, 2000))
+        assert resumo(d) == {'arquivo': str(d / 'resumo.md'), 'texto': 'é' * 8000, 'em': 2000}, resumo(d)
+        assert role_names(d, proj) == ['front'], role_names(d, proj)   # nem resumo.md nem objetivo.md
+        assert role_info(d, 'front')['rounds'] == 0 and role_info(d, 'front')['rodadas'] == []
+        for n in ('front-v1.md', 'front-v1.task.md', 'front-v2.md', 'frontend-v7.md'):
+            (d / n).write_text('x', encoding='utf-8')
+            os.utime(d / n, (1500, 1500))
+        info = role_info(d, 'front')
+        assert info['rounds'] == 2 and info['rodadas'] == [
+            {'n': 2, 'pedido': None, 'relatorio': str(d / 'front-v2.md'), 'em': 1500},
+            {'n': 1, 'pedido': str(d / 'front-v1.task.md'), 'relatorio': str(d / 'front-v1.md'), 'em': 1500}], info
+        (d / 'front-v1b.md').write_text('x', encoding='utf-8')   # nome dado pelo líder: conta, mas não tem número
+        info = role_info(d, 'front')
+        assert info['rounds'] == 3 and [r['n'] for r in info['rodadas']] == [2, 1], (info['rounds'], info['rodadas'])
+        for n in ('front-v9.md', 'front-v10.md'):
+            (d / n).write_text('x', encoding='utf-8')
+        assert [r['n'] for r in rodadas_de(d, 'front')] == [10, 9, 2, 1], rodadas_de(d, 'front')
+        assert role_names(d, proj) == ['front'], role_names(d, proj)
     print('self-test ok')
 
 
@@ -528,4 +637,5 @@ if __name__ == '__main__':
         print(move_run(sys.argv[2], sys.argv[1] == '--archive'))
     else:
         sys.stdout.reconfigure(encoding='utf-8')
-        print(json.dumps(scan(sys.argv[1:]), ensure_ascii=False))
+        pedidos = codigos('Pedido:' + os.environ.get('HERDR_RUNS_PEDIDOS', ''))
+        print(json.dumps(scan(sys.argv[1:], pedidos=pedidos), ensure_ascii=False))

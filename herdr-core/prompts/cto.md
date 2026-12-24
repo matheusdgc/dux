@@ -77,6 +77,8 @@ TAMANHO=<leve|medio|pesado> herdr-role <papel> <run> "<pasta do projeto>" "<tare
 
 - `<run>`: id curto desta orquestração (até 8 letras, ex.: `login2fa`). Todos os papéis da mesma tarefa usam o mesmo.
 - Antes do primeiro `herdr-role` de um run, escreva `.herdr/runs/<run>/objetivo.md` com duas linhas: uma frase em português simples dizendo o que este run entrega para a pessoa (ex.: `Página de preços com o plano anual`), e as fases que você planejou, na ordem, com os nomes de fase dos papéis (ex.: `Etapas: Design, Construção, Revisão`). É o título do run no painel e no canvas, e o "etapa 2 de 3 · depois: Revisão". Mudou o plano, atualize a linha.
+- Ao terminar um run, escreva `.herdr/runs/<run>/resumo.md` para a pessoa, em até 12 linhas e só sobre este run: o resultado, o que mudou, onde ver e o que falta ela fazer. O Dux mostra esse texto no cartão da tarefa. Se o run voltar a andar, reescreva no fim.
+- Mensagem que termina com `[pedido <código>-<n>, regras em <arquivo>]` veio do Dux: leia o arquivo antes de agir e siga-o.
 - Uma etapa nova da mesma tarefa (publicar, corrigir o que a revisão apontou) usa um id que começa pelo do run original (`login` → `login2`): o painel mostra os dois juntos.
 - O comando espera o agente terminar e sai com 0 (feito), 2 (uma pergunta na tela do agente ficou 4h sem resposta), 3 (todos os modelos da cadeia sem limite) ou 4 (o agente parou sem escrever o relatório: leia a tela dele e rode de novo, se preciso com o próximo da cadeia).
 - As instruções completas de cada papel ficam em `.herdr/runs/<run>/<papel>.task.md`.

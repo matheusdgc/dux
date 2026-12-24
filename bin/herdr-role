@@ -42,6 +42,22 @@ role_file() {
   local own; own="$(project_of "$2")/.herdr/roles/$1.md"
   if [ -f "$own" ]; then echo "$own"; else echo "$ROLES/$1.md"; fi
 }
+# Keeps the delivered round the next task would overwrite, as <role>-v<N>.task.md and <role>-v<N>.md.
+# Copies: the old report left in place is what tells herdr-runs that a verdict is from the previous round.
+guardar_rodada() {   # <run folder> <role>
+  local d=$1 r=$2 n=0 f k
+  [ -f "$d/$r.md" ] && ! [ "$d/$r.md" -ot "$d/$r.task.md" ] || return 0   # not delivered
+  for f in "$d/$r"-v*.md; do
+    k=${f#"$d/$r-v"}; k=${k%.md}; k=${k%.task}
+    case "$k" in ''|*[!0-9]*) continue;; esac
+    k=$((10#$k)); [ $k -gt $n ] && n=$k
+  done
+  # The leader already kept this report: its copy has no task beside it, and only that is missing.
+  if [ -f "$d/$r-v$n.task.md" ] || ! cmp -s "$d/$r.md" "$d/$r-v$n.md"; then
+    n=$((n + 1)); cp -p "$d/$r.md" "$d/$r-v$n.md"
+  fi && { [ ! -f "$d/$r.task.md" ] || cp -p "$d/$r.task.md" "$d/$r-v$n.task.md"; } ||
+    echo "[herdr-role] não consegui guardar a rodada anterior de $r em $d; a tarefa segue" >&2
+}
 
 if [ "$1" = "--self-test" ]; then
   # A fake herdr-delegate (and hc) in PATH: records the CHAIN it got and exits with $FAKE_CODE.
@@ -94,6 +110,25 @@ if [ "$1" = "--self-test" ]; then
   TAMANHO=leve rodar 0 1;   mod "claude-dev=claude-fable-5-2" "papel no Fable não é tocado"; tam "" "Fable não grava tamanho"
   grep -q 'fora dos tamanhos' "$T/err" && ! grep -q 'leve, medio ou pesado' "$T/err" || { echo "FALHOU o aviso do papel fixo no Fable: $(cat "$T/err")"; ok=0; }
   cp "$T/front.bak" "$T/roles/front.md"
+  # A rodada entregue é guardada antes da tarefa nova: front-v<N>.task.md e front-v<N>.md, cópias com a mesma hora.
+  R="$T/proj/.herdr/runs/r1"
+  igual() { cmp -s "$1" "$2" && ! [ "$1" -nt "$2" ] && ! [ "$1" -ot "$2" ] || { echo "FALHOU $3"; ok=0; }; }
+  guardou() { [ "$(cd "$R" && ls | grep -- -v | tr '\n' ' ')" = "$1" ] || { echo "FALHOU $2: guardou '$(cd "$R" && ls | grep -- -v | tr '\n' ' ')', esperava '$1'"; ok=0; }; }
+  entrega() { printf 'tarefa %s\n' "$1" > "$R/front.task.md"; printf 'relatório %s\n' "$1" > "$R/front.md"; touch -d '2 hours ago' "$R/front.task.md"; touch -d '1 hour ago' "$R/front.md"; cp -p "$R/front.task.md" "$T/t$1"; cp -p "$R/front.md" "$T/r$1"; }
+  rm -f "$R"/*; rodar 0 1;  guardou "" "a primeira tarefa não tem rodada anterior"
+  entrega 1; rodar 4;       guardou "front-v1.md front-v1.task.md " "a segunda chamada guarda a rodada 1"
+  igual "$T/t1" "$R/front-v1.task.md" "a tarefa guardada mudou"; igual "$T/r1" "$R/front-v1.md" "o relatório guardado mudou"
+  igual "$T/r1" "$R/front.md" "o relatório saiu do lugar"
+  grep -q '^faz$' "$R/front.task.md" || { echo "FALHOU a tarefa nova não foi escrita"; ok=0; }
+  rodar 4;                  guardou "front-v1.md front-v1.task.md " "relatório mais velho que a tarefa não é rodada entregue"
+  rm "$R/front.md"; rodar 4; guardou "front-v1.md front-v1.task.md " "sem relatório não há rodada entregue"
+  entrega 1; rodar 0 1;     guardou "front-v1.md front-v1.task.md front-v2.md front-v2.task.md " "a terceira cria o par v2, mesmo com o relatório igual ao v1"
+  rm -f "$R"/*; entrega 1; cp "$R/front.md" "$R/front-v1.md"; rodar 0 1
+  guardou "front-v1.md front-v1.task.md " "o relatório que o líder já guardou não se repete"; igual "$T/t1" "$R/front-v1.task.md" "a tarefa guardada ao lado da cópia do líder mudou"
+  rm -f "$R"/*; entrega 3; for f in front-v9.md front-v10.md front-v10b.md frontend-v40.md; do echo x > "$R/$f"; done; rodar 0 1
+  igual "$T/r3" "$R/front-v11.md" "depois da v10 vem a v11"; igual "$T/t3" "$R/front-v11.task.md" "depois da v10 vem a v11 (tarefa)"
+  rm -f "$R"/*; entrega 4; printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/cp"; chmod +x "$T/bin/cp"; rodar 0 1; rm "$T/bin/cp"
+  [ "$(cat "$T/code")" = 0 ] && grep -q '^faz$' "$R/front.task.md" && grep -q 'não consegui guardar' "$T/err" || { echo "FALHOU guardar com erro tem de avisar e seguir: $(cat "$T/err")"; ok=0; }
   # --list mostra só os papéis da área da pasta (area: do .herdr/team.md; sem ele, dev).
   printf -- '---\nlabel: Redator\nchain: claude-dev\narea: marketing\n---\nEscreva.\n' > "$T/roles/redator.md"
   printf -- '# Workflows de marketing\n' > "$T/roles/workflows-marketing.md"
@@ -169,6 +204,7 @@ fi
 report=".herdr/runs/$run/$role.md"
 # The full brief goes in a file: OpenCode leaves a long pasted prompt in its input unsent.
 brief=".herdr/runs/$run/$role.task.md"
+guardar_rodada "$ucwd/.herdr/runs/$run" "$role"
 cat > "$ucwd/$brief" <<EOF
 $(body "$file")
 
