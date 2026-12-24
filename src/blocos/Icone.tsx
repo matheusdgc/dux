@@ -1,6 +1,7 @@
 /** Os ícones do Dux: traço de 1,6 numa grade de 24. Sempre ao lado de um texto, ou num botão com nome. */
 const DESENHOS = {
   esperando: <><path d="M3 13h4l2 3h6l2-3h4" /><path d="M5.5 5h13L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z" /></>,
+  central: <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 9h8M8 12h5" />,
   times: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2" /></>,
   limites: <><path d="M4 18a9 9 0 1 1 16 0" /><path d="m12 14 4-5" /></>,
   aparencia: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,

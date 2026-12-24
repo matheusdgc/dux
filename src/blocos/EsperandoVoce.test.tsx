@@ -25,6 +25,8 @@ interface Inicio {
   salvo?: unknown;
   [comando: string]: unknown;
 }
+/** No arranjo inicial, a Central está na frente dele. */
+const verTimes = () => act(async () => { fireEvent.click(screen.getByTitle("Times")); });
 async function montar({ terminais = [], pendentes = [], salvo = tresBlocos(), ...respostas }: Inicio = {}) {
   const limites = { ...semLimites, pendentes };
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto, ...terminais], limites }, responder_opcao: enviado, escolher_modelo: enviado, ...respostas });
@@ -32,6 +34,7 @@ async function montar({ terminais = [], pendentes = [], salvo = tresBlocos(), ..
   await act(async () => {
     render(<DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={aoMudar} /></DuxProvider>);
   });
+  if (!salvo) await verTimes();
   return { ...nucleo, aoMudar };
 }
 const ESPERANDO = /^(\d+ e|E)sperando você$/;
@@ -284,7 +287,7 @@ describe("perguntas", () => {
     };
     const recriar: [string, () => Promise<void>][] = [
       ["fechar e abrir", fecharEAbrir],
-      ["voltar ao arranjo inicial", () => menu("Voltar ao arranjo inicial")],
+      ["voltar ao arranjo inicial", async () => { await menu("Voltar ao arranjo inicial"); await verTimes(); }],
     ];
 
     test.each(recriar)("depois de uma resposta incerta: %s", async (_, refazer) => {

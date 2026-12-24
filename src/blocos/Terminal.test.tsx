@@ -852,6 +852,8 @@ describe("quem é", () => {
     const { chamadas } = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto, front({ status: "blocked", status_msg: "answer: Pode?" })] }, abrir_terminal: 1 });
     render(<DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={() => {}} /></DuxProvider>);
     await passar();
+    // A Central está na frente.
+    fireEvent.click(screen.getByTitle("Times"));
     for (let i = 0; i < 2; i++) {
       fireEvent.click(screen.getByRole("button", { name: /^Abrir terminal: Front/ }));
       await passar(1000);

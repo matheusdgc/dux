@@ -5,11 +5,13 @@ import { Component, useEffect, useState, type ReactNode } from "react";
 import "./bloco.css";
 
 /** `aria-disabled` em vez de `disabled`, que tiraria o foco do botão que a pessoa acabou de usar. */
-export function Botao({ nome, de, preso, escreve, responde, quieto, icone, expandido, aoClicar }: {
+export function Botao({ nome, de, preso, porque, escreve, responde, quieto, icone, expandido, aoClicar }: {
   nome: string;
   /** A quem o botão se refere, para quem não vê o item em volta. */
   de: string;
   preso?: boolean;
+  /** O `id` do texto que explica o botão, ou por que ele está `preso`. */
+  porque?: string;
   /** Ver `useCliqueCerto`, no Esperando você. */
   escreve?: boolean;
   /** Escreve e é uma resposta da pessoa: só ele tem a cor de destaque. */
@@ -21,7 +23,7 @@ export function Botao({ nome, de, preso, escreve, responde, quieto, icone, expan
   aoClicar(): void;
 }) {
   return (
-    <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-expanded={expandido} data-escreve={escreve || responde} data-responde={responde} data-quieto={quieto} onClick={() => preso || aoClicar()}>
+    <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-describedby={porque} aria-expanded={expandido} data-escreve={escreve || responde} data-responde={responde} data-quieto={quieto} onClick={() => preso || aoClicar()}>
       {icone && <Icone nome={icone} />}
       {nome}
     </button>

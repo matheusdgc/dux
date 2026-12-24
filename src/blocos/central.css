@@ -1,0 +1,175 @@
+/* O que só leitores de tela usam é posicionado: fora daqui, ele esticaria a área, e um foco rolaria as abas para fora. */
+.central {
+  position: relative;
+}
+
+/* Uma coluna só, na ordem em que se lê. */
+.central > * {
+  box-sizing: border-box;
+  margin-inline: auto;
+  max-width: calc(52rem * var(--tamanho));
+}
+
+/* Escrever. */
+.escrever {
+  margin-bottom: var(--e3);
+}
+
+.escrever .ajuste {
+  margin-bottom: var(--e2);
+}
+
+.escrever legend {
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.campo > label {
+  display: block;
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.campo textarea {
+  background: var(--cartao);
+  border: var(--traco) solid var(--contorno);
+  border-radius: var(--canto-menor);
+  box-sizing: border-box;
+  color: var(--tinta);
+  display: block;
+  /* Cresce com o texto, até um ponto em que o botão ainda se vê. */
+  field-sizing: content;
+  font: inherit;
+  max-height: 12lh;
+  min-height: calc(2lh + 2 * var(--e1));
+  padding: var(--e1) var(--e2);
+  resize: none;
+  width: 100%;
+}
+
+.campo textarea:read-only {
+  color: var(--tinta-2);
+}
+
+/* O botão fica no lugar dele, com qualquer texto ao lado. */
+.enviar {
+  align-items: start;
+  display: flex;
+  gap: var(--e1) var(--e2);
+  margin-top: var(--e1);
+}
+
+.enviar > p {
+  flex: 1;
+  min-width: 0;
+}
+
+.enviar > [role="status"]:empty {
+  display: none;
+}
+
+.enviar > button {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+/* Um recado do alto. */
+.recado {
+  align-items: center;
+  border-top: var(--traco) solid var(--linha);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1);
+  justify-content: space-between;
+  padding-block: var(--e1);
+}
+
+.central .recado > .estado {
+  white-space: normal;
+}
+
+.central .cabecalho {
+  margin-bottom: var(--e1);
+}
+
+.recado + section {
+  margin-top: var(--e2);
+}
+
+/* Os cartões. */
+.cartoes {
+  display: grid;
+  gap: var(--e2);
+}
+
+.central .cartoes ~ p,
+.central > section + p {
+  margin-block: var(--e3) var(--e1);
+}
+
+/* Só o alto do cartão abre: embaixo há texto para ler e outros botões. */
+.do-pedido .alto {
+  position: relative;
+}
+
+.fala {
+  white-space: pre-line;
+}
+
+/* Um nível abaixo do pedido. */
+.bloco .tarefa-do-pedido h4 {
+  font-size: var(--t-menu);
+  font-weight: var(--peso-forte);
+}
+
+.tarefa-do-pedido + .tarefa-do-pedido {
+  margin-top: var(--e2);
+}
+
+.bloco .tarefa-do-pedido h4 > button {
+  border-color: transparent;
+  font-size: inherit;
+  font-weight: inherit;
+  margin-inline-start: calc(-1 * var(--e1) - var(--traco));
+  padding-inline: var(--e1);
+}
+
+.bloco .tarefa-do-pedido h4 > button:not(:hover) {
+  background: none;
+}
+
+/* O cartão já dá a folga dos lados. */
+.tarefa-do-pedido :is(.trecho, .papeis > li, .parte > :not(.papeis)) {
+  margin-inline: 0;
+}
+
+/* O nome do líder leva a linha, e o que é dele fica junto no fim. */
+.parte-do-lider > .alto,
+.tarefa-do-pedido > .alto {
+  align-items: center;
+}
+
+.parte-do-lider > .alto > p {
+  flex: 1 1 min-content;
+}
+
+.parte-do-lider,
+.tarefa-do-pedido,
+.recusada,
+.conversa,
+.conversa > li {
+  display: grid;
+  gap: var(--e1);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.parte-do-lider,
+.conversa,
+.conversa > li + li {
+  border-top: var(--traco) solid var(--linha);
+  padding-top: var(--e1);
+}
+
+.parte-do-lider .menor b,
+.conversa .menor b {
+  color: var(--tinta);
+  font-weight: var(--peso-forte);
+}

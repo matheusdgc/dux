@@ -12,6 +12,7 @@ import { abrir, alargar, arranjoInicial, mover } from "./registro";
 
 /** Os do arranjo guardado que a maioria dos testes abre. */
 const TRES = ["Esperando você", "Limites", "Times"];
+const INICIO = ["Central", "Times"];
 
 const abas = () => screen.queryAllByRole("tab").map((aba) => aba.getAttribute("aria-label"));
 // O jsdom não abre um `popover`: para ele, os itens do menu estão sempre escondidos.
@@ -29,9 +30,11 @@ function montar(salvo: unknown = tresBlocos(), estado: unknown = new Promise(() 
 afterEach(() => vi.restoreAllMocks());
 
 describe("Arranjo", () => {
-  test("começa só com Times, que traz no alto quem espera", () => {
+  test("começa com Central e Times na mesma área, e a Central na frente; Times traz no alto quem espera", () => {
     montar(null);
-    expect(abas()).toEqual(["Times"]);
+    expect(abas()).toEqual(INICIO);
+    expect(screen.getAllByRole("tabpanel").map((p) => p.textContent)).toEqual(["Lendo os pedidos…"]);
+    escolher("Times");
     expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^Carregando….*Lendo as tarefas dos times…$/);
   });
 
@@ -61,17 +64,17 @@ describe("Arranjo", () => {
     const semTamanho = { grid: { root: { type: "branch", data: [{}] } }, panels: {} };
     for (const salvo of [{ x: 1 }, "texto", 7, semTamanho, deOutraVersao]) {
       const { unmount } = montar(salvo);
-      expect(abas()).toEqual(["Times"]);
+      expect(abas()).toEqual(INICIO);
       unmount();
     }
   });
 
-  test("Voltar ao arranjo inicial deixa só Times", () => {
+  test("Voltar ao arranjo inicial deixa só Central e Times", () => {
     montar();
     TRES.forEach(fechar);
     expect(abas()).toEqual([]);
     escolher("Voltar ao arranjo inicial");
-    expect(abas()).toEqual(["Times"]);
+    expect(abas()).toEqual(INICIO);
   });
 
   test("o menu reabre um bloco fechado e só mostra um que está aberto", () => {
@@ -91,7 +94,7 @@ describe("Arranjo", () => {
     const antes = abas();
     expect(antes).toEqual(["Esperando você", "Times", "QA da vitrine", "Terminal: cto-loja"]);
     escolher("Voltar ao arranjo inicial");
-    expect(abas()).toEqual(["Times"]);
+    expect(abas()).toEqual(INICIO);
     expect(screen.getByText(/^Arranjo inicial aplicado\./).closest("[aria-live]")?.getAttribute("aria-live")).toBe("polite");
     fireEvent.click(screen.getByRole("button", { name: "Desfazer: arranjo inicial" }));
     expect(abas()).toEqual(antes);
@@ -108,7 +111,7 @@ describe("Arranjo", () => {
     escolher("Voltar ao arranjo inicial");
     fechar("Times");
     escolher("Voltar ao arranjo inicial");
-    expect(abas()).toEqual(["Times"]);
+    expect(abas()).toEqual(INICIO);
     fireEvent.click(screen.getByRole("button", { name: "Desfazer: arranjo inicial" }));
     expect(abas()).toEqual(antes);
     // Desfeito, o próximo guarda o de agora.
@@ -168,6 +171,7 @@ describe("Times com quem espera no alto", () => {
 
   test("os pedidos vêm antes dos times, na mesma rolagem", async () => {
     await act(async () => { montar(null, esperando); });
+    await act(async () => escolher("Times"));
     const [dePedidos, deTimes] = document.querySelector(".composto")!.querySelectorAll(":scope > .bloco");
     expect(dePedidos.querySelectorAll("[data-pedido]")).toHaveLength(1);
     expect(deTimes.classList).toContain("times");
@@ -177,6 +181,7 @@ describe("Times com quem espera no alto", () => {
 
   test("com o bloco separado aberto, os pedidos ficam só nele, e voltam quando ele fecha", async () => {
     await act(async () => { montar(null, esperando); });
+    await act(async () => escolher("Times"));
     expect(pedidos("Times")).toBe(1);
     await act(async () => escolher("Esperando você"));
     expect(pedidos("Times")).toBe(0);
@@ -303,12 +308,12 @@ describe("abrir", () => {
   const colunasDe = (api: ReturnType<typeof dock>) => (api.toJSON().grid.root.data as { data: { activeView: string } }[]).map((f) => f.data.activeView);
   const lugar = (api: ReturnType<typeof dock>, id: string) => api.getPanel(id)!.group;
 
-  test("no arranjo inicial, os outros abrem numa coluna ao lado de Times, com 35% da largura, e dividem a mesma", () => {
+  test("no arranjo inicial, os outros abrem numa coluna ao lado da Central, com 35% da largura, e dividem a mesma", () => {
     const api = dock(arranjoInicial());
     api.layout(1000, 800);
     abrir(api, "terminal", alvo);
     abrir(api, "aparencia");
-    expect(colunasDe(api)).toEqual(["times", "aparencia"]);
+    expect(colunasDe(api)).toEqual(["central", "aparencia"]);
     expect(lugar(api, "aparencia").width).toBe(350);
     // A largura que a pessoa deixou fica.
     alargar(api, api.getPanel("aparencia")!, 1);
@@ -316,14 +321,14 @@ describe("abrir", () => {
     expect(lugar(api, "aparencia").width).toBe(430);
   });
 
-  test("no arranjo inicial, Esperando você e Limites abrem à esquerda de Times", () => {
+  test("no arranjo inicial, Esperando você e Limites abrem à esquerda da Central", () => {
     const api = dock(arranjoInicial());
     api.layout(1000, 800);
     abrir(api, "limites");
-    expect(colunasDe(api)).toEqual(["limites", "times"]);
+    expect(colunasDe(api)).toEqual(["limites", "central"]);
     expect(lugar(api, "limites").width).toBe(350);
     abrir(api, "esperando");
-    expect(JSON.stringify(api.toJSON().grid.root).match(/"activeView":"[^"]+/g)!.map((v) => v.split('"')[3])).toEqual(["esperando", "limites", "times"]);
+    expect(JSON.stringify(api.toJSON().grid.root).match(/"activeView":"[^"]+/g)!.map((v) => v.split('"')[3])).toEqual(["esperando", "limites", "central"]);
   });
 
   test("num arranjo de antes, as medidas são as guardadas", () => {
@@ -345,6 +350,23 @@ describe("abrir", () => {
       abrir(api, tipo);
       expect(ordem()).toEqual(antes);
     }
+  });
+
+  test("num arranjo de antes, a Central só entra quando a pessoa a abre: uma aba ao lado de Times, e vice-versa", () => {
+    const api = dock();
+    api.layout(1300, 800);
+    expect(api.getPanel("central")).toBeUndefined();
+    const juntos = () => api.getPanel("central")!.group.panels.map((p) => p.id);
+    abrir(api, "central");
+    expect([juntos(), api.activePanel?.id, lugar(api, "central").width]).toEqual([["times", "central"], "central", 800]);
+    api.removePanel(api.getPanel("times")!);
+    abrir(api, "times");
+    expect([juntos(), lugar(api, "times").width]).toEqual([["central", "times"], 800]);
+    // Sem nenhum dos dois, o lugar de Times.
+    for (const id of ["central", "times"]) api.removePanel(api.getPanel(id)!);
+    abrir(api, "terminal", alvo);
+    abrir(api, "central");
+    expect(colunasDe(api).slice(-2)).toEqual(["central", `terminal:t1:1`]);
   });
 
   test("num arranjo antigo, empilhado, Esperando você volta acima de Times", () => {

@@ -67,7 +67,7 @@ interface PapelDoCartao {
 }
 
 /** Os de todos os runs, do run mais novo ao mais velho. */
-const papeisDe = (runs: Run[], terminais: Terminal[]): PapelDoCartao[] =>
+export const papeisDe = (runs: Run[], terminais: Terminal[]): PapelDoCartao[] =>
   [...runs].sort((a, b) => b.mtime - a.mtime).flatMap((run) => {
     const vivos = roleTerminals(terminais, run.run, run.roles);
     return run.roles.map((papel) => ({ role: papel.role, phase: papel.phase, papel, run, vivo: vivos[papel.role] }));
@@ -91,7 +91,7 @@ function fase({ papel, run, vivo }: PapelDoCartao, terminais: Terminal[], ctx: C
 const ICONES: Record<string, NomeDoIcone | undefined> = { ok: "certo", roda: "seta", espera: "atencao", ruim: "erro" };
 
 /** Um papel que está em mais de um run aparece uma vez, como está no mais novo. `atual`: o run que dá o estado do cartão. */
-function Fases({ papeis, atual }: { papeis: PapelDoCartao[]; atual: Run }) {
+export function Fases({ papeis, atual }: { papeis: PapelDoCartao[]; atual: Run }) {
   const { terminais, ctx } = useDux();
   if (!papeis.length) return null;
   const unicos = papeis.filter(({ role }, i) => papeis.findIndex((p) => p.role === role) === i);

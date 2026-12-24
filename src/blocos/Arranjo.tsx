@@ -14,6 +14,7 @@ import "dockview-react/dist/styles/dockview.css";
 import { useDux } from "../estado/useDux";
 import { BlocoAparencia } from "./Aparencia";
 import "./arranjo.css";
+import { Central } from "./Central";
 import { BotaoAtualizar, ProcurarVersao, useAtualizacao } from "./Atualizacao";
 import { Amparo, Aviso, Botao, SEM_CONEXAO } from "./comum";
 import { EsperandoVoce } from "./EsperandoVoce";
@@ -79,6 +80,7 @@ function deLado(Bloco: FunctionComponent<IDockviewPanelProps>) {
 }
 
 const COMPONENTES: Record<TipoBloco, FunctionComponent<IDockviewPanelProps>> = {
+  central: amparado(Central),
   esperando: amparado(EsperandoVoce),
   times: BlocoTimes,
   limites: amparado(Limites),

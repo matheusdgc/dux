@@ -306,6 +306,7 @@ describe("a última visita", () => {
         estado_inicial: salvo, estado_atual: { ...tudoLido, terminais: [cto], tarefas }, marcar_visto: ({ ate }: { ate: number }) => ate,
       });
       await act(async () => { render(<App />); });
+      await act(async () => { fireEvent.click(screen.getByTitle("Times")); });
       expect(cartoes()).toEqual(["Trocar a vitrine"]);
       await clicar(VISTO);
       expect(reaberto.de("marcar_visto")).toEqual([{ ate: SEG, emAndamento: [] }]);

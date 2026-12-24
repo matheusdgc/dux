@@ -138,7 +138,7 @@
 }
 
 /* "entregou e reprovou", "entregou e bloqueou". */
-.estado:is([data-estado="falhou"], [data-estado^="entregou e"]) {
+.estado:is([data-estado="falhou"], [data-estado="não enviado"], [data-estado^="entregou e"]) {
   --cor: var(--ruim);
   color: var(--ruim);
 }

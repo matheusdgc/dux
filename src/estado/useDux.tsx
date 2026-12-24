@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { esperando, idDoPedido, lideresVivos, perguntasDosPedidos, time, type ItemEspera } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
+import { cartoesDePedido } from "../regras/pedidos";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { times, type Time } from "../regras/times";
 import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo } from "../tipos";
@@ -365,4 +366,16 @@ export function useDux(): Dux {
 export function useTimes(): Time[] | null {
   const { runs, terminais, desde, ctx, emAndamento, tirados } = useDux();
   return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados), [runs, terminais, desde, ctx, emAndamento, tirados]);
+}
+
+/**
+ * Os cartões da Central. Se falta o que não deu para ler, com o que já se sabe: um pedido não some da tela.
+ * `parados`: ver `cartoesDePedido`.
+ */
+export function useCartoesDePedido(parados?: string[]) {
+  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx } = useDux();
+  return useMemo(() => {
+    const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
+    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, parados);
+  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, parados]);
 }

@@ -54,13 +54,13 @@ describe("o bloco", () => {
 
   test("não está no arranjo inicial, abre pelo menu lateral e pelo menu Blocos, e só existe um", async () => {
     await montar();
-    expect(abas()).toEqual(["Times"]);
+    expect(abas()).toEqual(["Central", "Times"]);
     expect(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Aparência" })).toBeTruthy();
     await abrir();
     await abrir();
     const noMenu = within(document.getElementById("menu-blocos")!).getByRole("button", { name: "Aparência", hidden: true });
     await act(async () => { fireEvent.click(noMenu); });
-    expect(abas()).toEqual(["Times", "Aparência"]);
+    expect(abas()).toEqual(["Central", "Times", "Aparência"]);
   });
 
   test("os oito ajustes são grupos com nome, com o inicial marcado, e ele diz o que acontece com o terminal", async () => {

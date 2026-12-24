@@ -3,6 +3,7 @@ import type { Terminal } from "../tipos";
 
 /** Os tipos de bloco e o nome de cada um na tela. */
 export const BLOCOS = {
+  central: "Central",
   esperando: "Esperando você",
   times: "Times",
   limites: "Limites",
@@ -16,7 +17,7 @@ export type TipoBloco = keyof typeof BLOCOS;
 export const tituloDoTerminal = (nome: string) => `${BLOCOS.terminal}: ${nome}`;
 
 /** Os blocos de que só existe um, na ordem do menu. O id do painel é o próprio tipo. */
-export const UNICOS = ["esperando", "times", "limites", "aparencia"] as const;
+export const UNICOS = ["central", "esperando", "times", "limites", "aparencia"] as const;
 
 /** Quem um bloco de terminal mostra: o endereço sozinho pode passar a ser de outro agente. */
 export interface AlvoTerminal {
@@ -42,7 +43,7 @@ export interface AbrirBloco {
   (tipo: "terminal", params: AlvoTerminal): void;
 }
 
-/** Só Times, que traz no alto quem espera a pessoa. Os limites estão no menu lateral. */
+/** A Central na frente e, atrás, Times, que traz no alto quem espera a pessoa. Os limites estão no menu lateral. */
 export function arranjoInicial(): SerializedDockview {
   const [width, height] = [1000, 800];
   return {
@@ -50,14 +51,14 @@ export function arranjoInicial(): SerializedDockview {
       orientation: Orientation.HORIZONTAL,
       width,
       height,
-      root: { type: "branch", size: height, data: [{ type: "leaf", size: width, data: { id: "times", views: ["times"], activeView: "times" } }] },
+      root: { type: "branch", size: height, data: [{ type: "leaf", size: width, data: { id: "central", views: ["central", "times"], activeView: "central" } }] },
     },
-    panels: { times: { id: "times", contentComponent: "times", title: BLOCOS.times } },
-    activeGroup: "times",
+    panels: Object.fromEntries((["central", "times"] as const).map((id) => [id, { id, contentComponent: id, title: BLOCOS[id] }])),
+    activeGroup: "central",
   };
 }
 
-/** Quanto da largura toma uma coluna que se abre ao lado de Times. */
+/** Quanto da largura toma uma coluna que se abre ao lado da Central e de Times. */
 const COLUNA = 0.35;
 
 /** Cada um volta para o lado dele. Relatórios, terminais e a aparência dividem a coluna da direita, para não cobrir as listas. */
@@ -69,7 +70,10 @@ function lugar(api: DockviewApi, tipo: TipoBloco): AddPanelPositionOptions {
   if (tipo === "esperando" && times && pilha) return { referencePanel: times, direction: "above" };
   if (tipo === "esperando") return limites ? { referencePanel: limites, direction: "above" } : { direction: "left" };
   if (tipo === "limites") return esperando ? { referencePanel: esperando, direction: "below" } : { direction: "left" };
-  if (tipo === "times") return vizinho ? { referencePanel: vizinho, direction: "left" } : { direction: "right" };
+  // A Central e Times dividem a mesma área.
+  const par = tipo === "times" ? api.getPanel("central") : tipo === "central" && times;
+  if (par) return { referencePanel: par, direction: "within" };
+  if (tipo === "times" || tipo === "central") return vizinho ? { referencePanel: vizinho, direction: "left" } : { direction: "right" };
   return vizinho ? { referencePanel: vizinho, direction: "within" } : { direction: "right" };
 }
 
@@ -89,7 +93,7 @@ export function abrir(
   const title = titulo ?? (nome ? tituloDoTerminal(nome) : BLOCOS[tipo]);
   const position = lugar(api, tipo);
   // Num grupo que já existe, a largura é a que a pessoa deixou.
-  const nova = !("referencePanel" in position) && tipo !== "times";
+  const nova = !("referencePanel" in position) && tipo !== "times" && tipo !== "central";
   return api.addPanel({ id, component: tipo, title, params, position, initialWidth: nova ? api.width * COLUNA : undefined });
 }
 

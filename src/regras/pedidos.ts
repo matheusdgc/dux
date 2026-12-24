@@ -61,13 +61,13 @@ function liderDe(destino: Destino, { destinos }: PedidoDaCentral, all: Terminal[
   return mais.length || disputado ? undefined : unico;
 }
 
+/** Uma guardada não tem mais ninguém trabalhando: um terminal com o nome dela é de outra tarefa. */
+export const situacaoDaTarefa = (run: Run, all: Terminal[], ctx: ContextoTarefa) =>
+  (run.archived ? estadoTarefa(run, [], { ...ctx, pendentes: [] }) : estadoTarefa(run, all, ctx));
+
 /** Em que pé estão as tarefas de um líder; nada, se ele não abriu nenhuma. */
 function situacaoDasTarefas(runs: Run[], all: Terminal[], ctx: ContextoTarefa): Situacao | undefined {
-  const delas = runs.map((run) => ({
-    run,
-    // Uma guardada não tem mais ninguém trabalhando: um terminal com o nome dela é de outra tarefa.
-    ...(run.archived ? estadoTarefa(run, [], { ...ctx, pendentes: [] }) : estadoTarefa(run, all, ctx)),
-  }));
+  const delas = runs.map((run) => ({ run, ...situacaoDaTarefa(run, all, ctx) }));
   // Como no `estadoCartao`: a continuação toma o lugar da base que falhou. O `grupo` só compara as que o código já ligou.
   const refeita = (r: Run) => runs.some((x) => x.mtime > r.mtime && chaveDoCartao(x) === chaveDoCartao(r));
   const valem = delas.filter(({ run, estado }) => estado !== "Falhou" || !refeita(run));
@@ -128,10 +128,11 @@ function cartaoDe(pedido: PedidoDaCentral, runs: Run[], all: Terminal[], ctx: Co
 /**
  * Um cartão por pedido. Os abertos: quem espera a pessoa, depois os novos, depois os outros, e o pedido mais novo
  * primeiro em cada grupo. Os concluídos: o último concluído primeiro. `runs`: o `todosRuns` do `useDux`.
+ * `parados`: os `id` que contam como novos mesmo já vistos, para um cartão não sair do lugar ao ser aberto.
  */
-export function cartoesDePedido(pedidos: PedidoDaCentral[], runs: Run[], all: Terminal[], ctx: ContextoTarefa): { abertos: CartaoPedido[]; concluidos: CartaoPedido[] } {
+export function cartoesDePedido(pedidos: PedidoDaCentral[], runs: Run[], all: Terminal[], ctx: ContextoTarefa, parados: string[] = []): { abertos: CartaoPedido[]; concluidos: CartaoPedido[] } {
   const cartoes = pedidos.map((p) => cartaoDe(p, runs, all, ctx));
-  const grupo = (c: CartaoPedido) => (c.estado === "Esperando você" ? 0 : c.novo ? 1 : 2);
+  const grupo = (c: CartaoPedido) => (c.estado === "Esperando você" ? 0 : c.novo || parados.includes(c.pedido.id) ? 1 : 2);
   return {
     abertos: cartoes.filter((c) => c.pedido.concluido === null).sort((a, b) => grupo(a) - grupo(b) || b.pedido.criado - a.pedido.criado),
     concluidos: cartoes.filter((c) => c.pedido.concluido !== null).sort((a, b) => b.pedido.concluido! - a.pedido.concluido!),

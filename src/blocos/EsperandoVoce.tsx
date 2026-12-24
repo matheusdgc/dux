@@ -130,8 +130,26 @@ function Item({ item, time, tarefa, espera, volta, uso, resposta, adiado, abrir,
   );
 }
 
+/** Leva ao item `chave` de quem espera a pessoa ou, sem ela, ao primeiro. O item, nunca um botão dele: um Enter repetido responderia. */
+export function useIrAosPedidos() {
+  const { api, abrirBloco } = useArranjo();
+  return (chave?: string) => {
+    // Sem o bloco separado, os pedidos estão no alto de Times.
+    const separado = !!api?.getPanel("esperando");
+    abrirBloco(separado ? "esperando" : "times");
+    if (separado && !chave) return;
+    const rolagem = document.querySelector(".composto");
+    if (rolagem) rolagem.scrollTop = 0;
+    const itens = [...document.querySelectorAll<HTMLElement>(".pedido[data-chave]")];
+    const item = chave ? itens.find((li) => li.dataset.chave === chave) : itens[0];
+    // O que ficou para depois está atrás do "Mostrar".
+    if (item) item.focus();
+    else if (chave) document.getElementById("adiados")?.scrollIntoView();
+  };
+}
+
 /** O foco que sumiu com um item, ou com um botão dele, vai para o próprio item ou o vizinho; nunca para um botão, que um Enter repetido apertaria. */
-function useFocoQueFica(chaves: string[]) {
+export function useFocoQueFica(chaves: string[]) {
   const raiz = useRef<HTMLDivElement>(null);
   const foco = useRef<{ el: Element; chave?: string } | null>(null);
   const antes = useRef<string[]>([]);

@@ -83,8 +83,8 @@ interface Props {
   texto: string;
   /** Um link que não abriu; sem ele, o aviso aparece aqui mesmo. */
   aoFalhar?: AoFalhar;
-  /** De uma tarefa aberta, e não um relatório inteiro. */
-  parte?: "resumo" | "pedido";
+  /** Dentro de um cartão, e não um relatório inteiro. */
+  parte?: "resumo" | "pedido" | "texto";
 }
 
 function Conteudo({ texto, aoFalhar, parte }: Props) {

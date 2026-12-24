@@ -2,14 +2,15 @@ import type { ReactNode } from "react";
 import logoClaro from "../../marca/SVG/Dux-Horizontal-Claro.svg";
 import logoEscuro from "../../marca/SVG/Dux-Horizontal-Escuro.svg";
 import simbolo from "../../marca/SVG/Dux-Simbolo-Claro.svg";
-import { useDux, useTimes } from "../estado/useDux";
+import { useCartoesDePedido, useDux, useTimes } from "../estado/useDux";
 import { linhasDeUso } from "../regras/limites";
 import { estadoVivo } from "../regras/tarefas";
 import { timeEspera, type Time } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Amparo, Aviso } from "./comum";
+import { useIrAosPedidos } from "./EsperandoVoce";
 import { Icone } from "./Icone";
-import { BLOCOS } from "./registro";
+import { BLOCOS, UNICOS } from "./registro";
 
 /** O número à vista e, para leitores de tela, com o que ele conta. */
 function Contagem({ n, um, varios, espera }: { n: number; um: string; varios: string; espera?: boolean }) {
@@ -23,7 +24,7 @@ function Contagem({ n, um, varios, espera }: { n: number; um: string; varios: st
 }
 
 /** Um bloco no menu, marcado enquanto está à vista. */
-function Item({ bloco, aoClicar, children }: { bloco: "esperando" | "times" | "limites" | "aparencia"; aoClicar?(): void; children?: ReactNode }) {
+function Item({ bloco, aoClicar, children }: { bloco: (typeof UNICOS)[number]; aoClicar?(): void; children?: ReactNode }) {
   const { api, abrirBloco } = useArranjo();
   const aVista = useNoArranjo(api, (api) => !!api.getPanel(bloco)?.api.isVisible);
   return (
@@ -50,19 +51,11 @@ const tipoDoLider = ({ nome, projeto }: Time) => nome.slice(projeto.length).trim
 
 function Itens() {
   const { itens, ctx, limites, erro, agora } = useDux();
-  const { api, abrirBloco } = useArranjo();
+  const { abrirBloco } = useArranjo();
+  const irAosPedidos = useIrAosPedidos();
   const times = useTimes() ?? [];
+  const respondidos = useCartoesDePedido()?.abertos.filter((c) => c.novo).length ?? 0;
 
-  /** Sem o bloco separado, os pedidos estão no alto de Times. */
-  function irAosPedidos() {
-    if (api?.getPanel("esperando")) return abrirBloco("esperando");
-    abrirBloco("times");
-    const bloco = document.querySelector(".composto");
-    if (!bloco) return;
-    bloco.scrollTop = 0;
-    // O item, nunca um botão dele: um Enter repetido responderia.
-    bloco.querySelector<HTMLElement>("[data-chave]")?.focus();
-  }
   function irAoTime(chave: string) {
     abrirBloco("times");
     const time = [...document.querySelectorAll<HTMLElement>("[data-time]")].find((t) => t.dataset.time === chave);
@@ -73,7 +66,8 @@ function Itens() {
   return (
     <>
       <ul>
-        <li><Item bloco="esperando" aoClicar={irAosPedidos}><Contagem n={itens.length} um="pedido" varios="pedidos" espera /></Item></li>
+        <li><Item bloco="central"><Contagem n={respondidos} um="pedido com resposta nova" varios="pedidos com resposta nova" /></Item></li>
+        <li><Item bloco="esperando" aoClicar={() => irAosPedidos()}><Contagem n={itens.length} um="pedido" varios="pedidos" espera /></Item></li>
         <li><Item bloco="times"><Contagem n={times.reduce((n, t) => n + novos(t), 0)} um="retorno novo" varios="retornos novos" /></Item></li>
       </ul>
       {times.length > 0 && (
