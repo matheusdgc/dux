@@ -3,7 +3,7 @@
  * `tests/paridade`. O estado que o painel guarda em `shared` entra por `ligar`.
  */
 import type { Papel, Run, Tamanho, Terminal } from "../tipos";
-import { codigosDe, semCodigo } from "./codigo";
+import { MARCA, semCodigo } from "./codigo";
 
 type T = Partial<Terminal>;
 
@@ -218,8 +218,8 @@ export function ctoOfProject<X extends T>(all: X[], folder: string | null | unde
 
 /**
  * A pergunta com que um agente terminou a vez, pela tela; "(+N perguntas)" se há mais; null se não perguntou nada.
- * De propósito diferente do painel: aqui letra acentuada é letra ("Publico já?", "Sautéed for 3s"), e lá não; e as
- * marcas dos pedidos da Central (`codigosDe`), que o líder põe depois da pergunta, vão no fim.
+ * De propósito diferente do painel: aqui letra acentuada é letra ("Publico já?", "Sautéed for 3s"), e lá não; e com
+ * perguntas marcadas para pedidos da Central vem uma linha para cada marca, com ela no fim, e uma para as sem marca.
  */
 export function lastQuestion(text: string | null | undefined): string | null {
   const lines = (text ?? "").split(/\r?\n/).map((l) => l.replace(/\s+$/, ""));
@@ -238,13 +238,41 @@ export function lastQuestion(text: string | null | undefined): string | null {
     if (!l) { paras.push([]); continue; }
     paras[paras.length - 1].push(l);
   }
-  // Um "?" que fecha uma frase; código e URL não são pergunta.
-  const textos = paras.map((p) => p.join(" "));
-  const asks = textos.flatMap((p) => semCodigo(p).replace(/`[^`]*`|https?:\/\/\S+/g, "")
-    .match(/[^.!?]*[\p{L}\p{N}_][)"'*_”»]*\?(?=[\s)"'*_”»]|$)/gu) ?? []).map((q) => q.trim());
-  if (!asks.length) return null;
-  const more = asks.length - 1, marcas = codigosDe(textos.join("\n")).map((c) => ` [pedido ${c}]`).join("");
-  return (more ? `${asks[0]} (+${more} ${more > 1 ? "perguntas" : "pergunta"})` : asks[0]) + marcas;
+  const blocos = separarPorMarca(paras.map((p) => p.join(" "))).map(({ texto, codigos }) => ({ asks: perguntasEm(texto), codigos }));
+  const resumir = ([primeira, ...outras]: string[]) =>
+    (outras.length ? `${primeira} (+${outras.length} ${outras.length > 1 ? "perguntas" : "pergunta"})` : primeira);
+  const soltas = blocos.filter((b) => !b.codigos.length).flatMap((b) => b.asks);
+  const linhas = blocos.filter((b) => b.codigos.length && b.asks.length).map((b) => resumir(b.asks) + b.codigos.map((c) => ` [pedido ${c}]`).join(""));
+  if (soltas.length) linhas.push(resumir(soltas));
+  return linhas.join("\n") || null;
+}
+
+/** Um "?" que fecha uma frase; código e URL não são pergunta. */
+const perguntasEm = (texto: string) => (texto.replace(/`[^`]*`|https?:\/\/\S+/g, "")
+  .match(/[^.!?]*[\p{L}\p{N}_][)"'*_”»]*\?(?=[\s)"'*_”»]|$)/gu) ?? []).map((q) => q.trim());
+
+/** Os trechos de uma resposta, cada um com os códigos que marcam a pergunta que o termina. Uma marca em outro lugar só cita um pedido. */
+function separarPorMarca(paragrafos: string[]) {
+  const blocos: { texto: string; codigos: string[] }[] = [];
+  let texto = "";
+  function fechar(...codigos: string[]) {
+    blocos.push({ texto, codigos });
+    texto = "";
+  }
+  for (const p of paragrafos) {
+    // Um parágrafo só de marcas é da pergunta que vem antes dele.
+    if (semCodigo(p)) fechar();
+    const [antes, ...resto] = p.split(MARCA);
+    texto += antes;
+    for (let i = 0; i < resto.length; i += 2) {
+      const codigo = resto[i].toLowerCase(), ultimo = blocos[blocos.length - 1];
+      if (/\?[\s)"'*_”»`]*$/.test(texto)) fechar(codigo);
+      else if (!texto.trim() && ultimo?.codigos.length) ultimo.codigos.push(codigo);
+      texto += resto[i + 1];
+    }
+  }
+  fechar();
+  return blocos;
 }
 
 /** "Refazendo: Back, porque QA reprovou e Segurança bloqueou". `busy`: o papel está trabalhando agora. */

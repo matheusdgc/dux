@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { esperando, idDoPedido, lideresVivos, time, type ItemEspera } from "../regras/espera";
+import { esperando, idDoPedido, lideresVivos, perguntasDosPedidos, time, type ItemEspera } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { times, type Time } from "../regras/times";
@@ -122,7 +122,7 @@ const ePendente = (p: Pendente | null) => typeof p?.terminal === "string" && Arr
 const todos = <X,>(mapa: Record<string, X> | null, serve: (x: X | null) => boolean) => !!mapa && typeof mapa === "object" && Object.values(mapa).every(serve);
 const eCopia = (c: Copia | null) => typeof c?.texto === "string" && typeof c.em === "number";
 const ePedido = (p: PedidoDaCentral | null) => typeof p?.id === "string" && typeof p.visto === "number"
-  && Array.isArray(p.destinos) && p.destinos.length > 0 && p.destinos.every((d) => typeof d?.codigo === "string" && Array.isArray(d.pastas))
+  && Array.isArray(p.destinos) && p.destinos.length > 0 && p.destinos.every((d) => typeof d?.codigo === "string" && typeof d.nome === "string" && Array.isArray(d.pastas) && d.pastas.every((x) => typeof x === "string"))
   && Array.isArray(p.mensagens) && p.mensagens.every((m) => typeof m?.texto === "string" && todos(m.envios, (e) => typeof e?.estado === "string"))
   && todos(p.respostas, eCopia) && todos(p.resumos, eCopia);
 const estranho = <X,>(lista: X[] | null | undefined, serve: (x: X | null) => boolean) => !!lista && !(Array.isArray(lista) && lista.every(serve));
@@ -321,7 +321,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const semAdiar = lista(all, {});
     const ctx = {
       esperando: new Set(semAdiar.flatMap((i) => i.terminal?.address ?? [])), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
-      perguntas: new Map(semAdiar.flatMap((i) => i.codigos.map((c) => [c, i.motivo] as const))),
+      perguntas: perguntasDosPedidos(semAdiar),
     };
     const emAndamento = (dados.runs ?? []).filter((r) => !r.archived && estadoTarefa(r, all, ctx).estado !== "Entregue").map((r) => r.dir);
     const naTela = { ate: dados.lidoEm, emAndamento };

@@ -47,14 +47,18 @@ const maisUrgente = <X extends Situacao>(xs: X[]): X | undefined => [...xs].sort
 
 /** O terminal que recebeu a última mensagem ou, se ele fechou, o único líder da mesma pasta de projeto e do mesmo tipo. */
 function liderDe(destino: Destino, { destinos }: PedidoDaCentral, all: Terminal[]): Terminal | undefined {
-  // Depois de o Herdr recomeçar, o mesmo endereço pode ser de outro terminal.
-  const oMesmo = ({ terminal, created_ms }: Destino) =>
-    all.find((t) => t.state === "live" && t.address === terminal && (created_ms === null || t.created_ms === created_ms));
-  const dele = oMesmo(destino), pasta = norm(destino.pastas[0]);
-  if (dele || !pasta) return dele;
+  const serve = (t: Terminal, d: Destino) => isCto(t) && !!norm(d.pastas[0]) && norm(pastaDe(t)) === norm(d.pastas[0]) && leaderKind(t) === d.tipo;
+  // Depois de o Herdr recomeçar, o mesmo endereço pode ser de outro terminal. Sem a hora da criação, só o resto diz se é ele.
+  const oMesmo = (d: Destino) =>
+    all.find((t) => t.state === "live" && t.address === d.terminal && (d.created_ms === null ? serve(t, d) : t.created_ms === d.created_ms));
+  const dele = oMesmo(destino);
+  if (dele) return dele;
   const outros = destinos.map(oMesmo);
-  const iguais = lideresVivos(all).filter((t) => norm(pastaDe(t)) === pasta && leaderKind(t) === destino.tipo && !outros.includes(t));
-  return iguais.length === 1 ? iguais[0] : undefined;
+  const candidatos = (d: Destino) => lideresVivos(all).filter((t) => serve(t, d) && !outros.includes(t));
+  const [unico, ...mais] = candidatos(destino);
+  // Outro líder igual que também fechou: não dá para saber qual dos dois voltou.
+  const disputado = destinos.some((d, i) => d !== destino && !outros[i] && candidatos(d).includes(unico));
+  return mais.length || disputado ? undefined : unico;
 }
 
 /** Em que pé estão as tarefas de um líder; nada, se ele não abriu nenhuma. */
@@ -118,8 +122,7 @@ function cartaoDe(pedido: PedidoDaCentral, runs: Run[], all: Terminal[], ctx: Co
   });
   const { estado, motivo } = maisUrgente(partes)!;
   const ate = Math.max(0, ...[...Object.values(pedido.respostas), ...Object.values(pedido.resumos)].map((c) => c.em));
-  // Concluir também é ver.
-  return { pedido, partes, estado, motivo, novo: ate > Math.max(pedido.visto, (pedido.concluido ?? 0) / 1000), ate };
+  return { pedido, partes, estado, motivo, novo: ate > pedido.visto, ate };
 }
 
 /**
@@ -135,10 +138,11 @@ export function cartoesDePedido(pedidos: PedidoDaCentral[], runs: Run[], all: Te
   };
 }
 
-/** Os líderes que esperam a pessoa sem que um cartão aberto diga: sem a marca, ou com um código que não é de nenhum. */
+/** Os líderes que esperam a pessoa sem que um cartão aberto diga tudo: uma pergunta sem marca, ou com um código que não é de nenhum, basta. */
 export function lideresSemCartao(itens: ItemEspera[], pedidos: PedidoDaCentral[]): ItemEspera[] {
   const abertos = new Set(pedidos.filter((p) => p.concluido === null).flatMap((p) => p.destinos).map((d) => d.codigo));
-  return itens.filter(({ terminal: t, codigos }) => t && isCto(t) && !codigos.some((c) => abertos.has(c)));
+  const temCartao = ({ codigos }: { codigos: string[] }) => codigos.some((c) => abertos.has(c));
+  return itens.filter(({ terminal: t, perguntas }) => t && isCto(t) && !(perguntas.length && perguntas.every(temCartao)));
 }
 
 /** O `herdr-runs` instalado é de antes dos pedidos: nenhuma tarefa chegaria a um cartão. */

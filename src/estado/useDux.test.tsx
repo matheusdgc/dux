@@ -197,7 +197,7 @@ describe("os pedidos da Central", () => {
   const com = (p: object) => ({ ...chegou, lista: [{ ...pedido(), ...p }] });
   test.each([
     null, {}, { ...chegou, lista: null }, { ...chegou, lista: [null] }, { ...chegou, rascunho: null }, { ...chegou, rascunho: { texto: "Oi", para: null } },
-    com({ destinos: null }), com({ destinos: [{ codigo: "r8d3" }] }), com({ mensagens: [null] }), com({ mensagens: [{ n: 1, texto: "Oi", envios: { r8d3: null } }] }),
+    com({ destinos: null }), com({ destinos: [{ codigo: "r8d3" }] }), com({ destinos: [{ ...pedido().destinos[0], pastas: [null] }] }), com({ destinos: [{ ...pedido().destinos[0], nome: null }] }), com({ mensagens: [null] }), com({ mensagens: [{ n: 1, texto: "Oi", envios: { r8d3: null } }] }),
     com({ respostas: null }), com({ respostas: { "r8d3-1": { texto: {}, em: 1 } } }), com({ resumos: { x: null } }), com({ visto: null }),
   ])("um malformado vira erro, com o último bom à vista: %j", async (estranho) => {
     const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, pedidos: chegou } });

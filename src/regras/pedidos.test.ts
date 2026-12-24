@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { destino, entregou, mensagem, papel, pedido, run, terminal } from "../../tests/exemplos";
 import type { Envio, PedidoDaCentral, Run, Terminal } from "../tipos";
-import { esperando } from "./espera";
+import { esperando, perguntasDosPedidos } from "./espera";
 import { cartoesDePedido, codigosDe, destinoDe, lideresSemCartao, precisaAtualizar, semCodigo, vivoDe } from "./pedidos";
 import type { ContextoTarefa } from "./tarefas";
 
@@ -13,7 +13,7 @@ const front = (t: Partial<Terminal> = {}) => terminal({ address: "t2", name: "lo
 /** O `ctx` com as perguntas marcadas, como `useDux` o monta. */
 const ctxDe = (all: Terminal[], agora = AGORA, soltas: Record<string, string> = {}): ContextoTarefa => ({
   esperando: new Set(), pendentes: [], agora,
-  perguntas: new Map(esperando(all, [], new Set(), new Map(), new Map(Object.entries(soltas)), {}).flatMap((i) => i.codigos.map((c) => [c, i.motivo] as const))),
+  perguntas: perguntasDosPedidos(esperando(all, [], new Set(), new Map(), new Map(Object.entries(soltas)), {})),
 });
 const cartao = (p: PedidoDaCentral, runs: Run[] = [], all: Terminal[] = [cto()], ctx = ctxDe(all)) => {
   const { abertos, concluidos } = cartoesDePedido([p], runs, all, ctx);
@@ -235,6 +235,22 @@ describe("o líder de agora", () => {
     expect(lider([cto({ created_ms: 7 })], pedido({ destinos: [destino("r8d3", { created_ms: null })] }))).toEqual(["t1"]);
   });
 
+  test("sem a hora da criação, só o endereço não basta", () => {
+    const semHora = pedido({ destinos: [destino("r8d3", { created_ms: null })] });
+    expect(lider([front({ address: "t1", cwd: "C:/projetos/loja" })], semHora)).toEqual([undefined]);
+    expect(lider([cto({ cwd: "C:/projetos/padaria" })], semHora)).toEqual([undefined]);
+    expect(lider([cto({ name: "cmo-loja", template: "cmo" })], semHora)).toEqual([undefined]);
+    expect(lider([cto({ cwd: "C:/projetos/padaria" }), cto({ address: "t9" })], semHora)).toEqual(["t9"]);
+  });
+
+  test("um só reaberto não serve a dois que fecharam: não dá para saber qual é", () => {
+    const com = (d: Parameters<typeof destino>[1]) =>
+      pedido({ destinos: [destino("r8d3"), destino("m4x9", { terminal: "t5", ...d })], mensagens: [mensagem(1, 1_000_000, ["r8d3", "m4x9"])] });
+    expect(lider([cto({ address: "t9" })], com({}))).toEqual([undefined, undefined]);
+    expect(lider([cto({ address: "t9" })], com({ tipo: "CMO" }))).toEqual(["t9", undefined]);
+    expect(lider([cto({ address: "t9" })], com({ pastas: ["C:/projetos/padaria"] }))).toEqual(["t9", undefined]);
+  });
+
   test("o outro líder do mesmo pedido não faz as vezes do que fechou", () => {
     const p = pedido({ destinos: [destino("r8d3"), destino("m4x9", { terminal: "t5" })], mensagens: [mensagem(1, 1_000_000, ["r8d3", "m4x9"])] });
     expect(lider([cto({ address: "t5" })], p)).toEqual([undefined, "t5"]);
@@ -244,7 +260,15 @@ describe("o líder de agora", () => {
 describe("a pergunta de um líder", () => {
   const itens = (all: Terminal[], soltas: Record<string, string> = {}) => esperando(all, [], new Set(), new Map(), new Map(Object.entries(soltas)), {});
   const pergunta = (status_msg: string) => cto({ status: "blocked", status_kind: "question", status_msg });
-  const sem = (all: Terminal[], pedidos: PedidoDaCentral[]) => lideresSemCartao(itens(all), pedidos).map((i) => i.chave);
+  const sem = (all: Terminal[], pedidos: PedidoDaCentral[], soltas?: Record<string, string>) => lideresSemCartao(itens(all, soltas), pedidos).map((i) => i.chave);
+
+  test("uma pergunta sem cartão põe o líder no alto, mesmo se outra dele tem", () => {
+    const all = [cto({ status: "done" })];
+    const com = (t1: string) => sem(all, [pedido()], { t1 });
+    expect(com("Qual cor? [pedido r8d3]")).toEqual([]);
+    expect(com("Qual cor? [pedido r8d3]\nSigo?")).toEqual(["t1"]);
+    expect(com("Qual cor? [pedido r8d3]\nPublico agora? [pedido zzzz]")).toEqual(["t1"]);
+  });
 
   test("a que ficou solta no fim do texto também aponta o cartão", () => {
     const all = [cto({ status: "done" })];
@@ -266,7 +290,7 @@ describe("a pergunta de um líder", () => {
 test("codigosDe e semCodigo", () => {
   expect(codigosDe("Qual cor? [pedido p7k2]")).toEqual(["p7k2"]);
   expect(codigosDe("Qual? [pedido p7k2-1] (A · B) [Pedido  M4X9] [pedido p7k2]")).toEqual(["p7k2", "m4x9"]);
-  for (const nada of [null, undefined, "", "pedido p7k2", "[pedido p7k]", "[pedido p7k22]", "[pedido p7k2-1, regras em ~/.config/dux/pedidos.md]"])
+  for (const nada of [null, undefined, "", "pedido p7k2", "[pedido p7k]", "[pedido p7k22]", "[pedido novo]", "[pedido p7k1]", "[pedido p7k2-1, regras em ~/.config/dux/pedidos.md]"])
     expect(codigosDe(nada)).toEqual([]);
   expect(semCodigo("Qual cor? [pedido p7k2-1] (A · B)")).toBe("Qual cor? (A · B)");
   expect(semCodigo("[pedido p7k2] Qual cor?")).toBe("Qual cor?");
@@ -284,9 +308,9 @@ describe("Novo e a ordem", () => {
     expect(ver({ respostas: resposta(1006), resumos: resumos(1007), visto: 1006 })).toEqual([true, 1007]);
   });
 
-  test("concluir também o tira, até chegar outra coisa", () => {
-    expect(ver({ respostas: resposta(1006), concluido: 1_007_000 })).toEqual([false, 1006]);
-    expect(ver({ respostas: resposta(1008), concluido: 1_007_000 })).toEqual([true, 1008]);
+  test("concluir não o tira: quem conclui na tela também chama verPedido", () => {
+    expect(ver({ respostas: resposta(1006), concluido: 1_007_000 })).toEqual([true, 1006]);
+    expect(ver({ respostas: resposta(1006), concluido: 1_007_000, visto: 1006 })).toEqual([false, 1006]);
   });
 
   test("quem espera, depois os novos, depois os outros, e o mais novo primeiro em cada grupo", () => {

@@ -51,8 +51,21 @@ test("lastQuestion guarda a marca do pedido, que vem depois da pergunta", () => 
   expect(lastQuestion(`● Qual cor? E qual letra? [pedido\n  r8d3-1]\n${fim}`)).toBe("Qual cor? (+1 pergunta) [pedido r8d3]");
   expect(lastQuestion(`● Publico agora?\n\n  [pedido r8d3]\n${fim}`)).toBe("Publico agora? [pedido r8d3]");
   expect(lastQuestion(`● Gravei. [pedido r8d3]\n${fim}`)).toBe(null);
+  expect(lastQuestion(`● Qual cor? [pedido r8d3] [pedido m4x9]\n${fim}`)).toBe("Qual cor? [pedido r8d3] [pedido m4x9]");
   // A da mensagem da pessoa não é do líder.
   expect(lastQuestion(`❯ Oi [pedido r8d3]\n\n● Publico agora?\n${fim}`)).toBe("Publico agora?");
+});
+
+test("lastQuestion só guarda a marca que é de uma pergunta, e cada pergunta com a sua", () => {
+  const ver = (texto: string) => lastQuestion(`● ${texto}\n✻ Cogitated for 2m 52s`);
+  expect(ver("Respondi o [pedido aaaa].\n\n  Publico a loja agora?")).toBe("Publico a loja agora?");
+  expect(ver("Respondi o [pedido aaaa], publico a loja agora?")).toBe("Respondi o, publico a loja agora?");
+  expect(ver("Publico agora? Já respondi o [pedido aaaa].")).toBe("Publico agora?");
+  expect(ver("Publico agora?\n\n  [pedido aaaa] está pronto.")).toBe("Publico agora?");
+  expect(ver("Qual cor? [pedido aaaa]\n\n  Publico agora? [pedido bbbb]")).toBe("Qual cor? [pedido aaaa]\nPublico agora? [pedido bbbb]");
+  expect(ver("Qual cor? [pedido aaaa] Publico agora? [pedido bbbb]")).toBe("Qual cor? [pedido aaaa]\nPublico agora? [pedido bbbb]");
+  // As sem marca vão juntas, no fim.
+  expect(ver("Sigo?\n\n  Qual cor? [pedido aaaa]\n\n  E agora?")).toBe("Qual cor? [pedido aaaa]\nSigo? (+1 pergunta)");
 });
 
 test("lastQuestion aceita acento no fim da pergunta e no fim da vez", () => {

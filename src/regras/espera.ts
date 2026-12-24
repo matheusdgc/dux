@@ -26,6 +26,17 @@ export interface ItemEspera {
   opcoes: string[];
   /** Os dos pedidos da Central que uma pergunta marcou. O Dux pode não conhecer um deles. */
   codigos: string[];
+  /** Cada pergunta com os códigos dela: um líder pode perguntar sobre dois pedidos de uma vez. Vazia se não é uma pergunta. */
+  perguntas: { texto: string; codigos: string[] }[];
+}
+
+/** Código → o que o líder perguntou sobre esse pedido, sem o texto dos outros. */
+export function perguntasDosPedidos(itens: ItemEspera[]): Map<string, string> {
+  const todas = new Map<string, string>();
+  for (const { texto, codigos } of itens.flatMap((i) => i.perguntas)) {
+    for (const c of codigos) todas.set(c, [todas.get(c), texto].filter(Boolean).join(" "));
+  }
+  return todas;
 }
 
 /** O pedido que está na tela. A resposta leva estes campos, para o núcleo recusar se ele mudou. */
@@ -66,19 +77,22 @@ function separarOpcoes(options: string | undefined): string[] {
   return opcoes.map((o) => o.trim());
 }
 
+const cut = (s: string | undefined, n: number) => (s && s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 /** `splitAsk` do painel: a pergunta e as opções, cortadas para caber no cartão. */
 export function separarPergunta(msg: string | null | undefined): { question?: string; options?: string } {
-  const cut = (s: string | undefined, n: number) => (s && s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
   const { question, options } = partir(msg);
   return { question: cut(question, 260), options: cut(options, 160) };
 }
 
-/** A mensagem inteira de um terminal, como a pessoa a lê. Numa permissão nada sai: o texto é o que o agente vai fazer. */
-export const mensagemDe = (t: Terminal) => semPrefixo(tipoDoBloqueio(t) === "pergunta" ? semCodigo(t.status_msg ?? "") : t.status_msg);
+/** Tira a marca só de uma pergunta: numa permissão, o texto é o que o agente vai fazer. */
+const paraLer = (t: Terminal, texto: string) => (tipoDoBloqueio(t) === "pergunta" ? semCodigo(texto) : texto);
+/** A mensagem inteira de um terminal, como a pessoa a lê. */
+export const mensagemDe = (t: Terminal) => paraLer(t, semPrefixo(t.status_msg));
 
 /** Por que um terminal espera, em uma linha. `naTela`: parou num diálogo que só a tela mostra. */
 export function motivoDoTerminal(t: Terminal, naTela = false): string {
-  const { question } = separarPergunta(mensagemDe(t));
+  // A marca sai depois de separar as opções, que têm de ser as que viram botões, e antes de cortar, que a deixaria pela metade.
+  const question = cut(paraLer(t, partir(t.status_msg).question ?? ""), 260);
   if (question) return question.replace(/\s+/g, " ");
   if (t.status === "error") return "Parou com um erro. Abra o terminal para ver.";
   if (t.status === "blocked") {
@@ -158,6 +172,12 @@ export function time(t: Terminal, all: Terminal[], projetos: string[]): string {
   return nomeDoTime(nomeDoProjeto((lider && pastaDe(lider)) || pasta, tipo, conhecidas), tipo);
 }
 
+/** Uma caixa com mais de um código não diz qual parte do texto é de qual pedido. */
+function perguntasDaCaixa(t: Terminal, motivo: string): ItemEspera["perguntas"] {
+  const codigos = codigosDe(t.status_msg);
+  return [{ texto: codigos.length > 1 ? "O líder tem perguntas no terminal." : motivo, codigos }];
+}
+
 function tipoDoBloqueio(t: Terminal): TipoEspera {
   if (t.status_kind === "question") return "pergunta";
   if (t.status_kind === "permission" || t.status_kind === "auth") return "permissao";
@@ -193,6 +213,10 @@ export function esperando(
     const pergunta = !parado && isCto(t) && (t.status === "done" || t.status === "idle") ? perguntas.get(t.address) : undefined;
     if (!pergunta && !(parado && (isCto(t) || roleName(t.name) || isSide(t, all)))) continue;
     const tipo = pergunta ? "pergunta" : t.status === "error" ? "erro" : t.status === "blocked" ? tipoDoBloqueio(t) : "permissao";
+    // Uma linha por pedido: ver `lastQuestion`.
+    const linhas = pergunta?.split("\n").map((l) => ({ texto: semCodigo(l), codigos: codigosDe(l) }));
+    const motivo = linhas ? linhas.map((l) => l.texto).join(" ") : motivoDoTerminal(t, emDialogo);
+    const dasPerguntas = linhas ?? (tipo === "pergunta" ? perguntasDaCaixa(t, motivo) : []);
     itens.push({
       chave: t.address,
       vez: vezDe(t, pergunta ?? tela, soNaTela),
@@ -201,9 +225,10 @@ export function esperando(
       titulo: titulo(t),
       ...(dele && { papel: nomeDoPapel(dele.role), tarefa: dele.run }),
       time: time(t, all, projetos),
-      motivo: pergunta ? semCodigo(pergunta) : motivoDoTerminal(t, emDialogo),
+      motivo,
       opcoes: pergunta ? [] : separarOpcoes(partir(t.status_msg).options),
-      codigos: tipo === "pergunta" ? codigosDe(pergunta ?? t.status_msg) : [],
+      codigos: [...new Set(dasPerguntas.flatMap((p) => p.codigos))],
+      perguntas: dasPerguntas,
     });
   }
   for (const p of pendentes.filter(semEscolha)) {
@@ -219,6 +244,7 @@ export function esperando(
       motivo: motivoDoPendente(p, uso),
       opcoes: [],
       codigos: [],
+      perguntas: [],
     });
   }
   return itens.filter((i) => i.vez === null || responderDepois[i.chave] !== i.vez);

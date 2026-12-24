@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { pendente, terminal } from "../../tests/exemplos";
 import type { Pendente, Terminal } from "../tipos";
-import { esperando, mensagemDe, pedidoDe, separarPergunta } from "./espera";
+import { esperando, mensagemDe, pedidoDe, perguntasDosPedidos, separarPergunta } from "./espera";
 import { rememberAgents } from "./painel";
 
 afterEach(() => rememberAgents({}));
@@ -26,7 +26,7 @@ test("pergunta com opções", () => {
   const t = front({ status: "blocked", status_ms: 9000, status_msg: "answer: Posso publicar? (Sim · Não)" });
   expect(ver([t])).toEqual([{
     chave: "t2", vez: expect.any(Number), tipo: "pergunta", terminal: t, titulo: "Front, login", papel: "Front", tarefa: "login", time: "loja",
-    motivo: "Posso publicar?", opcoes: ["Sim", "Não"], codigos: [],
+    motivo: "Posso publicar?", opcoes: ["Sim", "Não"], codigos: [], perguntas: [{ texto: "Posso publicar?", codigos: [] }],
   }]);
 });
 
@@ -52,6 +52,29 @@ test("uma pergunta comprida não é cortada no meio da marca", () => {
 
 test("a marca numa opção fica: o núcleo confere o texto da opção", () => {
   expect(ver([cto({ status: "blocked", status_msg: "answer: Qual? (Azul · Verde [pedido r8d3])" })])[0].opcoes).toEqual(["Azul", "Verde [pedido r8d3]"]);
+});
+
+test("com a marca depois das opções não há botões, e as opções continuam à vista", () => {
+  expect(ver([cto({ status: "blocked", status_msg: "answer: Qual cor? (Azul · Verde) [pedido r8d3]" })]))
+    .toMatchObject([{ motivo: "Qual cor? (Azul · Verde)", opcoes: [], codigos: ["r8d3"] }]);
+});
+
+describe("perguntasDosPedidos: cada pedido com a pergunta dele", () => {
+  const de = (all: Terminal[], perguntas: Record<string, string> = {}) => [...perguntasDosPedidos(ver(all, { perguntas }))];
+
+  test("as soltas no texto de um líder", () => {
+    const all = [cto({ status: "done" })];
+    const t1 = "Qual cor? [pedido aaaa]\nPublico agora? [pedido bbbb]\nQual letra? [pedido aaaa]\nSigo?";
+    expect(de(all, { t1 })).toEqual([["aaaa", "Qual cor? Qual letra?"], ["bbbb", "Publico agora?"]]);
+    expect(ver(all, { perguntas: { t1 } })).toMatchObject([{ motivo: "Qual cor? Publico agora? Qual letra? Sigo?", codigos: ["aaaa", "bbbb"] }]);
+  });
+
+  test("numa caixa de perguntas com mais de um código, nenhum cartão mostra o texto do outro", () => {
+    const caixa = (status_msg: string) => de([cto({ status: "blocked", status_kind: "question", status_msg })]);
+    expect(caixa("answer: Qual cor? [pedido aaaa] Publico agora? [pedido bbbb]"))
+      .toEqual(["aaaa", "bbbb"].map((c) => [c, "O líder tem perguntas no terminal."]));
+    expect(caixa("answer: Qual cor? [pedido aaaa] (Azul · Verde)")).toEqual([["aaaa", "Qual cor?"]]);
+  });
 });
 
 test("numa permissão, o texto aparece inteiro e não aponta pedido", () => {
@@ -122,7 +145,7 @@ test("tarefa segurada só aparece sem escolha", () => {
   const p = pendente();
   expect(ver([], { pendentes: [p] })).toEqual([{
     chave: "modelo:login-front", vez: 500, tipo: "modelo", pendente: p, titulo: "Front, login", papel: "Front", tarefa: "login", time: "",
-    motivo: "Claude está em 80% do limite de 5 horas. A tarefa espera você escolher.", opcoes: [], codigos: [],
+    motivo: "Claude está em 80% do limite de 5 horas. A tarefa espera você escolher.", opcoes: [], codigos: [], perguntas: [],
   }]);
   for (const escolha of ["esperar", "continuar", "proximo", "usar:qwen-dev"])
     expect(ver([], { pendentes: [pendente({ escolha })] }), escolha).toEqual([]);
