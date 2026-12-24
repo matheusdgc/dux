@@ -6,13 +6,12 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, watch};
-use tokio::time::{Instant, timeout_at};
 
 use crate::comandos::Guarda;
 use crate::dados::estado::EstadoDux;
 use crate::dados::observador::observar_pasta;
 use crate::dados::pedidos::{
-    AProcurar, Caixa, Lidas, Pedidos, Saida, Vezes, ler_por_disco, ler_respostas,
+    AProcurar, Caixa, Leituras, Lidas, Pedidos, Saida, ler_respostas, so_do_disco,
 };
 use crate::dados::projetos::{juntar, semear, tem_lider, tirar};
 use crate::dados::{scripts, seguir_limites, seguir_tarefas};
@@ -200,25 +199,32 @@ impl Painel {
         caixa.anotar(publicar, resultado).await;
     }
 
-    /// Copia para os pedidos as respostas no disco e os resumos da última leitura das tarefas.
-    async fn anotar_respostas(
+    /// A cada leitura das tarefas, copia para os pedidos os resumos delas e as respostas no disco.
+    async fn seguir_respostas(
         &self,
         caixa: &Caixa,
-        vezes: &mut Vezes,
+        leu_tarefas: &Notify,
         ler: impl Fn(&AProcurar) -> Lidas + Clone + Send + 'static,
         emitir: &impl Fn(&str, &Value),
     ) {
         let publicar = |v| self.publicar_pedidos(v, emitir);
-        let runs = self.atual.lock().unwrap().tarefas["runs"].clone();
-        caixa
-            .anotar(publicar, move |p| p.anotar_resumos(&runs))
-            .await;
-        let mut leituras = ler_por_disco(caixa.a_procurar().await, vezes, ler);
-        let prazo = Instant::now() + scripts::LIMITE;
-        while let Ok(Some(lidas)) = timeout_at(prazo, leituras.join_next()).await {
-            let lidas = lidas.unwrap_or_default();
-            let anotar = |p: &mut Pedidos| p.anotar_respostas(lidas);
-            caixa.anotar(publicar, anotar).await;
+        let mut leituras = Leituras::default();
+        loop {
+            tokio::select! {
+                _ = leu_tarefas.notified() => {
+                    let runs = self.atual.lock().unwrap().tarefas["runs"].clone();
+                    let anotar = move |p: &mut Pedidos| p.anotar_resumos(&runs);
+                    caixa.anotar(publicar, anotar).await;
+                    leituras.comecar(caixa.a_procurar().await, &ler);
+                }
+                Some((lidas, de_novo)) = leituras.proxima() => {
+                    let anotar = |p: &mut Pedidos| p.anotar_respostas(lidas);
+                    caixa.anotar(publicar, anotar).await;
+                    if let Some(disco) = de_novo {
+                        leituras.comecar(so_do_disco(caixa.a_procurar().await, &disco), &ler);
+                    }
+                }
+            }
         }
     }
 
@@ -289,14 +295,6 @@ impl Painel {
             scripts::runs_por(&fontes.herdr_runs, &pastas, &pedidos, vez).await
         };
         let leu_tarefas = Notify::new();
-        let respostas = async {
-            let mut vezes = Vezes::default();
-            loop {
-                leu_tarefas.notified().await;
-                self.anotar_respostas(caixa, &mut vezes, ler_respostas, &emitir)
-                    .await;
-            }
-        };
         tokio::join!(
             vigiar(
                 |ligar| self.ligacao.nucleo.conectar(ligar),
@@ -314,7 +312,7 @@ impl Painel {
                     leu_tarefas.notify_one();
                 },
             ),
-            respostas,
+            self.seguir_respostas(caixa, &leu_tarefas, ler_respostas, &emitir),
             seguir_limites(
                 observar_pasta(fontes.core.join("pausas")),
                 &self.limites,
@@ -816,57 +814,59 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
     }
 
     /// Um disco de rede que caiu: as respostas dos outros chegam, e ele não prende uma thread por leitura.
+    /// Quando ele volta, a resposta dele entra sem esperar por outro evento.
     #[tokio::test]
     async fn um_disco_preso_nao_prende_as_outras_respostas() {
         let pasta = Pasta::nova();
         let painel = Painel::novo(falso(&pasta, json!({})));
         let caixa = caixa(&pasta);
+        const LOJA: &str = "C:/projetos/loja";
         const REDE: &str = "//servidor/times/loja";
-        let pastas = ["C:/projetos/loja", REDE, "//servidor/times/doca"];
-        let destinos = pastas.map(|p| lider(p, Path::new(p))).into();
-        let criar = |p: &mut Pedidos| p.criar("Oi", destinos, 1000);
-        let (_, saidas) = caixa.mudar(|_| {}, criar).await.unwrap();
+        let destinos = [LOJA, REDE, "//servidor/times/doca"].map(|p| lider(p, Path::new(p)));
+        let criar = |p: &mut Pedidos| p.criar("Oi", destinos.into(), 1000);
+        caixa.mudar(|_| {}, criar).await.unwrap();
 
         let (soltar, preso) = std::sync::mpsc::channel::<()>();
         let preso = Arc::new(Mutex::new(preso));
-        let presas = Arc::new(AtomicUsize::new(0));
-        let na_rede = presas.clone();
+        let lidos = Arc::new([const { AtomicUsize::new(0) }; 2]);
+        let contar = lidos.clone();
         let ler = move |procurar: &AProcurar| {
-            if procurar.contains_key(REDE) {
-                na_rede.fetch_add(1, SeqCst);
+            let na_rede = procurar.contains_key(REDE);
+            contar[usize::from(na_rede)].fetch_add(1, SeqCst);
+            if na_rede {
                 _ = preso.lock().unwrap().recv();
             }
             let marcas = procurar.values().flat_map(marcas);
             marcas.map(|m| (m.clone(), copia("Sim."))).collect()
         };
-        let emitir = |_: &str, _: &Value| {};
         let quantas = || {
             let respostas = &painel.atual().pedidos["lista"][0]["respostas"];
             respostas.as_object().map_or(0, |r| r.len())
         };
-        let mut vezes = Vezes::default();
-        tokio::join!(
-            painel.anotar_respostas(&caixa, &mut vezes, ler.clone(), &emitir),
-            async {
-                ate("a resposta do disco bom", || quantas() == 1).await;
-                tokio::time::pause();
-                tokio::time::advance(scripts::LIMITE).await;
-                tokio::time::resume();
+        let vezes = |disco: usize| lidos[disco].load(SeqCst);
+        let leu_tarefas = Notify::new();
+        let passos = async {
+            leu_tarefas.notify_one();
+            ate("a resposta do disco bom", || quantas() == 1).await;
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_secs(60)).await;
+            tokio::time::resume();
+            for vez in 2..5 {
+                leu_tarefas.notify_one();
+                ate("outra leitura do disco bom", || vezes(0) == vez).await;
             }
-        );
-        // As leituras seguintes não esperam nem prendem mais uma.
-        for _ in 0..3 {
-            let leitura = painel.anotar_respostas(&caixa, &mut vezes, ler.clone(), &emitir);
-            let fim = timeout(Duration::from_secs(5), leitura).await;
-            assert!(fim.is_ok(), "esperou o disco preso");
-        }
-        assert_eq!(presas.load(SeqCst), 1);
-        // O disco voltou.
-        drop(soltar);
-        while quantas() < saidas.len() {
-            painel
-                .anotar_respostas(&caixa, &mut vezes, ler.clone(), &emitir)
-                .await;
+            assert_eq!(vezes(1), 1, "prendeu mais uma thread");
+            // O disco voltou, e nenhum evento chega.
+            drop(soltar);
+            ate("a resposta atrasada", || quantas() == 3).await;
+            // Mais uma leitura só nele, pelo que foi gravado enquanto isso.
+            ate("a leitura que ele perdeu", || vezes(1) == 2).await;
+            sleep(Duration::from_millis(200)).await;
+            assert_eq!((vezes(0), vezes(1)), (4, 2));
+        };
+        tokio::select! {
+            _ = painel.seguir_respostas(&caixa, &leu_tarefas, ler, &|_, _| {}) => panic!("parou"),
+            _ = passos => {}
         }
     }
 

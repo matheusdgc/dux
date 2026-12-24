@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::Read;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -351,7 +352,7 @@ impl Pedidos {
             .filter_map(|d| Some((vivos.get(&d.codigo)?, d)))
             .collect();
         // Dois códigos no mesmo terminal seriam a mesma mensagem duas vezes: fica o de quem já estava nele.
-        abertos.sort_by_key(|(vivo, d)| vivo.terminal != d.terminal);
+        abertos.sort_by_key(|(vivo, d)| !d.pode_ser(vivo));
         let mut terminais = BTreeSet::new();
         abertos.retain(|(vivo, _)| terminais.insert(&vivo.terminal));
         let mut codigos = Vec::new();
@@ -381,7 +382,7 @@ impl Pedidos {
         // O líder deste código fechou, e o que está vivo pode ser o de outro código do pedido.
         let repetiria = pedido.destinos.iter().any(|d| {
             let envio = envios.get(&d.codigo).filter(|_| d.codigo != codigo);
-            d.terminal == vivo.terminal && envio.is_some_and(|e| e.estado != EstadoEnvio::Recusado)
+            d.pode_ser(vivo) && envio.is_some_and(|e| e.estado != EstadoEnvio::Recusado)
         });
         let envio = envios.get_mut(codigo).ok_or(NAO_EXISTE)?;
         match envio.estado {
@@ -510,41 +511,74 @@ fn sem_arquivo(dir: &str) -> String {
 }
 
 impl Destino {
+    /// Se este ainda é o terminal dele. Depois de o Herdr reiniciar, o endereço pode ser de outro, com
+    /// outra hora de criação. Sem a hora de um dos dois, conta como o mesmo: uma recusa a mais se resolve
+    /// no terminal, uma mensagem repetida não.
+    fn pode_ser(&self, vivo: &Vivo) -> bool {
+        let horas = self.created_ms.zip(vivo.created_ms);
+        self.terminal == vivo.terminal && horas.is_none_or(|(minha, dele)| minha == dele)
+    }
+
     fn mudar_para(&mut self, vivo: &Vivo) {
         self.terminal = vivo.terminal.clone();
         self.created_ms = vivo.created_ms;
     }
 }
 
-/// Quem está lendo as respostas em cada disco.
-pub type Vezes = BTreeMap<String, Arc<Mutex<()>>>;
+fn disco(pasta: &str) -> String {
+    let disco = Path::new(pasta).components().next();
+    let disco = disco.map(|d| d.as_os_str().to_string_lossy().to_lowercase());
+    disco.unwrap_or_default()
+}
 
-/// Uma leitura por disco, cada uma na sua thread. Um disco de rede que caiu pode prender a dele para
-/// sempre: enquanto ela não soltar a vez, nenhuma outra começa nele, e os outros discos seguem.
-pub fn ler_por_disco(
-    procurar: AProcurar,
-    vezes: &mut Vezes,
-    ler: impl Fn(&AProcurar) -> Lidas + Clone + Send + 'static,
-) -> JoinSet<Lidas> {
-    let mut discos: BTreeMap<String, AProcurar> = BTreeMap::new();
-    for (pasta, marcas) in procurar {
-        let disco = Path::new(&pasta).components().next();
-        let disco = disco.map(|d| d.as_os_str().to_string_lossy().to_lowercase());
-        let do_disco = discos.entry(disco.unwrap_or_default()).or_default();
-        do_disco.insert(pasta, marcas);
-    }
-    let mut leituras = JoinSet::new();
-    for (disco, procurar) in discos {
-        let vez = vezes.entry(disco).or_default().clone();
-        if let Ok(minha) = vez.try_lock_owned() {
+/// Uma leitura das respostas por disco, cada uma na sua thread e sem prazo. Um disco de rede que caiu
+/// pode prender a dele para sempre: enquanto ela não acabar, nenhuma outra começa nele, e os outros
+/// discos seguem.
+#[derive(Default)]
+pub struct Leituras {
+    /// Os discos sendo lidos, e se pediram outra leitura de cada um enquanto isso.
+    discos: BTreeMap<String, bool>,
+    lendo: JoinSet<(String, Lidas)>,
+}
+
+impl Leituras {
+    pub fn comecar(
+        &mut self,
+        procurar: AProcurar,
+        ler: &(impl Fn(&AProcurar) -> Lidas + Clone + Send + 'static),
+    ) {
+        let mut por_disco: BTreeMap<String, AProcurar> = BTreeMap::new();
+        for (pasta, marcas) in procurar {
+            let do_disco = por_disco.entry(disco(&pasta)).or_default();
+            do_disco.insert(pasta, marcas);
+        }
+        for (disco, procurar) in por_disco {
+            if let Some(de_novo) = self.discos.get_mut(&disco) {
+                *de_novo = true;
+                continue;
+            }
+            self.discos.insert(disco.clone(), false);
             let ler = ler.clone();
-            leituras.spawn_blocking(move || {
-                let _minha = minha;
-                ler(&procurar)
+            self.lendo.spawn_blocking(move || {
+                // Um pânico aqui não pode deixar o disco marcado para sempre.
+                let lidas = catch_unwind(AssertUnwindSafe(|| ler(&procurar)));
+                (disco, lidas.unwrap_or_default())
             });
         }
     }
-    leituras
+
+    /// A próxima que acabar, e o disco dela se é preciso ler de novo. `None` se não há nenhuma.
+    pub async fn proxima(&mut self) -> Option<(Lidas, Option<String>)> {
+        let (disco, lidas) = self.lendo.join_next().await?.ok()?;
+        let de_novo = self.discos.remove(&disco).unwrap_or_default();
+        Some((lidas, de_novo.then_some(disco)))
+    }
+}
+
+/// Só as pastas deste disco.
+pub fn so_do_disco(mut procurar: AProcurar, este: &str) -> AProcurar {
+    procurar.retain(|pasta, _| disco(pasta) == este);
+    procurar
 }
 
 /// As respostas novas que os líderes gravaram em `<pasta>/.herdr/pedidos/<código>-<n>.md`.
@@ -837,6 +871,14 @@ mod tests {
         Vivo {
             terminal: terminal.into(),
             created_ms: Some(9),
+        }
+    }
+
+    /// Um terminal que já estava aberto quando o pedido saiu, como em `lider`.
+    fn o_do_pedido(terminal: &str) -> Vivo {
+        Vivo {
+            created_ms: Some(5),
+            ..vivo(terminal)
         }
     }
 
@@ -1164,12 +1206,44 @@ mod tests {
             pedidos.resultado(&id, 1, &saidas[0].codigo, fim(EstadoEnvio::Recusado));
             pedidos.resultado(&id, 1, &saidas[1].codigo, fim(do_b));
             let antes = pedidos.clone();
-            let tentou = pedidos.tentar(&id, 1, &saidas[0].codigo, &vivo("t2"), 2000);
+            let tentou = pedidos.tentar(&id, 1, &saidas[0].codigo, &o_do_pedido("t2"), 2000);
             assert_eq!(tentou.is_err(), repete, "{do_b:?}");
             if repete {
                 assert_eq!(tentou.unwrap_err(), "Este líder já recebeu esta mensagem.");
                 assert_eq!(pedidos, antes);
             }
+        }
+    }
+
+    /// O Herdr reiniciou: o endereço do B agora é de outro terminal, que não recebeu nada.
+    #[test]
+    fn o_endereco_de_antes_pode_ser_de_outro_terminal() {
+        let sem_hora = |terminal: &str| Vivo {
+            created_ms: None,
+            ..vivo(terminal)
+        };
+        for (do_b, de_agora, vai) in [
+            (Some(5), vivo("t2"), true),
+            (Some(5), o_do_pedido("t2"), false),
+            // Sem a hora de um dos dois, pode ser o mesmo.
+            (Some(5), sem_hora("t2"), false),
+            (None, vivo("t2"), false),
+            (None, sem_hora("t2"), false),
+        ] {
+            let mut pedidos = Pedidos::default();
+            let mut dois = vec![na_loja("t1"), na_loja("t2")];
+            dois[1].created_ms = do_b;
+            let (id, saidas) = pedidos.criar("Oi", dois, 1000).unwrap();
+            let [a, b] = [0, 1].map(|i: usize| saidas[i].codigo.clone());
+            pedidos.resultado(&id, 1, &a, fim(EstadoEnvio::Recusado));
+            pedidos.resultado(&id, 1, &b, fim(EstadoEnvio::Enviado));
+            let tentou = pedidos.clone().tentar(&id, 1, &a, &de_agora, 2000);
+            assert_eq!(tentou.is_ok(), vai, "{do_b:?} {de_agora:?}");
+            // Ao falar, o B só tem a preferência se ainda é o terminal dele.
+            let vivos = [&a, &b].map(|c| (c.clone(), de_agora.clone()));
+            let foram = pedidos.falar(&id, "E aí?", &vivos.into(), 9000).unwrap();
+            assert_eq!(foram.len(), 1);
+            assert_eq!(foram[0].codigo == a, vai, "{do_b:?} {de_agora:?}");
         }
     }
 
@@ -1196,7 +1270,7 @@ mod tests {
         let mut pedidos = Pedidos::default();
         let dois = vec![na_loja("t1"), na_loja("t2")];
         let (id, saidas) = pedidos.criar("Oi", dois, 1000).unwrap();
-        let vivos = saidas.iter().map(|s| (s.codigo.clone(), vivo("t2")));
+        let vivos = saidas.iter().map(|s| (s.codigo.clone(), o_do_pedido("t2")));
         let foram = pedidos.falar(&id, "E aí?", &vivos.collect(), 9000).unwrap();
         let foram: Vec<_> = foram.iter().map(|s| (&s.codigo, &*s.terminal)).collect();
         assert_eq!(foram, [(&saidas[1].codigo, "t2")]);
