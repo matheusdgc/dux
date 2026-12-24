@@ -2,7 +2,7 @@
 import type { Destino, NovoDestino, PedidoDaCentral, Run, Terminal, Vivo } from "../tipos";
 import { lideresVivos, pastaDe, type ItemEspera } from "./espera";
 import { isCto, leaderKind, norm } from "./painel";
-import { estadoTarefa, type ContextoTarefa, type EstadoTarefa } from "./tarefas";
+import { chaveDoCartao, estadoTarefa, type ContextoTarefa, type EstadoTarefa } from "./tarefas";
 
 export { codigosDe, semCodigo } from "./codigo";
 
@@ -59,9 +59,17 @@ function liderDe(destino: Destino, { destinos }: PedidoDaCentral, all: Terminal[
 
 /** Em que pé estão as tarefas de um líder; nada, se ele não abriu nenhuma. */
 function situacaoDasTarefas(runs: Run[], all: Terminal[], ctx: ContextoTarefa): Situacao | undefined {
-  // Uma guardada não tem mais ninguém trabalhando: um terminal com o nome dela é de outra tarefa. E só decide se não há outra.
-  const abertas = runs.filter((r) => !r.archived);
-  return maisUrgente(abertas.length ? abertas.map((r) => estadoTarefa(r, all, ctx)) : runs.map((r) => estadoTarefa(r, [], { ...ctx, pendentes: [] })));
+  const delas = runs.map((run) => ({
+    run,
+    // Uma guardada não tem mais ninguém trabalhando: um terminal com o nome dela é de outra tarefa.
+    ...(run.archived ? estadoTarefa(run, [], { ...ctx, pendentes: [] }) : estadoTarefa(run, all, ctx)),
+  }));
+  // Como no `estadoCartao`: a continuação toma o lugar da base que falhou. O `grupo` só compara as que o código já ligou.
+  const refeita = (r: Run) => runs.some((x) => x.mtime > r.mtime && chaveDoCartao(x) === chaveDoCartao(r));
+  const valem = delas.filter(({ run, estado }) => estado !== "Falhou" || !refeita(run));
+  // Uma guardada só decide se não há outra.
+  const abertas = valem.filter(({ run }) => !run.archived);
+  return maisUrgente(abertas.length ? abertas : valem);
 }
 
 /** Por que um pedido que chegou ainda não andou. `escrita` e `chegada` em ms, `agora` também. */

@@ -94,6 +94,38 @@ describe("o estado, na ordem da tabela", () => {
   });
 });
 
+describe("uma falha já refeita não segura o cartão", () => {
+  const falhou = (r: Partial<Run> = {}) => dela({ roles: [entregou("qa", { verdict: "REPROVADO" })], ...r });
+  const login2 = { run: "login2", grupo: "login", mtime: 1007 };
+  const ver = (runs: Run[], all = [cto()]) => {
+    const [estado] = situacao(pedido(), runs, all);
+    expect(situacao(pedido(), [...runs].reverse(), all)[0]).toBe(estado);
+    return estado;
+  };
+
+  test("a continuação que entregou, ou que está rodando, vale no lugar dela", () => {
+    expect(ver([falhou(), pronta(login2)])).toBe("Entregue");
+    expect(ver([falhou(), dela({ ...login2, roles: [papel("back")] })], [cto(), front({ name: "login2-back-claude", status: "working" })])).toBe("Rodando");
+    // Guardada depois de entregar, também.
+    expect(ver([falhou(), pronta({ ...login2, archived: true })])).toBe("Entregue");
+  });
+
+  test("a de outra tarefa, de outro projeto ou mais nova que a entrega continua valendo", () => {
+    expect(ver([falhou(), pronta({ run: "vitrine", grupo: "vitrine", mtime: 1007 })])).toBe("Falhou");
+    expect(ver([falhou(), pronta({ ...login2, project: "C:/projetos/padaria" })])).toBe("Falhou");
+    expect(ver([pronta(), falhou(login2)])).toBe("Falhou");
+  });
+
+  test("uma continuação de fora do pedido não conta: a ligação é só pelo código", () => {
+    expect(ver([falhou(), pronta({ ...login2, pedidos: [] })])).toBe("Falhou");
+  });
+
+  test("se as duas falharam, o motivo é o da mais nova", () => {
+    const runs = [falhou(), falhou({ ...login2, roles: [entregou("security", { verdict: "BLOQUEIO" })] })];
+    expect(situacao(pedido(), runs)).toEqual(["Falhou", "Security bloqueou"]);
+  });
+});
+
 test("falar de novo num pedido entregue o põe em Com o líder até a resposta nova ou um movimento", () => {
   const p = pedido({ mensagens: [mensagem(1, 1_000_000, ["r8d3"]), mensagem(2, 1_008_000, ["r8d3"])], respostas: resposta() });
   expect(situacao(p, [pronta()])[0]).toBe("Com o líder");
