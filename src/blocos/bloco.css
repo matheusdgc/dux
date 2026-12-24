@@ -601,8 +601,8 @@
   font-weight: var(--peso-forte);
 }
 
-/* O Markdown de um relatório. */
-.bloco .texto {
+/* O Markdown de um relatório, e o que se lê num cartão. */
+.bloco :is(.texto, .fala, .retorno) {
   max-width: 70ch;
 }
 
@@ -658,7 +658,7 @@
   text-align: start;
 }
 
-.bloco .texto button {
+.bloco :is(.texto button, .recado [role="link"]) {
   background: none;
   border: 0;
   color: inherit;

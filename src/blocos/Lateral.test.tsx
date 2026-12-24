@@ -49,12 +49,14 @@ test("sem ninguém esperando nem nada novo, os itens são só os nomes", async (
   expect(times()).toEqual([]);
 });
 
-test("Central é o primeiro item, com a contagem dos pedidos em aberto que têm resposta nova", async () => {
+test("Central é o primeiro item, com a contagem dos pedidos que têm resposta nova, também os concluídos", async () => {
   const com = (id: string, p: Partial<PedidoDaCentral>) => pedido({ id, destinos: [destino(id)], mensagens: [mensagem(1, 1000, [id])], respostas: { [`${id}-1`]: { texto: "Feito.", em: 50 } }, ...p });
-  const { emitir } = await montar({ lista: [com("aaaa", {}), com("bbbb", { visto: 50 }), com("cccc", { concluido: 60_000 })] });
+  const { emitir } = await montar({ lista: [com("aaaa", {}), com("bbbb", { visto: 50 }), com("cccc", { concluido: 60_000, visto: 50 })] });
   expect(menu().getAllByRole("button")[0]).toBe(botao("Central, 1 pedido com resposta nova"));
   await emitir("pedidos", { lista: [com("aaaa", {}), com("bbbb", {})], rascunho: { texto: "", para: [] }, erro: null });
   expect(botao("Central, 2 pedidos com resposta nova")).toBeTruthy();
+  await emitir("pedidos", { lista: [com("aaaa", { visto: 50 }), com("cccc", { concluido: 60_000 })], rascunho: { texto: "", para: [] }, erro: null });
+  expect(botao("Central, 1 pedido com resposta nova")).toBeTruthy();
   await clicar("Times");
   await clicar(/^Central/);
   expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Central" }));

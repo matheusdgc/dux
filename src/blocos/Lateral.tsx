@@ -54,7 +54,9 @@ function Itens() {
   const { abrirBloco } = useArranjo();
   const irAosPedidos = useIrAosPedidos();
   const times = useTimes() ?? [];
-  const respondidos = useCartoesDePedido()?.abertos.filter((c) => c.novo).length ?? 0;
+  const cartoes = useCartoesDePedido();
+  // Também os concluídos: uma resposta tardia não reabre o pedido, e só aqui a pessoa ficaria sabendo.
+  const respondidos = cartoes ? [...cartoes.abertos, ...cartoes.concluidos].filter((c) => c.novo).length : 0;
 
   function irAoTime(chave: string) {
     abrirBloco("times");

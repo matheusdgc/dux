@@ -68,7 +68,7 @@ function Tarefa({ run, chave, time, lider, acima, dito, abre, sozinha }: {
       {aberta ? <TarefaAberta run={run} time={time} lider={lider} /> : (
         <>
           {vale ? <Cortado quem="Resumo" texto={resumo} /> : ultimo && <p className="cortado retorno"><b>{roleLabel(ultimo.papel)}</b> {ultimo.texto}</p>}
-          {faltaResumo(run, estado, lider) && <p className="menor">O líder não escreveu um resumo.</p>}
+          {faltaResumo(run, estado, lider, terminais) && <p className="menor">O líder não escreveu um resumo.</p>}
         </>
       )}
     </div>
@@ -121,7 +121,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   const todos = [...itens, ...adiados];
   const espera = (estado === "Esperando você" ? esperaDaParte(parte, todos) : undefined)
     ?? (recusadas.length ? todos.find((i) => lider && i.terminal?.address === lider.address) : undefined);
-  const verPedido = espera && <Botao nome="Ver o pedido dele" de={de} aoClicar={() => irAosPedidos(espera.chave)} />;
+  const verPedido = espera && <Botao nome="Ver o que ele espera" de={de} aoClicar={() => irAosPedidos(espera.chave)} />;
 
   function tentar(n: number) {
     if (!lider || trava.current) return;
@@ -155,7 +155,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
       ))}
       {!recusadas.length && verPedido && <div className="botoes">{verPedido}</div>}
       {erro && <Aviso titulo="Não deu para tentar de novo" erro={erro} />}
-      {!aberto && ultima && runs.every((r) => r.mtime <= ultima.em) && <Cortado quem="Resposta" texto={semCodigo(ultima.texto)} />}
+      {!aberto && ultima && (ultima.em > pedido.visto || runs.every((r) => r.mtime <= ultima.em)) && <Cortado quem="Resposta" texto={semCodigo(ultima.texto)} />}
       {delas.map((r) => (
         <Tarefa key={r.dir} run={r} chave={`${pedido.id}|${r.dir}`} time={nome} lider={lider} acima={delas.length > 1 ? undefined : varios ? estado : doCartao} dito={dito} abre={aberto} sozinha={partes.flatMap((p) => p.runs).length === 1} />
       ))}
@@ -165,7 +165,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
 }
 
 /** As mensagens da pessoa, na ordem, com o que cada líder respondeu a cada uma. A primeira já é o título do cartão. */
-function Conversa({ pedido: { mensagens, respostas }, partes }: Pick<Cartao, "pedido" | "partes">) {
+function Conversa({ pedido: { mensagens, respostas, visto }, partes }: Pick<Cartao, "pedido" | "partes">) {
   const { agora } = useDux();
   const lideres = partes.map((p) => ({ codigo: p.destino.codigo, nome: nomeDe(p, partes) }));
   const linhas = mensagens.map((m, i) => ({
@@ -187,7 +187,7 @@ function Conversa({ pedido: { mensagens, respostas }, partes }: Pick<Cartao, "pe
           {duvidas.map(({ codigo, nome }) => <p key={codigo} className="menor">{nome}: não sei se chegou</p>)}
           {dadas.map(({ codigo, nome, texto, em }) => (
             <div key={codigo} className="resposta">
-              <p className="menor"><b>{nome}</b>, {quando(em, agora / 1000)}</p>
+              <p className="menor"><b>{nome}</b>, {quando(em, agora / 1000)}{em > visto && <>{" "}<Novo /></>}</p>
               <Formatado texto={semCodigo(texto)} parte="texto" />
             </div>
           ))}
@@ -197,7 +197,7 @@ function Conversa({ pedido: { mensagens, respostas }, partes }: Pick<Cartao, "pe
   );
 }
 
-/** `seguido`: o Dux ainda procura as tarefas dele no disco. `segurar`: ver `lugares`; sem o grupo, solta. `avisar`: o que os leitores de tela ouvem. */
+/** `seguido`: o Dux ainda procura as tarefas dele no disco. `segurar`: ver `lugares`; sem o grupo, solta. `avisar`: a linha do que acabou de acontecer. */
 export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisar }: {
   cartao: Cartao;
   aberto: boolean;
@@ -210,10 +210,11 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
   const { abrirBloco } = useArranjo();
   const { pedido, partes, novo, ate } = cartao, { id } = pedido;
   // Fora do cartão: ele muda de lista enquanto a mensagem sai, e o campo que fecha é o que estiver na tela.
-  const { texto: fala, falando = false } = useEscrita(id);
-  // Um texto por enviar não fica escondido.
+  const { texto: fala, falando = false, enviando = false } = useEscrita(id);
+  // Um texto por enviar não fica escondido, e um campo vazio não volta aberto.
   useLayoutEffect(() => {
-    if (fala) anotar(id, { falando: true });
+    const abre = !!fala || enviando;
+    if (falando !== abre) anotar(id, { falando: abre });
     // Só ao aparecer: depois, a pessoa pode esconder o campo.
   }, [id]);
   // O foco só vai ao campo que ela abriu.
@@ -222,6 +223,7 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
   const trava = useRef(false);
   const motivo = useId();
   const texto = pedido.mensagens[0].texto, titulo = curto(texto), concluido = pedido.concluido !== null;
+  const temMais = pedido.mensagens.length > 1 || partes.some((p) => p.runs.length) || [pedido.respostas, pedido.resumos].some((o) => Object.keys(o).length);
   const abertas = partes.flatMap((p) => (p.lider ? [{ ...p, lider: p.lider }] : []));
   const semQuem = !conexao?.ok ? `${SEM_CONEXAO}.`
     : abertas.length ? undefined
@@ -269,6 +271,7 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
         )}
         {erro && <Aviso titulo={concluido ? "Não deu para desfazer" : "Não deu para concluir"} erro={erro} />}
         <div className="rodape">
+          {temMais && <Botao nome={aberto ? "Mostrar menos" : "Mostrar tudo"} de={titulo} quieto expandido={aberto} aoClicar={alternar} />}
           {semQuem && <p className="menor" id={motivo}>{semQuem}</p>}
           <div className="botoes">
             <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} aoClicar={() => { setPediu(true); anotar(id, { falando: !falando }); }} />

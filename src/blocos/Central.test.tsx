@@ -417,6 +417,7 @@ describe("um cartão", () => {
     await montar({ terminais: [loja(), padaria()], lista: [doisLideres({
       mensagens: [mensagem(1, 1_000_000, ["r8d3", "k2m9"]), mensagem(2, 1_030_000, ["r8d3", "k2m9"])],
       respostas: { "k2m9-1": { texto: "Da padaria, um.", em: 1010 }, "r8d3-2": { texto: "Da **loja**, dois.", em: 1040 }, "r8d3-1": { texto: "Da loja, um.", em: 1020 } },
+      visto: 1040,
     })] });
     // Fechado, só a última de cada um, sem as marcas do texto.
     expect(central().getAllByText(/^Da |Resposta/).map((e) => e.textContent)).toEqual(["Resposta Da loja, dois.", "Resposta", "Resposta Da padaria, um.", "Resposta"]);
@@ -444,14 +445,14 @@ describe("um cartão", () => {
     expect(c.getByText("Não enviado")).toBeTruthy();
     expect(c.getByText("O líder está esperando você.")).toBeTruthy();
     // Permissão nunca se responde aqui.
-    expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Mensagem 1", "Tentar de novo", "Ver o pedido dele", "Falar deste pedido", "Terminal", "Concluir"]);
+    expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Mensagem 1", "Tentar de novo", "Ver o que ele espera", "Falar deste pedido", "Terminal", "Concluir"]);
     act(() => {
       fireEvent.click(botao(/^Tentar de novo/));
       fireEvent.click(botao(/^Tentar de novo/));
     });
     await act(async () => {});
     expect(de("tentar_envio")).toEqual([{ id: "r8d3", n: 1, codigo: "r8d3", vivo: { terminal: "t1", created_ms: 1 } }]);
-    await clicar("Ver o pedido dele: loja (CTO), Mensagem 1");
+    await clicar("Ver o que ele espera: loja (CTO), Mensagem 1");
     expect(document.activeElement?.matches("li.pedido[data-chave='t1']")).toBe(true);
   });
 
@@ -483,13 +484,13 @@ describe("um cartão", () => {
     const c = cartao("Mensagem 1");
     expect(c.getByText("Esperando você")).toBeTruthy();
     expect(c.queryByRole("button", { name: /^(Sim|Não)/ })).toBeNull();
-    await clicar(/^Ver o pedido dele/);
+    await clicar(/^Ver o que ele espera/);
     expect(document.activeElement?.matches("li.pedido[data-chave='t1']")).toBe(true);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Responder depois/ })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Central/ })); });
     const rolou = vi.fn();
     Element.prototype.scrollIntoView = function () { rolou(this.id); };
-    await clicar(/^Ver o pedido dele/);
+    await clicar(/^Ver o que ele espera/);
     expect(rolou.mock.calls).toEqual([["adiados"]]);
     expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Times" }));
   });
@@ -501,7 +502,7 @@ describe("um cartão", () => {
       runs: [vitrine(), vitrine({ run: "vitrine-front", pedidos: [], roles: [papel("qa")] })], lista: [pedido()],
     });
     expect(cartao("Mensagem 1").getByText("Esperando você")).toBeTruthy();
-    await clicar(/^Ver o pedido dele: loja \(CTO\), Mensagem/);
+    await clicar(/^Ver o que ele espera: loja \(CTO\), Mensagem/);
     expect(document.activeElement?.matches("li.pedido[data-chave='t3']")).toBe(true);
   });
 
@@ -727,6 +728,100 @@ describe("um cartão", () => {
     expect(titulos()).toEqual(["Mensagem 1", "Dois"]);
   });
 
+  test("uma resposta a um concluído: ele não reabre, a linha de Concluídos diz que há algo novo, e abrir o cartão marca como visto", async () => {
+    const feito = pedido({ concluido: 1_020_000, visto: 1010, respostas: { "r8d3-1": { texto: "Feito.", em: 1010 } } });
+    const { chegam, de } = await montar({ lista: [feito] });
+    expect(central().getByRole("heading", { name: "Concluídos (1)" })).toBeTruthy();
+    const novo = { ...feito, respostas: { "r8d3-1": { texto: "Feito. Faltou uma foto.", em: 1050 } } };
+    await chegam([novo]);
+    expect(central().getByRole("heading", { name: "Concluídos (1) Novo" })).toBeTruthy();
+    expect(titulos()).toEqual([]);
+    await clicar("Mostrar: pedidos concluídos");
+    expect(cartao("Mensagem 1").getByText("Novo")).toBeTruthy();
+    await clicar("Mensagem 1");
+    expect(de("ver_pedido")).toEqual([{ id: "r8d3", ate: 1050 }]);
+    await chegam([{ ...novo, visto: 1050 }]);
+    expect(central().getByRole("heading", { name: "Concluídos (1)" })).toBeTruthy();
+  });
+
+  test("fechado, uma resposta que a pessoa não viu aparece mesmo se uma tarefa mudou depois; vista, a tarefa basta", async () => {
+    const respondido = pedido({ respostas: { "r8d3-1": { texto: "Separei os vasos.", em: 1010 } } });
+    const { chegam } = await montar({ runs: [vitrine()], lista: [respondido] });
+    expect(cartao("Mensagem 1").getByText("Separei os vasos.")).toBeTruthy();
+    await chegam([{ ...respondido, visto: 1010 }]);
+    expect(cartao("Mensagem 1").queryByText("Separei os vasos.")).toBeNull();
+  });
+
+  test("uma resposta que chega com o cartão aberto é marcada junto da hora dela, até ser vista", async () => {
+    const um = pedido({ mensagens: [mensagem(1, 1_000_000, ["r8d3"]), mensagem(2, 1_030_000, ["r8d3"])], respostas: { "r8d3-1": { texto: "Um.", em: 1010 } }, visto: 1010 });
+    const { chegam } = await montar({ lista: [um] });
+    await clicar("Mensagem 1");
+    const conversa = () => within(cartao("Mensagem 1").getByRole("list", { name: "Mensagens" }));
+    expect(conversa().queryByText("Novo")).toBeNull();
+    const dois = { ...um, respostas: { ...um.respostas, "r8d3-2": { texto: "Dois.", em: 1050 } } };
+    await chegam([dois]);
+    expect(conversa().getAllByText("Novo")).toHaveLength(1);
+    expect(conversa().getByText("Novo").closest(".resposta")!.textContent).toContain("Dois.");
+    await chegam([{ ...dois, visto: 1050 }]);
+    expect(conversa().queryByText("Novo")).toBeNull();
+  });
+
+  test.each<[string, Partial<PedidoDaCentral>, Run[]]>([
+    ["uma resposta", { respostas: { "r8d3-1": { texto: "Feito.", em: 1010 } } }, []],
+    ["um resumo", { resumos: { "C:/r/x": { texto: "No ar.", em: 1010, codigo: "r8d3", titulo: "X" } } }, []],
+    ["uma tarefa", {}, [vitrine({ roles: [entregou("back", { task: null })] })]],
+    ["outra mensagem", { mensagens: [mensagem(1, 1_000_000, ["r8d3"]), mensagem(2, 1_030_000, ["r8d3"])] }, []],
+  ])("com %s, Mostrar tudo abre o cartão, Mostrar menos fecha, e o foco fica no botão", async (_, p, runs) => {
+    const { de } = await montar({ runs, lista: [pedido(p)] });
+    const tudo = botao("Mostrar tudo: Mensagem 1");
+    expect(tudo.getAttribute("aria-expanded")).toBe("false");
+    tudo.focus();
+    await act(async () => { fireEvent.click(tudo); });
+    expect(botao("Mensagem 1").getAttribute("aria-expanded")).toBe("true");
+    expect(botao("Mostrar menos: Mensagem 1")).toBe(tudo);
+    expect([document.activeElement, tudo.getAttribute("aria-expanded")]).toEqual([tudo, "true"]);
+    expect(de("ver_pedido")).toHaveLength(p.respostas || p.resumos ? 1 : 0);
+    await act(async () => { fireEvent.click(tudo); });
+    expect(botao("Mensagem 1").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(tudo);
+  });
+
+  test("sem nada além do título, não há Mostrar tudo", async () => {
+    await montar({ lista: [pedido()] });
+    semBotao(/^Mostrar tudo/);
+    await clicar("Mensagem 1");
+    semBotao(/^Mostrar menos/);
+  });
+
+  test("o que aconteceu com um pedido também se lê na tela, fora da lista que rola", async () => {
+    await montar({ lista: [pedido()] });
+    await clicar("Concluir: Mensagem 1");
+    const linha = central().getByText("Pedido “Mensagem 1” concluído. Ele está em Concluídos.");
+    expect([linha.getAttribute("role"), linha.closest(".so-leitor"), linha.closest(".bloco")]).toEqual(["status", null, null]);
+  });
+
+  test("um campo Falar vazio não continua aberto quando o cartão muda de lugar ou o bloco reabre", async () => {
+    const { chegam } = await montar({ lista: [pedido()] });
+    const campos = () => central().queryAllByRole("textbox", { name: /^Mensagem para/ }).length;
+    await clicar(/^Falar deste pedido/);
+    expect(campos()).toBe(1);
+    await reabrir();
+    expect(campos()).toBe(0);
+    await clicar(/^Falar deste pedido/);
+    await chegam([pedido({ concluido: AGORA })]);
+    await clicar("Mostrar: pedidos concluídos");
+    expect(campos()).toBe(0);
+  });
+
+  test.each([["fechado", false], ["aberto", true]])("sem conhecer os terminais, a falta do resumo não é dita: cartão %s", async (_, aberto) => {
+    const { emitir } = await montar({ conexao: { ok: false, erro: "O Herdr fechou." }, runs: [vitrine({ resumo: null, roles: [entregou("back", { task: null })] })], lista: [pedido()], estado: { terminais: null } });
+    if (aberto) await clicar("Mensagem 1");
+    expect(cartao("Mensagem 1").getByText("Entregue")).toBeTruthy();
+    expect(central().queryByText("O líder não escreveu um resumo.")).toBeNull();
+    await emitir("terminais", []);
+    expect(central().getByText("O líder não escreveu um resumo.")).toBeTruthy();
+  });
+
   test("Concluir que falha deixa o cartão e diz por quê", async () => {
     const { de } = await montar({ lista: [pedido()], respostas: { concluir_pedido: () => Promise.reject("O disco está cheio.") } });
     await clicar(/^Concluir/);
@@ -808,9 +903,17 @@ describe("o resto da Central", () => {
   });
 
   test("com um herdr-runs de antes dos pedidos, diz que ele precisa ser atualizado", async () => {
-    const aviso = "O Dux Herdr precisa ser atualizado para as respostas chegarem aqui.";
-    const { emitir } = await montar({ runs: [run()] });
+    const aviso = "O Dux Herdr precisa ser atualizado para as tarefas e os resumos chegarem aqui.";
+    let falha = false;
+    const { emitir, de } = await montar({ runs: [run()], respostas: { "plugin:opener|open_url": () => { if (falha) throw "sem navegador"; } } });
     expect(central().getByText(aviso)).toBeTruthy();
+    const como = central().getByRole("link", { name: "Como atualizar" });
+    await act(async () => { fireEvent.click(como); });
+    expect(de("plugin:opener|open_url")).toMatchObject([{ url: "https://github.com/matheusdgc/dux/blob/main/docs/dux-herdr.md#atualizar" }]);
+    expect(central().queryByRole("alert")).toBeNull();
+    falha = true;
+    await act(async () => { fireEvent.click(como); });
+    expect(central().getByRole("alert").textContent).toContain("https://github.com/matheusdgc/dux/blob/main/docs/dux-herdr.md#atualizar");
     await emitir("tarefas", { runs: [run({ pedidos: [] })], lido_em: SEG });
     expect(central().queryByText(aviso)).toBeNull();
   });
@@ -820,7 +923,7 @@ describe("o resto da Central", () => {
     await montar({ terminais: [loja(), parado], lista: [pedido()] });
     const linha = central().getByText("padaria (CMO) está esperando você");
     expect(linha.compareDocumentPosition(central().getByRole("heading", { level: 3 }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    await clicar(/^Ver o pedido dele: padaria/);
+    await clicar(/^Ver o que ele espera: padaria/);
     expect(document.activeElement?.matches("li.pedido[data-chave='t5']")).toBe(true);
   });
 

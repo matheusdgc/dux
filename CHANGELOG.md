@@ -14,7 +14,7 @@ A Central: escreva um pedido e receba cada resposta no cartão dele.
 - **O que você escreve fica guardado** até enviar, mesmo fechando o Dux.
 - **Tarefa aberta mais completa,** na Central e em Times: o resumo do líder, o plano, e o que foi pedido e o que voltou de cada papel, rodada por rodada.
 
-**Se você já usava o Dux:** o seu arranjo de blocos não muda. Abra a **Central** pelo menu à esquerda. Atualize também o Dux Herdr, senão as respostas não chegam aos cartões; a Central avisa quando ele é antigo.
+**Se você já usava o Dux:** o seu arranjo de blocos não muda. Abra a **Central** pelo menu à esquerda. Atualize também o Dux Herdr, senão as tarefas e os resumos não chegam aos cartões; a Central avisa quando ele é antigo.
 
 ## 0.2.0
 

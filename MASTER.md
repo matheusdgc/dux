@@ -88,7 +88,7 @@ Do `ui-ux-pro-max` ficou só "sem emoji como ícone". Saíram a letra enorme, a 
 
 - Cartão fechado: nome, etiqueta do estado, linha de fases, motivo (se há), o retorno mais novo com quem o escreveu, e no pé "Novo", a hora e os botões quietos Terminal e Relatório.
 - Cada fase tem um ícone, além da cor: certo para quem entregou, seta para quem trabalha, exclamação para quem espera a pessoa, X para quem falhou. Quem ainda não começou fica sem. O estado por extenso aparece com o mouse em cima.
-- Central: uma coluna só, com o campo que escreve no alto e um cartão por pedido. No cartão, uma parte por líder e uma por tarefa, e o motivo sempre junto do que falhou. Só o alto dele abre: embaixo há texto e botões. Um cartão não sai do lugar ao ser aberto. "Enviar" não usa a cor de destaque, que é só de quem espera a pessoa.
+- Central: uma coluna só, com o campo que escreve no alto e um cartão por pedido. No cartão, uma parte por líder e uma por tarefa, e o motivo sempre junto do que falhou. O alto dele e o botão quieto "Mostrar tudo", no começo do pé, abrem; o resto é texto e outros botões. Uma resposta tardia não reabre um concluído: a linha "Concluídos" e o menu dizem que há algo novo. Um cartão não sai do lugar ao ser aberto. "Enviar" não usa a cor de destaque, que é só de quem espera a pessoa.
 - Tarefa aberta: o resumo do líder, o plano (objetivo e etapas) e, por papel, o que foi pedido, em três linhas com "Mostrar tudo", e o que voltou. As rodadas anteriores ficam fechadas, e os relatórios inteiros abrem ao lado. O que falta, falhou, foi cortado ou é de uma rodada anterior está sempre escrito.
 - No menu, o estado de cada time está escrito embaixo do nome dele.
 - "Novo" fica só ao lado do retorno que é novo.

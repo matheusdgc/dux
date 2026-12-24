@@ -76,6 +76,39 @@
   margin-inline-start: auto;
 }
 
+/* A linha do que acabou de acontecer, embaixo do que rola. */
+.com-situacao {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.com-situacao > .bloco {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* O lugar da barra de rolagem, haja ou não: a linha e os cartões começam no mesmo ponto. */
+.com-situacao > :is(.bloco, .situacao) {
+  scrollbar-gutter: stable;
+}
+
+.situacao {
+  display: grid;
+  font-size: var(--t-detalhe);
+  /* A mesma coluna dos cartões. */
+  grid-template-columns: minmax(0, calc(52rem * var(--tamanho)));
+  justify-content: center;
+  margin: 0;
+  overflow: hidden;
+}
+
+.situacao:not(:empty) {
+  border-top: var(--traco) solid var(--linha);
+  padding: var(--e1) var(--e3);
+}
+
 /* Um recado do alto. */
 .recado {
   align-items: center;
@@ -117,6 +150,11 @@
 
 .fala {
   white-space: pre-line;
+}
+
+/* "Mostrar tudo", alinhado com o texto que ele abre. 8px: a folga de um botão quieto, igual em todo espaço. */
+.do-pedido .rodape > button {
+  margin-inline-start: calc(-8px - var(--traco));
 }
 
 /* Um nível abaixo do pedido. */

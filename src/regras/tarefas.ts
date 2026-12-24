@@ -34,10 +34,10 @@ const revisa = (x: Papel) => x.phase === "Revisão" || ["qa", "security", "revis
 /** Uma aprovação antiga vale: o `herdr-runs` a marca como antiga só porque outro papel foi chamado depois dela. */
 const semVeredito = (x: Papel) => !x.fresh || !x.verdict || (!!x.verdict_old && verdictFails(x.verdict));
 
-/** Com o líder ainda ocupado é cedo para dizer: ele escreve o resumo depois da última entrega. Sem `lider`, ele fechou. */
-export const faltaResumo = (run: Run, estado: EstadoTarefa, lider: Terminal | undefined) =>
+/** Com o líder ainda ocupado é cedo para dizer: ele escreve o resumo depois da última entrega. Sem `lider`, ele fechou, a menos que os `terminais` ainda não se conheçam. */
+export const faltaResumo = (run: Run, estado: EstadoTarefa, lider: Terminal | undefined, terminais: Terminal[] | null) =>
   // Um herdr-runs antigo não manda o campo: aí ninguém sabe se há um resumo.
-  estado === "Entregue" && run.resumo !== undefined && !run.resumo?.texto.trim() && (!lider || lider.status === "idle" || lider.status === "done");
+  terminais !== null && estado === "Entregue" && run.resumo !== undefined && !run.resumo?.texto.trim() && (!lider || lider.status === "idle" || lider.status === "done");
 
 /** A primeira regra que vale decide. */
 export function estadoTarefa(run: Run, all: Terminal[], ctx: ContextoTarefa): SituacaoTarefa {

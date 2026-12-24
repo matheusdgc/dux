@@ -127,7 +127,7 @@ export function TarefaAberta({ run, time, lider }: { run: Run; time: string; lid
   const [ultimo] = retornos([run], desde, agora / 1000);
   // Ou alguém já entregou depois dele, ou foi chamado de novo e ainda não entregou.
   const antigo = !!resumo && (resumo.em < (ultimo?.em ?? 0) || run.roles.some((x) => x.task && !x.fresh));
-  const falta = faltaResumo(run, estadoTarefa(run, terminais ?? [], ctx).estado, lider);
+  const falta = faltaResumo(run, estadoTarefa(run, terminais ?? [], ctx).estado, lider, terminais);
   return (
     <>
       {(texto || falta) && (

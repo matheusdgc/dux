@@ -195,7 +195,7 @@
     padding: calc(var(--e1) / 2) 0;
   }
 
-  .lateral button[data-item] :is(.texto, .conta:not([data-espera])) {
+  .lateral button[data-item] .texto {
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;
