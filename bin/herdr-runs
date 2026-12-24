@@ -21,7 +21,7 @@ ROLE_NAME = re.compile(r'^[a-z][a-z0-9]{1,10}$')
 ARCHIVE = '_arquivo'   # .herdr/runs/_arquivo/<run>: archived runs
 WORKTREES = Path.home() / 'Documents/Repositories/worktrees'
 VERDICT = re.compile(r'^\s*\**\s*VEREDITO:\s*(.+?)\s*\**\s*$', re.M)
-MODELO = re.compile(r'VEREDITO:|(?i: ou .*(?:APROVAD|REPROVAD|BLOQUEI|VEREDITO:))')   # "APROVADO ou REPROVADO": template not filled in
+MODELO = re.compile(r'VEREDITO:|(?i: ou .*(?:APROVAD|REPROVAD|BLOQUEI|VEREDITO:)|(?:APROVAD[OA]|BLOQUEIO)\W*/\W*(?:REPROVAD|BLOQUEI))')   # "APROVADO ou REPROVADO", "APROVADO / REPROVADO": template not filled in
 CLAUDE_PROJECTS = Path.home() / '.claude/projects'   # Claude Code's transcripts, one folder per project path
 
 
@@ -189,7 +189,7 @@ def codigos(texto):
     """Os códigos dos pedidos do Dux, da linha "Pedido: p7k2, m4x9" do objetivo.md."""
     # The leader may dress the line up (bold, a list dash, backticks) or copy the message number (p7k2-1).
     linhas = re.findall(r'^[ \t>*_-]*Pedidos?[ \t*_]*:(.*)$', texto, re.M | re.I)
-    achados = [re.sub(r'-[0-9]+$', '', x.strip(' \t\r*_`.[]').lower()) for linha in linhas for x in linha.split(',')]
+    achados = [re.sub(r'-[0-9]+$', '', re.sub(r'\(.*?\)', '', x).strip(' \t\r*_`.[]').lower()) for linha in linhas for x in re.split(r'[,;]| e ', linha)]
     return list(dict.fromkeys(x for x in achados if re.fullmatch(r'[a-z2-9]{4}', x)))
 
 
@@ -366,7 +366,8 @@ def scan(folders, limit=8, pedidos=()):
                          'decisions': str(dec) if dec.exists() else None, 'cto': cto, 'models': here, 'padrao': models,   # padrao: the CLIs' defaults, what a leader runs on
                          'decisions_tail': [l for l in dec_text.splitlines() if l.strip()][-6:],
                          'objetivo': objetivo(d, f), 'pedidos': dos_pedidos, 'resumo': dito, 'etapas': etapas(d), 'fases': fases(team), 'refazendo': rodadas(roles)})
-    agrupar(runs)
+    agrupar([r for r in runs if r['roles']])
+    agrupar([r for r in runs if not r['roles']])   # à parte: o nome dela não junta nem separa as outras
     runs.sort(key=lambda r: -r['mtime'])
     live, arq, sozinho = [r for r in runs if r['roles'] and not r['archived']], [r for r in runs if r['roles'] and r['archived']], [r for r in runs if not r['roles']]
     alem = [r for r in (live[limit:] if limit is not None else []) + arq[20:] if set(r['pedidos']) & set(pedidos)]
@@ -397,10 +398,15 @@ def self_test():
     assert verdict('**VEREDITO: `APROVADO`, corrigir A ou B depois.**') == 'APROVADO, corrigir A ou B depois'
     assert verdict('VEREDITO: APROVADO` ou `VEREDITO: REPROVADO') is None
     assert verdict('VEREDITO: APROVADO ou REPROVADO') is None, 'modelo não preenchido'
+    for v in ('APROVADO / REPROVADO', '`APROVADO` / `REPROVADO`', 'APROVADO/REPROVADO', 'SEM BLOQUEIO / BLOQUEIA'):
+        assert verdict('VEREDITO: ' + v) is None, 'modelo com barra: ' + v
+    assert verdict('VEREDITO: APROVADO, ver src/bloqueio.ts') == 'APROVADO, ver src/bloqueio.ts'
     assert verdict('VEREDITO: `APROVADO` ou `REPROVADO`') is None, 'modelo não preenchido, com crases'
     assert verdict('VEREDITO: SEM BLOQUEIO ou bloqueia') is None, 'modelo não preenchido, em minúsculas'
     assert verdict('VEREDITO: APROVADO, com 1 ou 2 ressalvas') == 'APROVADO, com 1 ou 2 ressalvas'
     assert codigos('Página nova\nEtapas: Design\nPedido: p7k2, M4X9 ,p7k2\n') == ['p7k2', 'm4x9']
+    for linha in ('p7k2 e m4x9', 'p7k2; m4x9', 'p7k2 (login), m4x9-2'):
+        assert codigos(f'Pedido: {linha}\n') == ['p7k2', 'm4x9'], linha
     assert codigos('Pedido: do cliente\n') == []          # só ^[a-z2-9]{4}$ é código
     assert codigos('Pedido:\nnovo\n') == [], 'a linha seguinte não é código'
     for linha in ('**Pedido:** p7k2', '**Pedido**: p7k2', '- Pedido: p7k2.', 'Pedido: `p7k2`', 'Pedidos: [p7k2-1]', 'pedido: P7K2'):
@@ -615,6 +621,10 @@ def self_test():
         assert rodar() == base and rodar('p7k2') == base + com[len(base):len(base) + 1]
         so = rodar('s2z4')
         assert so[:len(base)] == base and nomes(so[len(base):]) == ['so'], nomes(so)
+        # O nome dela não junta tarefas que não têm nada a ver: r8 e r9 seguem cada uma no seu grupo.
+        (runs / 'so').rename(runs / 'r')
+        assert [r['grupo'] for r in rodar('s2z4')[:len(base)]] == [r['grupo'] for r in base]
+        (runs / 'r').rename(runs / 'so')
         assert so[-1]['fora_do_limite'] is True and so[-1]['roles'] == [] and so[-1]['resumo']['texto'] == 'Feito.', so[-1]
         # Resumo do líder e rodadas guardadas de um papel.
         d = runs / 'r9'
