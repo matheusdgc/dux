@@ -74,6 +74,28 @@ test("um resumo mais velho que a última entrega é de uma rodada anterior", asy
   naOrdem("Resumo", "de uma rodada anterior", "Primeira versão.");
 });
 
+test("com uma rodada nova em andamento, o resumo também é de uma rodada anterior", async () => {
+  const { trocar } = await montar(vitrine({ resumo: resumo("Pronto."), roles: [{ ...back, fresh: false }] }));
+  naOrdem("Resumo", "de uma rodada anterior", "Pronto.");
+  // Um papel que ninguém chamou não abre uma rodada.
+  await trocar(vitrine({ resumo: resumo("Pronto."), roles: [back, papel("front", { task: null })] }));
+  expect(texto()).not.toContain("de uma rodada anterior");
+});
+
+test("sem a hora de nenhum relatório, o resumo não é dado como antigo", async () => {
+  await montar(vitrine({ resumo: resumo("Pronto."), roles: [{ ...back, report_em: undefined }] }));
+  expect(texto()).toContain("Pronto.");
+  expect(texto()).not.toContain("de uma rodada anterior");
+});
+
+test("um resumo que chegou ao limite do herdr-runs diz que foi cortado", async () => {
+  const CORTADO = "O resumo foi cortado aqui.";
+  const { trocar } = await montar(vitrine({ resumo: resumo("a".repeat(8000)) }));
+  naOrdem("aaa", CORTADO, "Plano");
+  await trocar(vitrine({ resumo: resumo("a".repeat(7999)) }));
+  expect(texto()).not.toContain(CORTADO);
+});
+
 test("nada do que um agente escreve no resumo fica ativo, e os títulos dele ficam abaixo dos da tela", async () => {
   await montar(vitrine({ resumo: resumo("# Pronto\n\n<img src=x onerror=\"window.invadido = 1\">\n\n[veja](javascript:alert(1))") }));
   expect(document.querySelectorAll("img, a, [href], [src], [onerror]")).toHaveLength(0);
@@ -88,6 +110,10 @@ test("um link do resumo que não abre diz por quê", async () => {
   nucleo.respostas["plugin:opener|open_url"] = () => { throw "sem navegador"; };
   await act(async () => screen.getByRole("link", { name: "guia" }).click());
   expect(screen.getByRole("alert").textContent).toContain("sem navegador");
+  // O aviso é do texto que saiu.
+  await nucleo.trocar(vitrine({ resumo: resumo("Outro texto.") }));
+  expect(texto()).toContain("Outro texto.");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("um resumo que não dá para formatar aparece como o líder o gravou", async () => {
@@ -108,6 +134,8 @@ test("o que foi pedido vem do arquivo do papel, em 3 linhas, e Mostrar tudo o ab
   await act(async () => fireEvent.click(abrir));
   // O mesmo botão: o foco continua nele.
   expect([abrir.isConnected, abrir.getAttribute("aria-expanded"), abrir.textContent]).toEqual([true, "true", "Mostrar menos"]);
+  // O nome não muda: quem diz o estado a leitores de tela é o `aria-expanded`.
+  expect(abrir.getAttribute("aria-label")).toBe("Mostrar tudo: o que foi pedido, Back, Trocar a vitrine, loja (CTO)");
   expect(document.querySelector(".cortado")).toBeNull();
   expect(screen.getByText("Feito").tagName).toBe("STRONG");
   await act(async () => fireEvent.click(abrir));
@@ -128,6 +156,37 @@ test("um pedido que não dá para ler diz isso, e o resto continua", async () =>
   expect(screen.getByRole("alert").textContent).toContain("Acesso negado.");
   expect(texto()).toContain("Vitrine nova no ar.");
   expect(texto()).toContain("Faça a tela.");
+});
+
+test("tentar de novo lê o pedido outra vez, e o foco não se perde com o aviso", async () => {
+  const nucleo = await montar(vitrine(), () => { throw "Acesso negado."; });
+  nucleo.respostas.ler_relatorio = pedido("Troque as fotos.");
+  botao(/^Tentar de novo/).focus();
+  await clicar(/^Tentar de novo/);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(texto()).toContain("Troque as fotos.");
+  expect(document.activeElement!.textContent).toBe("O que foi pedido");
+});
+
+test("uma releitura que falha diz isso e guarda o último texto", async () => {
+  const nucleo = await montar(vitrine());
+  nucleo.respostas.ler_relatorio = () => { throw "Acesso negado."; };
+  await nucleo.trocar(vitrine({ mtime: SEG }));
+  expect(screen.getByRole("alert").textContent).toContain("Acesso negado.");
+  naOrdem("Não deu para ler o pedido", "O texto abaixo é o da última leitura que deu certo.", "Troque as fotos.");
+});
+
+test("um pedido que não chega em 10 s diz isso, e a resposta que vier depois ainda vale", async () => {
+  let responder!: (texto: string) => void;
+  await montar(vitrine(), () => new Promise((r) => { responder = r; }));
+  await act(() => vi.advanceTimersByTimeAsync(9_900));
+  expect(texto()).toContain("Lendo o pedido…");
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  expect(texto()).not.toContain("Lendo");
+  expect(screen.getByRole("alert").textContent).toContain("A leitura passou de 10 segundos.");
+  await act(async () => responder(pedido("Chegou.")));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(texto()).toContain("Chegou.");
 });
 
 test("sem o arquivo do pedido, ou com ele vazio", async () => {

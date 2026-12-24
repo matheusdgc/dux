@@ -5,8 +5,10 @@ import { Component, useEffect, useState, type ReactNode } from "react";
 import "./bloco.css";
 
 /** `aria-disabled` em vez de `disabled`, que tiraria o foco do botão que a pessoa acabou de usar. */
-export function Botao({ nome, de, preso, escreve, responde, quieto, icone, expandido, aoClicar }: {
+export function Botao({ nome, visivel, de, preso, escreve, responde, quieto, icone, expandido, aoClicar }: {
   nome: string;
+  /** O que se lê no botão, se muda enquanto o nome dele para leitores de tela fica. */
+  visivel?: string;
   /** A quem o botão se refere, para quem não vê o item em volta. */
   de: string;
   preso?: boolean;
@@ -23,7 +25,7 @@ export function Botao({ nome, de, preso, escreve, responde, quieto, icone, expan
   return (
     <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-expanded={expandido} data-escreve={escreve || responde} data-responde={responde} data-quieto={quieto} onClick={() => preso || aoClicar()}>
       {icone && <Icone nome={icone} />}
-      {nome}
+      {visivel ?? nome}
     </button>
   );
 }

@@ -484,7 +484,7 @@
   position: relative;
 }
 
-.bloco .tarefa button[data-quieto] {
+.bloco :is(.tarefa, .papeis) button[data-quieto] {
   font-size: var(--t-detalhe);
 }
 

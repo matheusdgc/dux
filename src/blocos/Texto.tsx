@@ -79,8 +79,15 @@ function Tentado({ texto, nome, titulos, aoFalhar }: { texto: string; nome: stri
   return da ? <Amparo falhou={() => cru}><Texto texto={texto} titulos={titulos} aoFalhar={aoFalhar} /></Amparo> : cru;
 }
 
-/** `aoFalhar`: um link que não abriu; sem ele, o aviso aparece aqui mesmo. `parte`: de uma tarefa aberta, e não um relatório inteiro. */
-export function Formatado({ texto, aoFalhar, parte }: { texto: string; aoFalhar?: AoFalhar; parte?: "resumo" | "pedido" }) {
+interface Props {
+  texto: string;
+  /** Um link que não abriu; sem ele, o aviso aparece aqui mesmo. */
+  aoFalhar?: AoFalhar;
+  /** De uma tarefa aberta, e não um relatório inteiro. */
+  parte?: "resumo" | "pedido";
+}
+
+function Conteudo({ texto, aoFalhar, parte }: Props) {
   const [erroLink, setErroLink] = useState<ComponentProps<typeof AvisoDoLink>>();
   const nome = parte ?? "relatório";
   return (
@@ -88,8 +95,10 @@ export function Formatado({ texto, aoFalhar, parte }: { texto: string; aoFalhar?
       {erroLink && <AvisoDoLink {...erroLink} />}
       {texto.length > MAXIMO_FORMATADO
         ? <Cru aviso={`Este ${nome} tem mais de 100 KB, e aparece sem formatação.`} texto={texto} />
-        // Com `key`, o ok dado a um texto nunca vale para o seguinte.
-        : <Tentado key={texto} texto={texto} nome={nome} titulos={parte ? TITULOS_DA_PARTE : TITULOS} aoFalhar={aoFalhar ?? setErroLink} />}
+        : <Tentado texto={texto} nome={nome} titulos={parte ? TITULOS_DA_PARTE : TITULOS} aoFalhar={aoFalhar ?? setErroLink} />}
     </>
   );
 }
+
+/** Com `key`, nem o ok nem o aviso de link de um texto valem para o seguinte. */
+export const Formatado = (props: Props) => <Conteudo key={props.texto} {...props} />;

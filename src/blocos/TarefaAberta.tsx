@@ -1,6 +1,5 @@
 /** Uma tarefa aberta: o resumo do líder, o plano e, por papel, o que foi pedido e o que voltou. */
-import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { phases, roleLabel, roleTerminals, runOrder } from "../regras/painel";
 import { ANTERIOR, corrido, horaDe, retorno, retornos } from "../regras/retornos";
@@ -10,6 +9,7 @@ import { nomeDoRun } from "../regras/times";
 import type { Rodada, Run } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, Novo } from "./comum";
+import { useLeitura } from "./leitura";
 import { alvoDe } from "./registro";
 import { Formatado } from "./Texto";
 
@@ -18,31 +18,37 @@ const COMECO_DO_PEDIDO = 2000;
 
 /** `mtime`: o do run. Quando ele muda, o líder pode ter regravado o pedido. `de`: "Back, Trocar a vitrine, loja (CTO)". */
 function Pedido({ caminho, mtime, de }: { caminho: string; mtime: number; de: string }) {
-  const [lido, setLido] = useState<{ texto: string } | { erro: string }>();
+  const { lido, falha, ler } = useLeitura(caminho);
   const [inteiro, setInteiro] = useState(false);
-  useEffect(() => {
-    let vale = true;
-    invoke<string>("ler_relatorio", { caminho })
-      .then((texto) => ({ texto: soATarefa(texto).trim() }))
-      .catch((e) => ({ erro: String(e) }))
-      .then((fim) => { if (vale) setLido(fim); });
-    return () => { vale = false; };
-  }, [caminho, mtime]);
-
-  if (!lido) return <p>Lendo o pedido…</p>;
-  if ("erro" in lido) return <Aviso titulo="Não deu para ler o pedido" erro={lido.erro} />;
-  if (!lido.texto) return <p>O pedido está vazio.</p>;
-  const comeco = lido.texto.slice(0, COMECO_DO_PEDIDO);
+  const rotulo = useRef<HTMLParagraphElement>(null);
+  useEffect(() => void ler(), [ler, mtime]);
+  const texto = lido && soATarefa(lido.texto).trim(), comeco = texto?.slice(0, COMECO_DO_PEDIDO) ?? "";
   return (
     <>
-      {/* Cortado, sem formatação: um link escondido pelo corte ainda receberia o foco. */}
-      {inteiro ? <Formatado texto={lido.texto} parte="pedido" /> : <p className="cortado">{corrido(comeco.split("\n")) || comeco}</p>}
-      <div className="botoes">
-        <Botao nome={inteiro ? "Mostrar menos" : "Mostrar tudo"} de={`o que foi pedido, ${de}`} quieto expandido={inteiro} aoClicar={() => setInteiro(!inteiro)} />
-      </div>
+      <p className="rotulo" ref={rotulo} tabIndex={-1}>O que foi pedido</p>
+      {falha && <Aviso titulo="Não deu para ler o pedido" erro={falha} tentar={() => {
+        // O botão some com o aviso, e o foco se perderia.
+        rotulo.current?.focus();
+        void ler();
+      }} />}
+      {falha && lido && <p>O texto abaixo é o da última leitura que deu certo.</p>}
+      {!lido && !falha && <p>Lendo o pedido…</p>}
+      {texto === "" && <p>O pedido está vazio.</p>}
+      {texto && (
+        <>
+          {/* Cortado, sem formatação: um link escondido pelo corte ainda receberia o foco. */}
+          {inteiro ? <Formatado texto={texto} parte="pedido" /> : <p className="cortado">{corrido(comeco.split("\n")) || comeco}</p>}
+          <div className="botoes">
+            <Botao nome="Mostrar tudo" visivel={inteiro ? "Mostrar menos" : undefined} de={`o que foi pedido, ${de}`} quieto expandido={inteiro} aoClicar={() => setInteiro(!inteiro)} />
+          </div>
+        </>
+      )}
     </>
   );
 }
+
+/** Onde o herdr-runs corta o resumo. */
+const LIMITE_DO_RESUMO = 8000;
 
 /** `quem`: "Back, Trocar a vitrine". Pode haver menos rodadas guardadas do que o `rounds` do papel conta. */
 function Anteriores({ rodadas, quem, time }: { rodadas: Rodada[]; quem: string; time: string }) {
@@ -92,12 +98,7 @@ function Papeis({ run, time }: { run: Run; time: string }) {
               {r && !r.atual && estado !== ANTERIOR && <span className="menor">{ANTERIOR} </span>}
               {r && <span className="menor hora">{horaDe(r, agora)}</span>}
             </p>
-            {x.task && (
-              <>
-                <p className="rotulo">O que foi pedido</p>
-                <Pedido key={x.task} caminho={x.task} mtime={run.mtime} de={de} />
-              </>
-            )}
+            {x.task && <Pedido key={x.task} caminho={x.task} mtime={run.mtime} de={de} />}
             {r && (
               <>
                 <p className="rotulo">O que voltou</p>
@@ -123,6 +124,8 @@ export function TarefaAberta({ run, time }: { run: Run; time: string }) {
   const { resumo, objetivo, etapas } = run;
   const texto = resumo?.texto.trim();
   const [ultimo] = retornos([run], desde, agora / 1000);
+  // Ou alguém já entregou depois dele, ou foi chamado de novo e ainda não entregou.
+  const antigo = !!resumo && (resumo.em < (ultimo?.em ?? 0) || run.roles.some((x) => x.task && !x.fresh));
   // Um herdr-runs antigo não manda o campo: aí ninguém sabe se há um resumo.
   const falta = resumo !== undefined && !texto && estadoTarefa(run, terminais ?? [], ctx).estado === "Entregue";
   return (
@@ -130,8 +133,9 @@ export function TarefaAberta({ run, time }: { run: Run; time: string }) {
       {(texto || falta) && (
         <div className="trecho">
           <h5>Resumo</h5>
-          {texto && resumo!.em < (ultimo?.em ?? 0) && <p className="menor">de uma rodada anterior</p>}
+          {texto && antigo && <p className="menor">de uma rodada anterior</p>}
           {texto ? <Formatado texto={texto} parte="resumo" /> : <p>O líder não escreveu um resumo.</p>}
+          {texto && resumo!.texto.length >= LIMITE_DO_RESUMO && <p className="menor">O resumo foi cortado aqui.</p>}
         </div>
       )}
       {(objetivo || !!etapas?.length) && (
