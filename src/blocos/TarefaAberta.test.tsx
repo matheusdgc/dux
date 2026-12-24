@@ -135,7 +135,7 @@ test("o que foi pedido vem do arquivo do papel, em 3 linhas, e Mostrar tudo o ab
   // O mesmo botão: o foco continua nele.
   expect([abrir.isConnected, abrir.getAttribute("aria-expanded"), abrir.textContent]).toEqual([true, "true", "Mostrar menos"]);
   // O nome não muda: quem diz o estado a leitores de tela é o `aria-expanded`.
-  expect(abrir.getAttribute("aria-label")).toBe("Mostrar tudo: o que foi pedido, Back, Trocar a vitrine, loja (CTO)");
+  expect(abrir.getAttribute("aria-label")).toBe("Mostrar menos: o que foi pedido, Back, Trocar a vitrine, loja (CTO)");
   expect(document.querySelector(".cortado")).toBeNull();
   expect(screen.getByText("Feito").tagName).toBe("STRONG");
   await act(async () => fireEvent.click(abrir));

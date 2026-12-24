@@ -39,7 +39,7 @@ function Pedido({ caminho, mtime, de }: { caminho: string; mtime: number; de: st
           {/* Cortado, sem formatação: um link escondido pelo corte ainda receberia o foco. */}
           {inteiro ? <Formatado texto={texto} parte="pedido" /> : <p className="cortado">{corrido(comeco.split("\n")) || comeco}</p>}
           <div className="botoes">
-            <Botao nome="Mostrar tudo" visivel={inteiro ? "Mostrar menos" : undefined} de={`o que foi pedido, ${de}`} quieto expandido={inteiro} aoClicar={() => setInteiro(!inteiro)} />
+            <Botao nome={inteiro ? "Mostrar menos" : "Mostrar tudo"} de={`o que foi pedido, ${de}`} quieto expandido={inteiro} aoClicar={() => setInteiro(!inteiro)} />
           </div>
         </>
       )}
