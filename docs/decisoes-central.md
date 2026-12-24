@@ -14,3 +14,5 @@ O que foi decidido na construção, com o custo se a decisão estiver errada.
 10. **Um cartão aberto não muda de lugar** até ser fechado, mesmo com resposta nova. Custo: ele pode ficar fora da ordem por um tempo.
 11. **Numa caixa de perguntas, qualquer código conta,** mesmo só citado. Custo: a pergunta pode aparecer num cartão a mais.
 12. **Um arranjo guardado não ganha a Central sozinho.** Ela está no menu. Custo: quem atualiza precisa abrir uma vez.
+13. **Uma resposta a um pedido concluído não o reabre.** Ela conta no menu e marca "Novo" em Concluídos. Custo: abrir Concluídos para ler.
+14. **O botão que leva à pergunta do líder diz "Ver o que ele espera".** Na Central, "pedido" é sempre o da pessoa. Custo: nenhum.
