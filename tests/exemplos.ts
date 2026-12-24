@@ -1,4 +1,4 @@
-import type { Papel, Pendente, Run, Terminal } from "../src/tipos";
+import type { Papel, Pendente, Rodada, Run, Terminal } from "../src/tipos";
 
 export const terminal = (t: Partial<Terminal> = {}): Terminal => ({
   address: "t1", name: null, template: null, state: "live", status: null, status_msg: null, status_kind: null, status_ms: null,
@@ -12,6 +12,8 @@ export const papel = (role: string, p: Partial<Papel> = {}): Papel => ({
 
 export const entregou = (role: string, p: Partial<Papel> = {}): Papel =>
   papel(role, { report: `${role}.md`, fresh: true, ...(p.verdict ? { verdict_old: false } : {}), ...p });
+
+export const rodada = (n: number, r: Partial<Rodada> = {}): Rodada => ({ n, pedido: `back-v${n}.task.md`, relatorio: `back-v${n}.md`, em: 500, ...r });
 
 export const run = (r: Partial<Run> = {}): Run => ({
   run: "login", grupo: "login", folder: "C:/projetos/loja", dir: `C:/projetos/loja/.herdr/runs/${r.run ?? "login"}`,

@@ -2,7 +2,8 @@
 import { act, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import { vi } from "vitest";
-import { DuxProvider, useDux, type Dux } from "../src/estado/useDux";
+import { DuxProvider, useDux, useTimes, type Dux } from "../src/estado/useDux";
+import type { Time } from "../src/regras/times";
 import type { Terminal } from "../src/tipos";
 import { terminal } from "./exemplos";
 import type { nucleoFalso } from "./nucleo";
@@ -15,8 +16,10 @@ export const lado = (t: Partial<Terminal> = {}) => terminal({ address: "t3", nam
 export const passar = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 export let dux: Dux;
+export let times: Time[] | null;
 function Ver() {
   dux = useDux();
+  times = useTimes();
   return null;
 }
 /** O provider com dois blocos dentro. */

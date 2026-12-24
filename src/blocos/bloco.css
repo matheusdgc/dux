@@ -9,13 +9,13 @@
 }
 
 /* `:where`: qualquer classe abaixo vale mais. */
-.bloco :where(h2, h3, h4, p, ul, ol) {
+.bloco :where(h2, h3, h4, h5, p, ul, ol) {
   font-size: inherit;
   font-weight: inherit;
   margin: 0;
 }
 
-.bloco :where(h2, h3, h4) {
+.bloco :where(h2, h3, h4, h5) {
   line-height: var(--altura-titulo);
 }
 
@@ -508,7 +508,7 @@
   margin-top: var(--e1);
 }
 
-/* Uma tarefa aberta: o que cada papel entregou. */
+/* Uma tarefa aberta: o resumo, o plano e o que cada papel recebeu e entregou. */
 .parte {
   border-top: var(--traco) solid var(--linha);
   padding-top: var(--e2);
@@ -516,6 +516,43 @@
 
 .parte > :not(.papeis) {
   margin-inline: var(--e2);
+}
+
+.trecho {
+  border-top: var(--traco) solid var(--linha);
+  margin-inline: var(--e2);
+  padding-block: var(--e1);
+}
+
+.trecho h5 {
+  font-weight: var(--peso-forte);
+}
+
+.rotulo {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  margin-top: calc(var(--e1) / 2);
+}
+
+/* A folga em volta já é a da parte. */
+:is(.trecho, .papeis) .texto > :first-child {
+  margin-top: 0;
+}
+
+:is(.trecho, .papeis) .texto > :last-child {
+  margin-bottom: 0;
+}
+
+/* Até o fim da linha: na largura justa, a margem negativa do primeiro botão quebraria o nome dele. */
+.rodadas .botoes {
+  flex: 1 0 auto;
+}
+
+.rodadas > li {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
 }
 
 .papeis > li {
@@ -632,8 +669,8 @@
   text-decoration: underline;
 }
 
-/* Um relatório sem formatação. */
-.bloco > pre {
+/* Um texto sem formatação. */
+.bloco .cru {
   font-family: var(--letra-codigo);
   font-size: var(--t-detalhe);
   white-space: pre-wrap;

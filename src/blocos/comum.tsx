@@ -31,6 +31,9 @@ export function Botao({ nome, de, preso, escreve, responde, quieto, icone, expan
 /** O estado escrito, com a cor dele no CSS. */
 export const Estado = ({ texto }: { texto: string }) => <span className="estado" data-estado={texto.toLowerCase()}>{texto}</span>;
 
+/** Ao lado do que chegou depois da última visita. */
+export const Novo = () => <><span className="novo">Novo</span>{" "}</>;
+
 /** Uma falha, com "Tentar de novo" se há o que tentar. */
 export function Aviso({ titulo, erro, tentar }: { titulo: string; erro: string | null; tentar?(): void }) {
   const [tentando, setTentando] = useState(false);

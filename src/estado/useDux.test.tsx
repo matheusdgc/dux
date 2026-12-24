@@ -1,9 +1,10 @@
 import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AGORA, chaves, cto, dux, front, lado, lidas, montar, passar } from "../../tests/dux";
-import { pendente, run, terminal } from "../../tests/exemplos";
+import { AGORA, chaves, cto, dux, front, lado, lidas, montar, passar, times } from "../../tests/dux";
+import { papel, pendente, rodada, run, terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, semLimites, semTarefas, tudoLido } from "../../tests/nucleo";
 import { rememberAgents } from "../regras/painel";
+import { listaCortada, MAXIMO_DE_TAREFAS } from "../regras/times";
 
 beforeEach(() => void vi.useFakeTimers({ now: AGORA }));
 afterEach(() => {
@@ -45,10 +46,25 @@ test("os modelos das tarefas fazem o papel de um agente registrado aparecer", as
   expect([dux.runs?.length, dux.erroTarefas]).toEqual([0, null]);
 });
 
+test("um run além do limite, que só veio pelo código de um pedido, fica em `todosRuns` e fora de Times", async () => {
+  const nome = (i: number) => ({ run: `tarefa${i}`, grupo: `tarefa${i}`, roles: [papel("back", { rodadas: [rodada(1)] })] });
+  const dentro = Array.from({ length: MAXIMO_DE_TAREFAS - 1 }, (_, i) => run(nome(i)));
+  const fora = run({ ...nome(9), fora_do_limite: true });
+  nucleoFalso({ estado_atual: { ...tudoLido, tarefas: { runs: [...dentro, fora], lido_em: 5 } } });
+  await montar();
+  expect(dux.todosRuns).toEqual([...dentro, fora]);
+  expect(dux.runs).toEqual(dentro);
+  expect(times!.flatMap((t) => [...t.cartoes, ...t.vistas]).flatMap((c) => c.runs)).toHaveLength(dentro.length);
+  expect(dux.naTela.emAndamento).toEqual(dentro.map((r) => r.dir));
+  // Com ele, seriam 8, e Times diria que pode haver outras.
+  expect(listaCortada(dux.runs!)).toBe(false);
+});
+
 describe("um dado malformado vira erro e não derruba a tela, com o último bom à vista", () => {
   const RUNS = "O herdr-runs devolveu dados que o Dux não entende.", USO = "O herdr-uso devolveu dados que o Dux não entende.";
 
-  test.each([[{}], [[null]], [[{ ...run(), roles: null }]], [[{ ...run(), roles: [null] }]], [[{ ...run(), refazendo: { quem: null } }]]])("tarefas: %j", async (runs) => {
+  test.each([[{}], [[null]], [[{ ...run(), roles: null }]], [[{ ...run(), roles: [null] }]], [[{ ...run(), refazendo: { quem: null } }]],
+    [[{ ...run(), resumo: {} }]], [[{ ...run(), roles: [{ ...papel("back"), rodadas: {} }] }]], [[{ ...run(), roles: [{ ...papel("back"), rodadas: [null] }] }]]])("tarefas: %j", async (runs) => {
     const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, tarefas: { runs: [run()], lido_em: 5 } } });
     await montar();
     await nucleo.emitir("tarefas", { runs, lido_em: 9 });

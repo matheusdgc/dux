@@ -2,17 +2,18 @@ import { invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useDux, useTimes } from "../estado/useDux";
-import { desdeQuando, ha, quando } from "../regras/datas";
+import { desdeQuando, ha } from "../regras/datas";
 import { failWord, norm, phases, roleLabel, roleTerminals, runOrder, verdictFails, type PapelVivo } from "../regras/painel";
-import { retorno, retornos, type Retorno } from "../regras/retornos";
+import { ANTERIOR, horaDe } from "../regras/retornos";
 import { estadoPapel, estadoTarefa, estadoVivo, type ContextoTarefa, type SituacaoTarefa } from "../regras/tarefas";
 import { listaCortada, MAXIMO_DE_TAREFAS, nomeDoRun, podeTirar, resumo, type CartaoTime, type Time } from "../regras/times";
 import type { Papel, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, lerDeNovo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, lerDeNovo, Novo, SEM_CONEXAO } from "./comum";
 import { Recusa, useCliqueCerto } from "./EsperandoVoce";
 import { Icone, type NomeDoIcone } from "./Icone";
 import { alvoDe } from "./registro";
+import { TarefaAberta } from "./TarefaAberta";
 
 /** Menos que isto é uma passada: quem clica no X de uma janela que estava atrás de outra não leu nada. */
 const OLHADA = 1000;
@@ -55,12 +56,6 @@ const nomeDaPasta = (pasta: string) => pasta.split(/[\\/]/).filter(Boolean).pop(
 /** "há 5 min, 2ª rodada, líder fechado" */
 const detalhes = (hora: string, { rodada }: SituacaoTarefa, liderFechado?: boolean) =>
   [hora, rodada && `${rodada}ª rodada`, liderFechado && "líder fechado"].filter(Boolean).join(", ");
-
-const Novo = () => <><span className="novo">Novo</span>{" "}</>;
-const ANTERIOR = "rodada anterior";
-
-/** A hora de um retorno, sempre dita: sem ela, a pessoa não saberia se ele é velho. */
-const horaDe = ({ em }: Pick<Retorno, "em">, agora: number) => (em === undefined ? "sem hora" : quando(em, agora / 1000));
 
 /** Um papel de uma das tarefas de um cartão. `role` e `phase` são o que `phases` lê. */
 interface PapelDoCartao {
@@ -145,38 +140,6 @@ function Fechada({ papeis, situacao, liderFechado, retornos: [ultimo], time }: O
   );
 }
 
-function Papeis({ run, time }: { run: Run; time: string }) {
-  const { terminais, ctx, desde, agora } = useDux();
-  const { abrirBloco } = useArranjo();
-  const vivos = roleTerminals(terminais ?? [], run.run, run.roles);
-  const semRetorno = phases(run.roles, [], runOrder(run)).flatMap(([, papeis]) => papeis).filter((x) => !x.report);
-  return (
-    <ul className="papeis">
-      {[...retornos([run], desde, agora / 1000).map((r) => r.papel), ...semRetorno].map((x) => {
-        const vivo = vivos[x.role], t = vivo && terminais?.find((t) => t.address === vivo.address), { report } = x, quem = `${roleLabel(x)}, ${nomeDoRun(run)}`, de = `${quem}, ${time}`;
-        const r = retorno(x, desde, agora / 1000), estado = estadoPapel(x, vivo, ctx.esperando);
-        return (
-          <li key={x.role}>
-            <p className="papel">
-              <b>{roleLabel(x)}</b> <Estado texto={estado} />{" "}
-              {r?.novo && <Novo />}
-              {r && !r.atual && estado !== ANTERIOR && <span className="menor">{ANTERIOR} </span>}
-              {r && <span className="menor hora">{horaDe(r, agora)}</span>}
-            </p>
-            {r && <p>{r.texto}</p>}
-            {(t || report) && (
-              <div className="botoes">
-                {report && <Botao nome="Abrir relatório" de={de} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: report, titulo: quem, time })} />}
-                {t && <Botao nome="Abrir terminal" de={de} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 function Cartao({ chave, runs, situacao, liderFechado, retornos, time }: CartaoTime & { time: string }) {
   const { terminais, ctx, agora, abertos, abrirCartao } = useDux();
   const aberto = abertos[chave] ?? false;
@@ -197,7 +160,7 @@ function Cartao({ chave, runs, situacao, liderFechado, retornos, time }: CartaoT
           </>
         ) : <Fechada papeis={papeis} situacao={situacao} liderFechado={liderFechado} retornos={retornos} time={time} />}
       </div>
-      {aberto && (runs.length === 1 ? <Papeis run={runs[0]} time={time} /> : runs.map((r) => {
+      {aberto && (runs.length === 1 ? <TarefaAberta run={runs[0]} time={time} /> : runs.map((r) => {
         const dele = estadoTarefa(r, terminais ?? [], ctx);
         return (
           <div key={r.dir} className="parte">
@@ -207,7 +170,7 @@ function Cartao({ chave, runs, situacao, liderFechado, retornos, time }: CartaoT
             </div>
             {dele.motivo && <p>{dele.motivo}</p>}
             <p className="menor">{detalhes(mudou(r), dele)}</p>
-            <Papeis run={r} time={time} />
+            <TarefaAberta run={r} time={time} />
           </div>
         );
       }))}

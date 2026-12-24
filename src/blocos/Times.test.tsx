@@ -26,7 +26,7 @@ const falhou = run({ run: "login", grupo: "login", objetivo: "Arrumar o login", 
 
 interface Inicio { runs?: Run[]; terminais?: Terminal[]; ultima?: number | null; salvo?: unknown; [comando: string]: unknown }
 async function montar({ runs = [], terminais = [cto], ultima = ONTEM, salvo = tresBlocos(), ...respostas }: Inicio = {}) {
-  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG } }, marcar_visto: ({ ate }: { ate: number }) => ate, ...respostas });
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG } }, marcar_visto: ({ ate }: { ate: number }) => ate, ler_relatorio: "", ...respostas });
   await act(async () => {
     render(<DuxProvider responderDepois={{}} ultimaVisita={ultima}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider>);
   });
@@ -368,7 +368,8 @@ describe("as entregas já vistas", () => {
     expect(cartoes()).toEqual(["Arrumar o login", "Trocar a vitrine"]);
     await clicar("Trocar a vitrine");
     await clicar(/^Abrir relatório/);
-    expect(de("ler_relatorio")).toEqual([{ caminho: relatorio }]);
+    // Antes dele, ao abrir a tarefa, o pedido do papel.
+    expect(de("ler_relatorio")).toEqual([{ caminho: "back.task.md" }, { caminho: relatorio }]);
     await clicar("Esconder: entregas já vistas, loja (CTO)");
     expect(cartoes()).toEqual(["Arrumar o login"]);
   });

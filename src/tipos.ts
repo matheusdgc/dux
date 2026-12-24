@@ -92,6 +92,26 @@ export interface Tamanho {
   em?: number;
 }
 
+/** Uma rodada anterior de um papel, guardada pelo `herdr-role`. */
+export interface Rodada {
+  n: number;
+  /** Caminho do pedido (`<papel>-v<n>.task.md`); `null` se ninguém o guardou. */
+  pedido: string | null;
+  /** Caminho do relatório (`<papel>-v<n>.md`). */
+  relatorio: string;
+  /** Em segundos. */
+  em: number;
+}
+
+/** O `resumo.md` que o líder escreve para a pessoa ao terminar. */
+export interface Resumo {
+  arquivo: string;
+  /** Cortado em 8000 caracteres. */
+  texto: string;
+  /** Em segundos. */
+  em: number;
+}
+
 /** Um papel de uma tarefa, como o `herdr-runs` devolve. */
 export interface Papel {
   role: string;
@@ -107,6 +127,8 @@ export interface Papel {
   fresh: boolean;
   /** Quantos relatórios de rodadas anteriores (`<papel>-v*.md`) foram guardados. */
   rounds: number;
+  /** Da mais nova à mais velha. Pode ter menos que `rounds`. Falta num `herdr-runs` antigo, como os três do `Run`. */
+  rodadas?: Rodada[];
   verdict: string | null;
   /** Só existe com `verdict`: ele é da rodada anterior. */
   verdict_old?: boolean;
@@ -144,6 +166,12 @@ export interface Run {
   /** Agente → nome do modelo. */
   models: Record<string, string>;
   padrao: Record<string, string>;
+  /** Os códigos dos pedidos da Central a que a tarefa responde. */
+  pedidos?: string[];
+  /** `null`: o líder não escreveu um. */
+  resumo?: Resumo | null;
+  /** Passou do limite de tarefas, e só veio pelo código de um pedido. */
+  fora_do_limite?: boolean;
 }
 
 /** Uma tarefa segurada antes do limite do modelo, como o `herdr-uso pendentes` devolve. */

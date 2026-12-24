@@ -19,6 +19,8 @@ interface Dados {
   terminais: Terminal[] | null;
   /** As últimas lidas: um `erroTarefas` não as apaga. */
   runs: Run[] | null;
+  /** Com as que só vieram pelo código de um pedido, que não são de Times. */
+  todosRuns: Run[] | null;
   /** As pastas de projeto que essa leitura não achou. */
   ausentes: string[];
   /** Quando a leitura que deu `runs` começou, em segundos. */
@@ -83,11 +85,12 @@ export interface Dux extends Dados {
 }
 
 const NADA: Dados = {
-  conexao: null, terminais: null, runs: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, erroTarefas: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, erroTarefas: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
 };
 
 /** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
-const eTarefa = (r: Run | null) => typeof r?.run === "string" && Array.isArray(r.roles) && r.roles.every((x) => typeof x?.role === "string")
+const eTarefa = (r: Run | null) => typeof r?.run === "string" && Array.isArray(r.roles) && r.roles.every((x) => typeof x?.role === "string" && (!x.rodadas || (Array.isArray(x.rodadas) && x.rodadas.every((v) => typeof v?.relatorio === "string"))))
+  && (!r.resumo || typeof r.resumo.texto === "string")
   && (!r.refazendo || (Array.isArray(r.refazendo.quem) && Array.isArray(r.refazendo.por)));
 const ePendente = (p: Pendente | null) => typeof p?.terminal === "string" && Array.isArray(p.cadeia);
 const estranho = <X,>(lista: X[] | null | undefined, serve: (x: X | null) => boolean) => !!lista && !(Array.isArray(lista) && lista.every(serve));
@@ -147,7 +150,7 @@ function ligar(mudou: (dados: Dados) => void): () => void {
         rememberRoles(runs);
         seguir(dados.terminais ?? []);
       }
-      publicar({ ...(runs && { runs, ausentes, lidoEm: lido_em ?? null }), erroTarefas: erro ?? null });
+      publicar({ ...(runs && { runs: runs.filter((r) => !r.fora_do_limite), todosRuns: runs, ausentes, lidoEm: lido_em ?? null }), erroTarefas: erro ?? null });
     },
     terminais(terminais: Terminal[]) {
       seguir(terminais);

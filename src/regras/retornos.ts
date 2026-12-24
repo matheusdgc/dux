@@ -1,5 +1,6 @@
 /** O que cada papel de uma tarefa entregou, do jeito que a pessoa lê. */
 import type { Papel, Run } from "../tipos";
+import { quando } from "./datas";
 
 export interface Retorno {
   papel: Papel;
@@ -11,6 +12,11 @@ export interface Retorno {
   /** `false`: o papel foi chamado de novo depois dele, então ele é de uma rodada anterior. */
   atual: boolean;
 }
+
+export const ANTERIOR = "rodada anterior";
+
+/** A hora de um retorno, sempre dita: sem ela, a pessoa não saberia se ele é velho. `agora` em ms. */
+export const horaDe = ({ em }: Pick<Retorno, "em">, agora: number) => (em === undefined ? "sem hora" : quando(em, agora / 1000));
 
 const LETRAS = 200;
 /** Quanto o relógio de um disco de rede pode estar adiantado, em segundos. Mais que isso, a hora dele não diz nada. */
@@ -30,8 +36,8 @@ function limpa(linha: string): string {
     .replace(/\s+/g, " ").trim();
 }
 
-/** As primeiras linhas com substância, até umas 200 letras. */
-function resumir(linhas: string[]): string {
+/** As linhas com substância num texto só, sem as marcas do Markdown. */
+export function corrido(linhas: string[]): string {
   let texto = "", cerca = "";
   for (const linha of linhas) {
     // Um bloco de código, com as linhas de dentro. O começo que o herdr-runs manda pode cortar o fim dele.
@@ -47,7 +53,12 @@ function resumir(linhas: string[]): string {
     const ponto = texto && ITEM.test(linha) && !/[.,;:!?…]$/.test(texto) ? "." : "";
     texto += `${ponto}${texto && " "}${nova}`;
   }
-  const letras = [...texto];
+  return texto;
+}
+
+/** As primeiras linhas com substância, até umas 200 letras. */
+function resumir(linhas: string[]): string {
+  const texto = corrido(linhas), letras = [...texto];
   if (letras.length <= LETRAS) return texto || "Entregou o relatório.";
   // Um a mais: se a letra seguinte é um espaço, a última palavra coube inteira.
   const corte = letras.slice(0, LETRAS + 1).join("").replace(/\s+\S*$/, "");
