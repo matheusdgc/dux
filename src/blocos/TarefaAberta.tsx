@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { phases, roleLabel, roleTerminals, runOrder } from "../regras/painel";
 import { ANTERIOR, corrido, horaDe, retorno, retornos } from "../regras/retornos";
-import { estadoPapel, estadoTarefa } from "../regras/tarefas";
+import { estadoPapel, estadoTarefa, faltaResumo } from "../regras/tarefas";
 import { soATarefa } from "../regras/textoDaTarefa";
 import { nomeDoRun } from "../regras/times";
-import type { Rodada, Run } from "../tipos";
+import type { Rodada, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, Novo } from "./comum";
 import { useLeitura } from "./leitura";
@@ -119,15 +119,15 @@ function Papeis({ run, time }: { run: Run; time: string }) {
   );
 }
 
-export function TarefaAberta({ run, time }: { run: Run; time: string }) {
+/** `lider`: o de agora; sem ele, fechou. */
+export function TarefaAberta({ run, time, lider }: { run: Run; time: string; lider: Terminal | undefined }) {
   const { terminais, ctx, desde, agora } = useDux();
   const { resumo, objetivo, etapas } = run;
   const texto = resumo?.texto.trim();
   const [ultimo] = retornos([run], desde, agora / 1000);
   // Ou alguém já entregou depois dele, ou foi chamado de novo e ainda não entregou.
   const antigo = !!resumo && (resumo.em < (ultimo?.em ?? 0) || run.roles.some((x) => x.task && !x.fresh));
-  // Um herdr-runs antigo não manda o campo: aí ninguém sabe se há um resumo.
-  const falta = resumo !== undefined && !texto && estadoTarefa(run, terminais ?? [], ctx).estado === "Entregue";
+  const falta = faltaResumo(run, estadoTarefa(run, terminais ?? [], ctx).estado, lider);
   return (
     <>
       {(texto || falta) && (
@@ -145,7 +145,8 @@ export function TarefaAberta({ run, time }: { run: Run; time: string }) {
           {!!etapas?.length && <p className="menor">Etapas: {etapas.join(", ")}</p>}
         </div>
       )}
-      <Papeis run={run} time={time} />
+      {/* Uma tarefa que o líder fez sozinho não tem nenhum. */}
+      {run.roles.length > 0 && <Papeis run={run} time={time} />}
     </>
   );
 }

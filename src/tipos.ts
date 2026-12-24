@@ -261,6 +261,6 @@ export interface PedidoDaCentral {
 export interface Pedidos {
   /** Do mais antigo ao mais novo. */
   lista: PedidoDaCentral[];
-  /** `para`: os endereços dos líderes. */
+  /** `para`: "endereço|created_ms" de cada líder. */
   rascunho: { texto: string; para: string[] };
 }

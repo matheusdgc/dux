@@ -30,7 +30,7 @@ const vitrine = (r: Partial<Run> = {}) => run({ run: "vitrine", grupo: "vitrine"
 const resumo = (texto: string, em = SEG - 60) => ({ arquivo: `${PASTA}/resumo.md`, texto, em });
 const pedido = (texto: string) => `Você é o Back.\n\n## Tarefa (orquestração "vitrine")\n\n${texto}\n\n## Economia de tokens\n\nLeia pouco.\n`;
 
-const tela = (r: Run) => <DuxProvider responderDepois={{}}><TarefaAberta run={r} time="loja (CTO)" /></DuxProvider>;
+const tela = (r: Run) => <DuxProvider responderDepois={{}}><TarefaAberta run={r} time="loja (CTO)" lider={undefined} /></DuxProvider>;
 async function montar(r: Run, ler_relatorio: unknown = pedido("Troque as fotos."), terminais: Terminal[] = []) {
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs: [r] } }, ler_relatorio });
   const { rerender, unmount } = await act(async () => render(tela(r)));

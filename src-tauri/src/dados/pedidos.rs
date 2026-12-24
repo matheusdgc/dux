@@ -44,7 +44,7 @@ pub struct Pedidos {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rascunho {
     pub texto: String,
-    /// Os endereços dos líderes.
+    /// "endereço|created_ms" de cada líder.
     pub para: Vec<String>,
 }
 

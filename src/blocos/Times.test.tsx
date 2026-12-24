@@ -842,3 +842,14 @@ describe("quando falta dado", () => {
     expect(texto()).not.toMatch(/Nenhum|Nada novo|Lendo/);
   });
 });
+
+test("a falta do resumo só é dita com o líder do time livre, ou fechado", async () => {
+  const { emitir } = await montar({ runs: [run({ ...pronta, resumo: null })] });
+  await clicar("Trocar a vitrine");
+  const vistos = [texto().includes("O líder não escreveu um resumo.")];
+  for (const terminais of [[{ ...cto, status: "idle" }], []]) {
+    await emitir("terminais", terminais);
+    vistos.push(texto().includes("O líder não escreveu um resumo."));
+  }
+  expect(vistos).toEqual([false, true, true]);
+});

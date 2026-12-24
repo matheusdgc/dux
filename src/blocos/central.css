@@ -19,6 +19,11 @@
   margin-bottom: var(--e2);
 }
 
+/* Quem fechou e não vai receber. */
+.escrever > [role="status"]:not(:empty) {
+  margin-bottom: var(--e1);
+}
+
 .escrever legend {
   margin-bottom: calc(var(--e1) / 2);
 }

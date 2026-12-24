@@ -234,6 +234,64 @@ describe("escrever", () => {
     expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "", para: ["t1|1"] });
   });
 
+  test("um líder que fechou antes de um envio não volta marcado no seguinte; os outros continuam", async () => {
+    const { de, emitir } = await montar({ terminais: [loja(), padaria()] });
+    await marcar("loja (CTO)");
+    await marcar("padaria (CMO)");
+    await digitar(campo(), "Trocar a vitrine");
+    await emitir("terminais", [padaria()]);
+    await enter(campo());
+    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "", para: ["t5|1"] });
+    await emitir("terminais", [loja(), padaria()]);
+    expect(marcados()).toEqual([false, true]);
+    await digitar(campo(), "E o rodapé?");
+    await enter(campo());
+    expect(de("enviar_pedido").map((d) => (d as { destinos: { terminal: string }[] }).destinos.map((x) => x.terminal))).toEqual([["t5"], ["t5"]]);
+  });
+
+  test("um líder marcado que fecha é dito junto do campo enquanto outro vai receber, também com o bloco reaberto", async () => {
+    const { emitir } = await montar({ terminais: [loja(), padaria(), padaria({ address: "t6", name: "cmo-jardim", cwd: "C:/projetos/jardim" })] });
+    const fechou = () => central().queryByText(/não vai receber\.$|não vão receber\.$/)?.textContent;
+    for (const nome of ["loja (CTO)", "padaria (CMO)", "jardim (CMO)"]) await marcar(nome);
+    await digitar(campo(), "Trocar a vitrine");
+    expect(fechou()).toBeUndefined();
+    const jardim = padaria({ address: "t6", name: "cmo-jardim", cwd: "C:/projetos/jardim" });
+    await emitir("terminais", [padaria(), jardim]);
+    expect(fechou()).toBe("loja (CTO) fechou e não vai receber.");
+    expect(central().getByText(/^loja \(CTO\) fechou/).getAttribute("role")).toBe("status");
+    await reabrir();
+    expect(fechou()).toBe("loja (CTO) fechou e não vai receber.");
+    await emitir("terminais", [jardim]);
+    expect(fechou()).toBe("loja (CTO) e padaria (CMO) fecharam e não vão receber.");
+    // Sem conexão, ninguém sabe quem fechou.
+    await emitir("conexao", { ok: false, erro: "O Herdr fechou." });
+    expect(fechou()).toBeUndefined();
+    await emitir("conexao", conectado);
+    await enter(campo());
+    expect(fechou()).toBeUndefined();
+  });
+
+  test("de um líder que já tinha fechado quando o Dux abriu, não há nome, e nada é dito", async () => {
+    await montar({ terminais: [padaria()], rascunho: { texto: "Oi", para: ["t1|1", "t5|1"] } });
+    expect(central().queryByText(/não vai receber/)).toBeNull();
+  });
+
+  test("um líder que fecha durante o envio já recebeu: nada é dito", async () => {
+    await montar({ terminais: [loja(), padaria()], rascunho: { texto: "Oi", para: ["t1|1", "t5|1"] }, respostas: { enviar_pedido: () => new Promise(() => {}) } }).then(async ({ emitir }) => {
+      await enter(campo());
+      await emitir("terminais", [padaria()]);
+    });
+    expect(central().queryByText(/não vai receber/)).toBeNull();
+  });
+
+  test("o erro de um envio sai quando o texto muda", async () => {
+    await montar({ rascunho: { texto: "Oi", para: ["t1|1"] }, respostas: { enviar_pedido: () => Promise.reject("O texto é grande demais.") } });
+    await enter(campo());
+    expect(central().getByRole("alert").textContent).toContain("O texto é grande demais.");
+    await digitar(campo(), "O");
+    expect(central().queryByRole("alert")).toBeNull();
+  });
+
   test("fechar e abrir o bloco durante um envio não solta a trava, e o campo esvazia quando ele acaba", async () => {
     let chegou!: (id: string) => void;
     const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1|1"] }, respostas: { enviar_pedido: () => new Promise((r) => { chegou = r; }) } });
@@ -312,8 +370,44 @@ describe("um cartão", () => {
     expect(cartao("Mensagem 1").getByText(/^parou sem entregar/).closest(".tarefa-do-pedido")).toBe(parou);
   });
 
+  test("a tarefa que o líder fez sozinho, sem papéis: prova a chegada, traz título e resumo, abre, e não vai para Times", async () => {
+    const sozinho = vitrine({ roles: [], fora_do_limite: true, resumo: { texto: "A vitrine está no ar.", em: SEG - 10, arquivo: "r" } });
+    const lista = [pedido({ mensagens: [mensagem(1, 1_000_000, ["r8d3"], { estado: "incerto", motivo: "Não deu para saber." })] })];
+    const { emitir, de } = await montar({ lista });
+    expect(cartao("Mensagem 1").getByText("Não sei se chegou")).toBeTruthy();
+    await emitir("tarefas", { runs: [sozinho], lido_em: SEG });
+    const c = cartao("Mensagem 1");
+    expect(c.getByText("Entregue")).toBeTruthy();
+    expect(c.queryByText("Não sei se chegou")).toBeNull();
+    expect(c.getByRole("heading", { level: 4, name: "Vitrine nova" })).toBeTruthy();
+    expect(c.getByText("A vitrine está no ar.").className).toContain("cortado");
+    await clicar("Mensagem 1");
+    expect(botao("Vitrine nova").getAttribute("aria-expanded")).toBe("true");
+    expect(c.getByText("A vitrine está no ar.").closest(".texto")).toBeTruthy();
+    for (const nada of ["O líder não escreveu um resumo.", "O que foi pedido", "O que voltou"]) expect(c.queryByText(nada)).toBeNull();
+    // Nem barra de fases nem lista de papéis vazia.
+    expect(c.queryAllByRole("list").filter((l) => !l.children.length)).toEqual([]);
+    expect(c.queryByRole("list", { name: "Fases" })).toBeNull();
+    expect(de("ler_relatorio")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByTitle("Times")); });
+    expect(within(screen.getByRole("tabpanel", { name: "Times" })).queryByText("Vitrine nova")).toBeNull();
+  });
+
+  test.each([["fechado", false], ["aberto", true]])("a falta do resumo só é dita com o líder livre, ou sem ele: cartão %s", async (_, aberto) => {
+    const { emitir } = await montar({ runs: [vitrine({ resumo: null, roles: [entregou("back", { task: null })] })], lista: [pedido()] });
+    if (aberto) await clicar("Mensagem 1");
+    const dita = () => !!central().queryByText("O líder não escreveu um resumo.");
+    const vistos: unknown[] = [dita()];
+    for (const status of ["blocked", "done", "working", "idle", null]) {
+      await emitir("terminais", [loja({ status })]);
+      vistos.push(dita());
+    }
+    await emitir("terminais", []);
+    expect([...vistos, dita()]).toEqual([false, false, true, false, true, false, true]);
+  });
+
   test("entregue sem resumo: o retorno mais novo, e a falta dita", async () => {
-    await montar({ runs: [vitrine({ resumo: null, roles: [entregou("back", { excerpt: ["Pronto."] })] })], lista: [pedido()] });
+    await montar({ terminais: [loja({ status: "idle" })], runs: [vitrine({ resumo: null, roles: [entregou("back", { excerpt: ["Pronto."] })] })], lista: [pedido()] });
     expect(cartao("Mensagem 1").getByText("O líder não escreveu um resumo.")).toBeTruthy();
     expect(cartao("Mensagem 1").getByText("Pronto.", { exact: false }).textContent).toBe("Back Pronto.");
     expect(cartao("Mensagem 1").getByRole("button", { name: /^Terminal: loja/ })).toBeTruthy();
@@ -552,6 +646,52 @@ describe("um cartão", () => {
     expect([de("falar_do_pedido").length, fala().readOnly]).toEqual([1, true]);
     await act(async () => chegou());
     expect(central().queryByRole("textbox", { name: /^Mensagem para/ })).toBeNull();
+  });
+
+  test("Falar de um concluído: o campo fecha quando a mensagem sai, mesmo com o cartão já de volta na lista", async () => {
+    let chegou!: () => void;
+    const feito = pedido({ concluido: AGORA });
+    const { chegam } = await montar({ lista: [feito], respostas: { falar_do_pedido: () => new Promise<void>((r) => { chegou = r; }) } });
+    await clicar("Mostrar: pedidos concluídos");
+    await clicar(/^Falar deste pedido/);
+    await digitar(central().getByRole("textbox", { name: /^Mensagem para/ }), "E o rodapé?");
+    await enter(central().getByRole("textbox", { name: /^Mensagem para/ }));
+    await chegam([pedido()]);
+    expect(central().getByRole("textbox", { name: /^Mensagem para/ })).toBeTruthy();
+    await act(async () => chegou());
+    expect(central().queryByRole("textbox", { name: /^Mensagem para/ })).toBeNull();
+  });
+
+  test("fechar e abrir o bloco durante o envio de um cartão: o campo dele também fecha quando a mensagem sai", async () => {
+    let chegou!: () => void;
+    await montar({ lista: [pedido()], respostas: { falar_do_pedido: () => new Promise<void>((r) => { chegou = r; }) } });
+    await clicar(/^Falar deste pedido/);
+    await digitar(central().getByRole("textbox", { name: /^Mensagem para/ }), "E o rodapé?");
+    await enter(central().getByRole("textbox", { name: /^Mensagem para/ }));
+    await reabrir();
+    await act(async () => chegou());
+    expect(central().queryByRole("textbox", { name: /^Mensagem para/ })).toBeNull();
+  });
+
+  test("um texto escondido pela pessoa volta à vista ao abrir o bloco de novo", async () => {
+    await montar({ lista: [pedido()] });
+    await clicar(/^Falar deste pedido/);
+    await digitar(central().getByRole("textbox", { name: /^Mensagem para/ }), "E o rodapé?");
+    await clicar(/^Falar deste pedido/);
+    expect(central().queryByRole("textbox", { name: /^Mensagem para/ })).toBeNull();
+    await reabrir();
+    expect(central().getByRole<HTMLTextAreaElement>("textbox", { name: /^Mensagem para/ }).value).toBe("E o rodapé?");
+  });
+
+  test("falar de dois pedidos seguidos anuncia os dois", async () => {
+    const dois = pedido({ id: "d2es", criado: 990_000, destinos: [destino("d2es")], mensagens: [{ ...mensagem(1, 990_000, ["d2es"]), texto: "Dois" }] });
+    await montar({ lista: [pedido(), dois] });
+    for (const titulo of ["Mensagem 1", "Dois"]) {
+      await clicar(`Falar deste pedido: ${titulo}`);
+      await digitar(central().getByRole("textbox", { name: /^Mensagem para/ }), "E o rodapé?");
+      await enter(central().getByRole("textbox", { name: /^Mensagem para/ }));
+      expect(central().getByText(`Mensagem sobre “${titulo}” criada. O cartão mostra quando ela chegar.`).getAttribute("role")).toBe("status");
+    }
   });
 
   test("concluir dois seguidos anuncia os dois", async () => {

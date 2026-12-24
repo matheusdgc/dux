@@ -15,6 +15,8 @@ interface Escrita {
   erro?: string;
   /** Por que o rascunho não foi para o disco. */
   naoGuardou?: string;
+  /** Só num cartão: o campo está à vista. */
+  falando?: boolean;
 }
 
 /** Por `id` de pedido, e `NOVO`. Fica aqui, e não na tela: um bloco fechado e aberto de novo não perde o texto nem solta a trava de um envio. */
@@ -22,6 +24,8 @@ const escritas = new Map<string, Escrita>();
 const NOVO = "";
 const VAZIA: Escrita = { texto: "", para: [] };
 const telas = new Set<() => void>();
+/** Por `marcaDe`, o nome de cada líder da última vez em que ele estava aberto. */
+const nomes = new Map<string, string>();
 
 export function anotar(chave: string, parte: Partial<Escrita>) {
   escritas.set(chave, { ...(escritas.get(chave) ?? VAZIA), ...parte });
@@ -36,7 +40,10 @@ function assistir(mudou: () => void) {
 export const useEscrita = (chave: string) => useSyncExternalStore(assistir, () => escritas.get(chave) ?? VAZIA);
 
 /** Só para os testes: um não começa com o texto do outro. */
-export const esquecerEscritas = () => escritas.clear();
+export const esquecerEscritas = () => {
+  escritas.clear();
+  nomes.clear();
+};
 
 /** Sai com Enter ou com o botão, uma vez só por vez. Quem usa esvazia o texto depois de enviar. */
 export function Campo({ chave, rotulo, de, aoMudar, aoSair, motivo, foco, pronto, enviar }: {
@@ -66,6 +73,7 @@ export function Campo({ chave, rotulo, de, aoMudar, aoSair, motivo, foco, pronto
 
   async function mandar() {
     // Na hora, sem esperar o React: o segundo clique de um duplo mandaria de novo.
+    // De propósito, um envio que nunca responde prende o campo até o Dux recomeçar: soltar poderia mandar duas vezes.
     if (motivo || escritas.get(chave)?.enviando) return;
     anotar(chave, { enviando: true, erro: undefined });
     try {
@@ -97,6 +105,7 @@ export function Campo({ chave, rotulo, de, aoMudar, aoSair, motivo, foco, pronto
         readOnly={enviando}
         onChange={(e) => {
           setEnviou(false);
+          anotar(chave, { erro: undefined });
           aoMudar(e.target.value);
         }}
         onKeyDown={aoTeclar}
@@ -124,7 +133,7 @@ const certas = (para: string[]) => para.filter((marca) => /\|\d+$/.test(marca));
 export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) {
   const { lideres, terminais, conexao, enviarPedido, salvarRascunho } = useDux();
   useState(() => escritas.has(NOVO) || escritas.set(NOVO, { ...rascunho }));
-  const { texto, para, naoGuardou } = useEscrita(NOVO);
+  const { texto, para, enviando, naoGuardou } = useEscrita(NOVO);
   const porGuardar = useRef(false);
   const relogio = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -148,6 +157,11 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
 
   const marcados = lideres.filter(({ terminal }) => para.includes(marcaDe(terminal)));
   const repetido = (nome: string) => lideres.filter((l) => l.nome === nome).length > 1;
+  const rotuloDe = ({ terminal, nome }: (typeof lideres)[number]) => (repetido(nome) ? `${nome}, ${terminal.name}` : nome);
+  useEffect(() => {
+    for (const l of lideres) nomes.set(marcaDe(l.terminal), rotuloDe(l));
+  });
+  const fechados = para.filter((marca) => !marcados.some((l) => marcaDe(l.terminal) === marca));
   const vazio = !texto.trim();
   const motivo = conexao?.ok === false ? `${SEM_CONEXAO}.`
     : !conexao || !terminais ? "Conectando ao Herdr…"
@@ -157,9 +171,13 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
     : vazio ? "Escreva o pedido."
     : undefined;
 
+  // Durante um envio, quem fecha pode já ter recebido; sem texto, "não vai receber" pareceria falar do que já saiu.
+  const semReceber = motivo || enviando ? [] : fechados.flatMap((marca) => nomes.get(marca) ?? []);
+
   async function enviar(limpo: string) {
     await enviarPedido(limpo, marcados.map(destinoDe));
-    mudar({ texto: "" });
+    // Quem já tinha fechado não recebeu este, e não pode voltar marcado para o próximo. O que mudou durante o envio fica.
+    mudar({ texto: "", para: escritas.get(NOVO)!.para.filter((marca) => !fechados.includes(marca)) });
     guardar();
   }
 
@@ -177,12 +195,15 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
                   // A partir dos marcados, e não de `para`: as marcas de quem já fechou saem.
                   onChange={(e) => mudar({ para: [...marcados.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
                 />
-                {repetido(nome) ? `${nome}, ${terminal.name}` : nome}
+                {rotuloDe({ terminal, nome })}
               </label>
             ))}
           </div>
         </fieldset>
       )}
+      <p role="status">
+        {semReceber.length > 0 && `${new Intl.ListFormat("pt-BR").format(semReceber)} ${semReceber.length > 1 ? "fecharam e não vão" : "fechou e não vai"} receber.`}
+      </p>
       <Campo
         chave={NOVO}
         rotulo="O que você precisa"

@@ -67,7 +67,7 @@ const acoesDosPedidos = {
   concluirPedido: (id: string, concluido: boolean) => invoke<void>("concluir_pedido", { id, concluido }),
   /** `ate`: o do cartão, em segundos. */
   verPedido: (id: string, ate: number) => invoke<void>("ver_pedido", { id, ate }),
-  /** `para`: endereços. */
+  /** `para`: "endereço|created_ms" de cada líder. */
   salvarRascunho: (texto: string, para: string[]) => invoke<void>("salvar_rascunho", { texto, para }),
 };
 

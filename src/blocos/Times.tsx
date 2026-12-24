@@ -140,7 +140,7 @@ function Fechada({ papeis, situacao, liderFechado, retornos: [ultimo], time }: O
   );
 }
 
-function Cartao({ chave, runs, situacao, liderFechado, retornos, time }: CartaoTime & { time: string }) {
+function Cartao({ chave, runs, situacao, liderFechado, retornos, time, lider }: CartaoTime & { time: string; lider?: Terminal }) {
   const { terminais, ctx, agora, abertos, abrirCartao } = useDux();
   const aberto = abertos[chave] ?? false;
   const papeis = papeisDe(runs, terminais ?? []);
@@ -160,7 +160,7 @@ function Cartao({ chave, runs, situacao, liderFechado, retornos, time }: CartaoT
           </>
         ) : <Fechada papeis={papeis} situacao={situacao} liderFechado={liderFechado} retornos={retornos} time={time} />}
       </div>
-      {aberto && (runs.length === 1 ? <TarefaAberta run={runs[0]} time={time} /> : runs.map((r) => {
+      {aberto && (runs.length === 1 ? <TarefaAberta run={runs[0]} time={time} lider={lider} /> : runs.map((r) => {
         const dele = estadoTarefa(r, terminais ?? [], ctx);
         return (
           <div key={r.dir} className="parte">
@@ -170,7 +170,7 @@ function Cartao({ chave, runs, situacao, liderFechado, retornos, time }: CartaoT
             </div>
             {dele.motivo && <p>{dele.motivo}</p>}
             <p className="menor">{detalhes(mudou(r), dele)}</p>
-            <TarefaAberta run={r} time={time} />
+            <TarefaAberta run={r} time={time} lider={lider} />
           </div>
         );
       }))}
@@ -188,7 +188,7 @@ function Grupo({ chave, nome, projeto, lider, cartoes, vistas, completo, aoTirar
   const { abrirBloco } = useArranjo();
   const [mostrando, setMostrando] = useState(false);
   const id = useId();
-  const grade = (lista: CartaoTime[]) => <ul className="grade">{lista.map((c) => <Cartao key={c.chave} {...c} time={nome} />)}</ul>;
+  const grade = (lista: CartaoTime[]) => <ul className="grade">{lista.map((c) => <Cartao key={c.chave} {...c} time={nome} lider={lider} />)}</ul>;
   return (
     <section className="time" data-time={chave} tabIndex={-1} aria-labelledby={id}>
       <div className="cabecalho">
