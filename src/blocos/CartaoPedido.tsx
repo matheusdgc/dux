@@ -1,16 +1,16 @@
 /** Um pedido da Central: o que a pessoa mandou, o que cada líder respondeu e as tarefas que ele abriu. */
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { ha, quando } from "../regras/datas";
-import { roleLabel } from "../regras/painel";
-import { semCodigo, situacaoDaTarefa, vivoDe, type CartaoPedido as Cartao, type ParteDoLider } from "../regras/pedidos";
+import { norm, roleLabel } from "../regras/painel";
+import { grupoDe, semCodigo, situacaoDaTarefa, vivoDe, type CartaoPedido as Cartao, type ParteDoLider } from "../regras/pedidos";
 import { corrido, retornos } from "../regras/retornos";
 import { nomeDoRun } from "../regras/times";
 import type { ItemEspera } from "../regras/espera";
 import type { Copia, Run } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
-import { Campo } from "./EscreverPedido";
+import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { useIrAosPedidos } from "./EsperandoVoce";
 import { alvoDe } from "./registro";
 import { TarefaAberta } from "./TarefaAberta";
@@ -30,8 +30,9 @@ const curto = (texto: string) => {
 const Cortado = ({ quem, texto }: { quem: string; texto: string }) =>
   <p className="cortado retorno"><b>{quem}</b> {corrido(texto.slice(0, 2 * COMECO).split("\n")) || comeco(texto)}</p>;
 
-/** O que não foi enviado de cada pedido, por `id`. Fica aqui, e não no cartão, para sobreviver ao bloco fechado. */
-const porEnviar = new Map<string, string>();
+/** Dois líderes de mesmo nome num cartão se distinguem pelo terminal, como nas caixas de "Para". */
+const nomeDe = ({ destino: { nome, terminal }, lider }: ParteDoLider, partes: ParteDoLider[]) =>
+  (partes.filter((p) => p.destino.nome === nome).length > 1 ? `${nome}, ${lider?.name ?? terminal}` : nome);
 
 /** Quem espera a pessoa por causa desta parte: a pergunta com o código dela ou, sem ela, um papel de uma tarefa. */
 const esperaDaParte = ({ destino, runs }: ParteDoLider, itens: ItemEspera[]) =>
@@ -82,20 +83,22 @@ const Guardada = ({ titulo, texto, sumiu, abre }: { titulo: string; texto: strin
   </div>
 );
 
-function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, seguido, titulo }: {
+function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, seguido, titulo, semConexao }: {
   cartao: Cartao;
   parte: ParteDoLider;
   aberto: boolean;
   seguido: boolean;
   titulo: string;
+  /** O `id` de onde o cartão diz que não há conexão. */
+  semConexao: string;
 }) {
-  const { itens, adiados, terminais, ctx, agora, conexao, todosRuns, tentarEnvio } = useDux();
+  const { itens, adiados, terminais, ctx, agora, conexao, todosRuns, ausentes, tentarEnvio } = useDux();
   const { abrirBloco } = useArranjo();
   const irAosPedidos = useIrAosPedidos();
   const [erro, setErro] = useState<string>();
   const trava = useRef(false);
   const id = useId();
-  const { destino: { codigo, nome }, lider, runs, estado, motivo } = parte;
+  const { destino: { codigo }, lider, runs, estado, motivo } = parte, nome = nomeDe(parte, partes);
   const varios = partes.length > 1, de = `${nome}, ${titulo}`;
 
   const mensagens = pedido.mensagens.filter((m) => m.envios[codigo]);
@@ -103,6 +106,8 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   const respostas = mensagens.flatMap((m) => pedido.respostas[`${codigo}-${m.n}`] ?? []);
   const copias = Object.entries(pedido.resumos).filter(([, c]) => c.codigo === codigo);
   const guardadas = copias.filter(([dir]) => !todosRuns?.some((r) => r.dir === dir));
+  // Uma pasta fora do ar não diz nada sobre as tarefas dela.
+  const alcancou = (dir: string) => !ausentes.some((p) => norm(dir).startsWith(`${norm(p)}/`));
   const vistos: Copia[] = [...respostas, ...copias.map(([, c]) => c)];
   const mudou = Math.max(...mensagens.map((m) => m.em), ...vistos.map((c) => c.em * 1000), ...runs.map((r) => r.mtime * 1000));
   const ultima = respostas[respostas.length - 1];
@@ -142,7 +147,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
         <div key={m.n} className="recusada">
           <p>{pedido.mensagens.length > 1 ? `Não enviado, “${curto(m.texto)}”: ` : estado !== "Não enviado" && "Não enviado: "}{m.envios[codigo].motivo ?? "O Herdr não disse por quê."}</p>
           <div className="botoes">
-            <Botao nome="Tentar de novo" de={pedido.mensagens.length > 1 ? `${nome}, ${curto(m.texto)}` : de} escreve preso={!lider || !conexao?.ok} porque={id} aoClicar={() => tentar(m.n)} />
+            <Botao nome="Tentar de novo" de={pedido.mensagens.length > 1 ? `${nome}, ${curto(m.texto)}` : de} escreve preso={!lider || !conexao?.ok} porque={conexao?.ok ? id : semConexao} aoClicar={() => tentar(m.n)} />
             {!i && verPedido}
           </div>
         </div>
@@ -153,23 +158,24 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
       {delas.map((r) => (
         <Tarefa key={r.dir} run={r} chave={`${pedido.id}|${r.dir}`} time={nome} acima={delas.length > 1 ? undefined : varios ? estado : doCartao} dito={dito} abre={aberto} sozinha={partes.flatMap((p) => p.runs).length === 1} />
       ))}
-      {guardadas.map(([dir, c]) => <Guardada key={dir} titulo={c.titulo} texto={c.texto} sumiu={seguido} abre={aberto} />)}
+      {guardadas.map(([dir, c]) => <Guardada key={dir} titulo={c.titulo} texto={c.texto} sumiu={seguido && alcancou(dir)} abre={aberto} />)}
     </div>
   );
 }
 
 /** As mensagens da pessoa, na ordem, com o que cada líder respondeu a cada uma. A primeira já é o título do cartão. */
-function Conversa({ pedido: { mensagens, destinos, respostas } }: Pick<Cartao, "pedido">) {
+function Conversa({ pedido: { mensagens, respostas }, partes }: Pick<Cartao, "pedido" | "partes">) {
   const { agora } = useDux();
+  const lideres = partes.map((p) => ({ codigo: p.destino.codigo, nome: nomeDe(p, partes) }));
   const linhas = mensagens.map((m, i) => ({
     m,
     primeira: !i,
-    dadas: destinos.flatMap(({ codigo, nome }) => {
+    dadas: lideres.flatMap(({ codigo, nome }) => {
       const r = respostas[`${codigo}-${m.n}`];
       return r ? [{ codigo, nome, ...r }] : [];
     }),
     // A última já está no estado do cartão.
-    duvidas: i < mensagens.length - 1 ? destinos.filter(({ codigo }) => m.envios[codigo]?.estado === "incerto" && !respostas[`${codigo}-${m.n}`]) : [],
+    duvidas: i < mensagens.length - 1 ? lideres.filter(({ codigo }) => m.envios[codigo]?.estado === "incerto" && !respostas[`${codigo}-${m.n}`]) : [],
   })).filter(({ primeira, dadas, duvidas }) => !primeira || dadas.length || duvidas.length);
   if (!linhas.length) return null;
   return (
@@ -190,35 +196,38 @@ function Conversa({ pedido: { mensagens, destinos, respostas } }: Pick<Cartao, "
   );
 }
 
-/** `seguido`: o Dux ainda procura as tarefas dele no disco. `avisar`: o que os leitores de tela ouvem. */
-export function CartaoPedido({ cartao, aberto, seguido, alternar, avisar }: {
+/** `seguido`: o Dux ainda procura as tarefas dele no disco. `segurar`: ver `lugares`; sem o grupo, solta. `avisar`: o que os leitores de tela ouvem. */
+export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisar }: {
   cartao: Cartao;
   aberto: boolean;
   seguido: boolean;
   alternar(): void;
+  segurar(id: string, grupo?: number): void;
   avisar(texto: string): void;
 }) {
   const { conexao, falarDoPedido, concluirPedido, verPedido } = useDux();
   const { abrirBloco } = useArranjo();
   const { pedido, partes, novo, ate } = cartao, { id } = pedido;
-  const [falando, setFalando] = useState(false);
-  const [fala, setFala] = useState(() => porEnviar.get(id) ?? "");
+  const { texto: fala } = useEscrita(id);
+  // Um texto por enviar não fica escondido; o foco só vai ao campo que a pessoa abriu.
+  const [falando, setFalando] = useState(!!fala);
+  const [pediu, setPediu] = useState(false);
   const [erro, setErro] = useState<string>();
   const trava = useRef(false);
   const motivo = useId();
   const texto = pedido.mensagens[0].texto, titulo = curto(texto), concluido = pedido.concluido !== null;
-  const abertas = partes.flatMap(({ destino, lider }) => (lider ? [{ destino, lider }] : []));
+  const abertas = partes.flatMap((p) => (p.lider ? [{ ...p, lider: p.lider }] : []));
   const semQuem = !conexao?.ok ? `${SEM_CONEXAO}.`
     : abertas.length ? undefined
     : partes.length > 1 ? "Não achei aberto nenhum líder deste pedido." : "Não achei aberto o líder deste pedido.";
 
-  function escrever(novo: string) {
-    setFala(novo);
-    porEnviar.set(id, novo);
-  }
+  const mexendo = aberto || falando;
+  // Antes de a tela aparecer e só quando a pessoa começa ou para: o que chega no meio não conta.
+  useLayoutEffect(() => segurar(id, mexendo ? grupoDe(cartao) : undefined), [id, mexendo, segurar]);
+
   async function falar(limpo: string) {
     await falarDoPedido(id, limpo, Object.fromEntries(abertas.map(({ destino, lider }) => [destino.codigo, vivoDe(lider)])));
-    escrever("");
+    anotar(id, { texto: "" });
     setFalando(false);
     avisar("Mensagem criada. O cartão mostra quando ela chegar.");
   }
@@ -227,7 +236,7 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, avisar }: {
     trava.current = true;
     concluirPedido(id, !concluido).then(() => {
       setErro(undefined);
-      avisar(concluido ? "O pedido voltou para a lista." : "Pedido concluído. Ele está em Concluídos.");
+      avisar(concluido ? `O pedido “${titulo}” voltou para a lista.` : `Pedido “${titulo}” concluído. Ele está em Concluídos.`);
       // Se falhar, ele só continua "Novo".
       if (!concluido && novo) verPedido(id, ate).catch(() => {});
     }, (e) => setErro(String(e))).finally(() => { trava.current = false; });
@@ -240,16 +249,16 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, avisar }: {
           <h3><button type="button" aria-expanded={aberto} onClick={alternar}>{aberto ? <span className="fala">{texto}</span> : <span className="cortado">{comeco(texto)}</span>}</button></h3>
           <Estado texto={cartao.estado} />
         </div>
-        {aberto && <Conversa pedido={pedido} />}
-        {partes.map((parte) => <Parte key={parte.destino.codigo} cartao={cartao} parte={parte} aberto={aberto} seguido={seguido} titulo={titulo} />)}
+        {aberto && <Conversa pedido={pedido} partes={partes} />}
+        {partes.map((parte) => <Parte key={parte.destino.codigo} cartao={cartao} parte={parte} aberto={aberto} seguido={seguido} titulo={titulo} semConexao={motivo} />)}
         {falando && (
           <Campo
-            rotulo={`Mensagem para ${new Intl.ListFormat("pt-BR").format((abertas.length ? abertas : partes).map(({ destino }) => destino.nome))}`}
+            chave={id}
+            rotulo={`Mensagem para ${new Intl.ListFormat("pt-BR").format((abertas.length ? abertas : partes).map((p) => nomeDe(p, partes)))}`}
             de={titulo}
-            texto={fala}
-            aoMudar={escrever}
+            aoMudar={(texto) => anotar(id, { texto })}
             motivo={semQuem ?? (fala.trim() ? undefined : "Escreva a mensagem.")}
-            foco
+            foco={pediu}
             enviar={falar}
           />
         )}
@@ -257,7 +266,7 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, avisar }: {
         <div className="rodape">
           {semQuem && <p className="menor" id={motivo}>{semQuem}</p>}
           <div className="botoes">
-            <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} aoClicar={() => setFalando(!falando)} />
+            <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} aoClicar={() => { setPediu(true); setFalando(!falando); }} />
             {partes.length === 1 && abertas.map(({ destino, lider }) => (
               <Botao key={destino.codigo} nome="Terminal" de={`${destino.nome}, ${titulo}`} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
             ))}

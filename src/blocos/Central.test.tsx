@@ -6,12 +6,14 @@ import { workerFalso } from "../../tests/worker";
 import { DuxProvider } from "../estado/useDux";
 import type { PedidoDaCentral, Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
+import { esquecerEscritas } from "./EscreverPedido";
 
 /** Um minuto depois de sair o pedido de `exemplos`. Em ms, e o mesmo em segundos. */
 const AGORA = 1_060_000, SEG = AGORA / 1000;
 beforeEach(() => {
   vi.useFakeTimers({ now: AGORA, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance", "requestAnimationFrame", "cancelAnimationFrame"] });
   workerFalso();
+  esquecerEscritas();
 });
 
 const loja = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", status: "working", status_ms: AGORA - 1000, ...t });
@@ -44,6 +46,11 @@ const marcados = () => central().getAllByRole<HTMLInputElement>("checkbox").map(
 const porque = (b: HTMLElement) => document.getElementById(b.getAttribute("aria-describedby")!)?.textContent;
 const ultimo = <X,>(lista: X[]) => lista[lista.length - 1];
 const preso = (b: HTMLElement) => b.getAttribute("aria-disabled") === "true";
+const reabrir = async () => {
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Central" })); });
+  expect(screen.queryByRole("tabpanel", { name: "Central" })).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByTitle("Central")); });
+};
 /** Os cartões, pelo título, na ordem da tela. */
 const titulos = () => central().queryAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const cartao = (titulo: string) => within(central().getByRole("heading", { level: 3, name: titulo }).closest("li")!);
@@ -54,8 +61,9 @@ describe("escrever", () => {
     expect(central().getAllByRole("checkbox").map((c) => c.closest("label")!.textContent)).toEqual(["loja (CTO)", "padaria (CMO)"]);
     expect(marcados()).toEqual([false, false]);
     unmount();
-    // O `t9` fechou.
-    await montar({ terminais: [loja(), padaria()], rascunho: { texto: "", para: ["t5", "t9"] } });
+    // O Dux fechou e abriu, e o `t9` não existe mais.
+    esquecerEscritas();
+    await montar({ terminais: [loja(), padaria()], rascunho: { texto: "", para: ["t5|1", "t9|1"] } });
     expect(marcados()).toEqual([false, true]);
   });
 
@@ -81,7 +89,7 @@ describe("escrever", () => {
     expect(campo().value).toBe("");
     expect(document.activeElement).toBe(campo());
     // O Rust não limpa o rascunho, e o último destino fica marcado para o próximo.
-    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "", para: ["t1", "t5"] });
+    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "", para: ["t1|1", "t5|1"] });
     expect(marcados()).toEqual([true, true]);
     expect(central().getByText("Pedido criado. O cartão dele mostra quando chegar.").getAttribute("role")).toBe("status");
     await digitar(campo(), "O");
@@ -110,7 +118,7 @@ describe("escrever", () => {
 
   test("dois cliques seguidos, ou Enter segurado, enviam uma vez", async () => {
     let chegou!: (id: string) => void;
-    const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1"] }, respostas: { enviar_pedido: () => new Promise((r) => { chegou = r; }) } });
+    const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1|1"] }, respostas: { enviar_pedido: () => new Promise((r) => { chegou = r; }) } });
     await enter(campo(), { repeat: true });
     expect(de("enviar_pedido")).toHaveLength(0);
     act(() => {
@@ -131,7 +139,7 @@ describe("escrever", () => {
 
   test("com erro, o texto fica, o motivo aparece e dá para enviar de novo", async () => {
     let falha = true;
-    const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1"] }, respostas: { enviar_pedido: () => (falha ? Promise.reject("O disco está cheio.") : "n0v0") } });
+    const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1|1"] }, respostas: { enviar_pedido: () => (falha ? Promise.reject("O disco está cheio.") : "n0v0") } });
     await clicar(/^Enviar/);
     expect(campo().value).toBe("Oi");
     expect(central().getByRole("alert").textContent).toContain("O disco está cheio.");
@@ -143,7 +151,7 @@ describe("escrever", () => {
   });
 
   test("o rascunho volta ao montar, e é salvo 500 ms depois da última tecla, ao sair do campo e ao fechar o bloco", async () => {
-    const { de } = await montar({ rascunho: { texto: "Trocar", para: ["t1"] } });
+    const { de } = await montar({ rascunho: { texto: "Trocar", para: ["t1|1"] } });
     expect([campo().value, marcados()]).toEqual(["Trocar", [true]]);
     await digitar(campo(), "Trocar a");
     await passar(400);
@@ -151,26 +159,101 @@ describe("escrever", () => {
     await passar(400);
     expect(de("salvar_rascunho")).toEqual([]);
     await passar(100);
-    expect(de("salvar_rascunho")).toEqual([{ texto: "Trocar a vitrine", para: ["t1"] }]);
+    expect(de("salvar_rascunho")).toEqual([{ texto: "Trocar a vitrine", para: ["t1|1"] }]);
     await digitar(campo(), "Trocar a vitrine hoje");
     fireEvent.blur(campo());
-    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "Trocar a vitrine hoje", para: ["t1"] });
+    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "Trocar a vitrine hoje", para: ["t1|1"] });
     fireEvent.blur(campo());
     expect(de("salvar_rascunho")).toHaveLength(2);
     await digitar(campo(), "Trocar tudo");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Central" })); });
-    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "Trocar tudo", para: ["t1"] });
+    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "Trocar tudo", para: ["t1|1"] });
+  });
+
+  describe("a caixa marcada é sempre do mesmo líder, e não só do mesmo endereço", () => {
+    const outro = (created_ms: number | null = 9) => padaria({ address: "t1", created_ms });
+    const nadaSai = async (de: (c: string) => unknown[]) => {
+      expect(marcados()).toEqual([false]);
+      await enter(campo());
+      await clicar(/^Enviar/);
+      expect(de("enviar_pedido")).toEqual([]);
+    };
+
+    test.each([["t1|1"], ["t1"]])("no rascunho que volta: %s", async (para) => {
+      const { de } = await montar({ terminais: [outro()], rascunho: { texto: "Trocar a vitrine", para: [para] } });
+      await nadaSai(de);
+    });
+
+    test("no último destino, ao abrir", async () => {
+      const { de } = await montar({ terminais: [outro()], rascunho: { texto: "", para: ["t1|1"] } });
+      await digitar(campo(), "Trocar a vitrine");
+      await nadaSai(de);
+    });
+
+    test("com o Dux aberto, quando o Herdr recomeça", async () => {
+      const { de, emitir } = await montar();
+      await marcar("loja (CTO)");
+      await digitar(campo(), "Trocar a vitrine");
+      await emitir("terminais", [outro()]);
+      await nadaSai(de);
+      expect(porque(botao(/^Enviar/))).toBe("Marque pelo menos um líder.");
+    });
+
+    test("um líder sem a hora da criação nunca vem marcado, mas a pessoa pode marcar", async () => {
+      const { de, emitir } = await montar({ terminais: [loja({ created_ms: null })], rascunho: { texto: "Oi", para: ["t1", "t1|null"] } });
+      expect(marcados()).toEqual([false]);
+      await marcar("loja (CTO)");
+      await reabrir();
+      expect(marcados()).toEqual([false]);
+      await marcar("loja (CTO)");
+      await emitir("terminais", [outro(null)]);
+      await nadaSai(de);
+      await emitir("terminais", [loja({ created_ms: null })]);
+      await enter(campo());
+      expect(de("enviar_pedido")).toHaveLength(1);
+    });
+  });
+
+  test("o que não deu para guardar continua no campo depois de fechar e abrir o bloco", async () => {
+    await montar({ respostas: { salvar_rascunho: () => Promise.reject("O disco está cheio.") } });
+    await marcar("loja (CTO)");
+    await digitar(campo(), "Trocar a vitrine");
+    await passar(500);
+    expect(central().getByRole("alert").textContent).toContain("O texto vale até o Dux fechar.");
+    await reabrir();
+    expect([campo().value, marcados()]).toEqual(["Trocar a vitrine", [true]]);
+  });
+
+  test("desmarcar um líder durante um envio vale para o próximo", async () => {
+    let chegou!: (id: string) => void;
+    const { de } = await montar({ terminais: [loja(), padaria()], rascunho: { texto: "Oi", para: ["t1|1", "t5|1"] }, respostas: { enviar_pedido: () => new Promise((r) => { chegou = r; }) } });
+    await enter(campo());
+    await marcar("padaria (CMO)");
+    await act(async () => chegou("n0v0"));
+    expect([campo().value, marcados()]).toEqual(["", [true, false]]);
+    expect(ultimo(de("salvar_rascunho"))).toEqual({ texto: "", para: ["t1|1"] });
+  });
+
+  test("fechar e abrir o bloco durante um envio não solta a trava, e o campo esvazia quando ele acaba", async () => {
+    let chegou!: (id: string) => void;
+    const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1|1"] }, respostas: { enviar_pedido: () => new Promise((r) => { chegou = r; }) } });
+    await enter(campo());
+    await reabrir();
+    await enter(campo());
+    expect([de("enviar_pedido").length, campo().readOnly]).toEqual([1, true]);
+    await act(async () => chegou("n0v0"));
+    expect([campo().value, campo().readOnly]).toEqual(["", false]);
   });
 
   test("um valor novo do núcleo não mexe no que a pessoa está escrevendo", async () => {
     const { emitir } = await montar();
     await digitar(campo(), "Trocar a vitrine");
-    await emitir("pedidos", { lista: [], rascunho: { texto: "Trocar", para: ["t1"] }, erro: null });
+    await emitir("pedidos", { lista: [], rascunho: { texto: "Trocar", para: ["t1|1"] }, erro: null });
     expect([campo().value, marcados()]).toEqual(["Trocar a vitrine", [false]]);
   });
 
   test("sem conexão com o Herdr, Enviar fica indisponível e diz por quê; o texto continua editável", async () => {
-    const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1"] }, conexao: { ok: false, erro: "O Herdr fechou." } });
+    const { de } = await montar({ rascunho: { texto: "Oi", para: ["t1|1"] }, conexao: { ok: false, erro: "O Herdr fechou." } });
     const enviar = botao(/^Enviar/);
     expect([preso(enviar), porque(enviar)]).toEqual([true, "Sem conexão com o Herdr."]);
     await enter(campo());
@@ -369,13 +452,13 @@ describe("um cartão", () => {
   });
 
   test("abrir marca como visto até o que ele mostra, e ele não muda de lugar debaixo do mouse", async () => {
-    const velho = pedido({ id: "v3l4", criado: 900_000, destinos: [destino("v3l4")], mensagens: [{ ...mensagem(1, 900_000, ["v3l4"]), texto: "Velho" }], respostas: { "v3l4-1": { texto: "Feito.", em: 1050.5 } } });
+    const velho = pedido({ id: "v3m4", criado: 900_000, destinos: [destino("v3m4")], mensagens: [{ ...mensagem(1, 900_000, ["v3m4"]), texto: "Velho" }], respostas: { "v3m4-1": { texto: "Feito.", em: 1050.5 } } });
     const { de, chegam } = await montar({ lista: [pedido(), velho] });
     expect(titulos()).toEqual(["Velho", "Mensagem 1"]);
     expect(cartao("Velho").getByText("Novo")).toBeTruthy();
     expect(cartao("Mensagem 1").queryByText("Novo")).toBeNull();
     await clicar("Velho");
-    expect(de("ver_pedido")).toEqual([{ id: "v3l4", ate: 1050.5 }]);
+    expect(de("ver_pedido")).toEqual([{ id: "v3m4", ate: 1050.5 }]);
     await chegam([pedido(), { ...velho, visto: 1050.5 }]);
     expect(cartao("Velho").queryByText("Novo")).toBeNull();
     expect(titulos()).toEqual(["Velho", "Mensagem 1"]);
@@ -384,13 +467,105 @@ describe("um cartão", () => {
     expect(titulos()).toEqual(["Mensagem 1", "Velho"]);
     expect(de("ver_pedido")).toHaveLength(1);
     // O líder regravou a resposta.
-    await chegam([pedido(), { ...velho, visto: 1050.5, respostas: { "v3l4-1": { texto: "Refeito.", em: 1055 } } }]);
+    await chegam([pedido(), { ...velho, visto: 1050.5, respostas: { "v3m4-1": { texto: "Refeito.", em: 1055 } } }]);
     expect(cartao("Velho").getByText("Novo")).toBeTruthy();
+  });
+
+  test("um cartão aberto, ou com um texto por enviar, não sai do lugar quando algo chega", async () => {
+    const velho = pedido({ id: "v3m4", criado: 900_000, destinos: [destino("v3m4")], mensagens: [{ ...mensagem(1, 900_000, ["v3m4"]), texto: "Velho" }] });
+    const respondido = { ...velho, respostas: { "v3m4-1": { texto: "Feito.", em: 1055 } } };
+    const pergunta = loja({ status: "blocked", status_kind: "question", status_msg: "answer: [pedido v3m4] Posso publicar? (Sim · Não)", turn: 3 });
+    const { chegam, emitir } = await montar({ lista: [pedido(), velho] });
+    expect(titulos()).toEqual(["Mensagem 1", "Velho"]);
+    await clicar("Velho");
+    await chegam([pedido(), respondido]);
+    await emitir("terminais", [pergunta]);
+    expect(cartao("Velho").getByText("Esperando você")).toBeTruthy();
+    expect(titulos()).toEqual(["Mensagem 1", "Velho"]);
+    await clicar("Velho");
+    expect(titulos()).toEqual(["Velho", "Mensagem 1"]);
+    // Fechado, mas com a pessoa escrevendo nele.
+    await emitir("terminais", [loja()]);
+    await chegam([pedido(), velho]);
+    expect(titulos()).toEqual(["Mensagem 1", "Velho"]);
+    await clicar("Falar deste pedido: Velho");
+    await digitar(central().getByRole("textbox", { name: /^Mensagem para/ }), "E o rodapé?");
+    await chegam([pedido(), respondido]);
+    expect(titulos()).toEqual(["Mensagem 1", "Velho"]);
+  });
+
+  test("dois líderes de mesmo nome no cartão se distinguem pelo terminal, em cada parte, botão, resposta e campo", async () => {
+    const recusa = { estado: "recusado", motivo: "Não deu." } as const;
+    await montar({
+      terminais: [loja(), loja({ address: "t2", name: "cto-loja-2" })],
+      lista: [pedido({
+        destinos: [destino("r8d3"), destino("k2m9", { terminal: "t2" })],
+        mensagens: [mensagem(1, 1_000_000, ["r8d3", "k2m9"]), mensagem(2, 1_030_000, ["r8d3", "k2m9"], recusa)],
+        respostas: { "k2m9-1": { texto: "Feito.", em: 1010 } },
+      })],
+    });
+    const c = cartao("Mensagem 1"), nomes = ["loja (CTO), cto-loja", "loja (CTO), cto-loja-2"];
+    expect(c.getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(nomes);
+    expect(c.getAllByRole("button", { name: /^Tentar de novo/ }).map((b) => b.getAttribute("aria-label"))).toEqual(nomes.map((n) => `Tentar de novo: ${n}, Mensagem 2`));
+    await clicar("Mensagem 1");
+    expect(within(c.getByRole("list", { name: "Mensagens" })).getByText(nomes[1])).toBeTruthy();
+    await clicar(/^Falar deste pedido/);
+    expect(c.getByRole("textbox", { name: `Mensagem para ${nomes[0]} e ${nomes[1]}` })).toBeTruthy();
+  });
+
+  test("com a pasta do projeto fora do ar, não diz que a tarefa sumiu do disco", async () => {
+    const resumos = { "C:\\projetos\\Loja\\.herdr\\runs\\vitrine": { texto: "A vitrine está no ar.", em: 1020, codigo: "r8d3", titulo: "Vitrine nova" } };
+    const { emitir } = await montar({ lista: [pedido({ resumos })], estado: { tarefas: { runs: [], ausentes: ["C:/projetos/loja/"], lido_em: SEG } } });
+    expect(cartao("Mensagem 1").getByText("A vitrine está no ar.")).toBeTruthy();
+    expect(central().queryByText(/não está mais no disco/)).toBeNull();
+    await emitir("tarefas", { runs: [], ausentes: ["C:/projetos/loj"], lido_em: SEG });
+    expect(central().getByText(/não está mais no disco/)).toBeTruthy();
+  });
+
+  test("Tentar de novo sem conexão diz que é por isso", async () => {
+    const { emitir } = await montar({ lista: [pedido({ mensagens: [mensagem(1, 1_000_000, ["r8d3"], { estado: "recusado", motivo: "Não deu." })] })] });
+    await emitir("conexao", { ok: false, erro: "O Herdr fechou." });
+    const tentar = botao(/^Tentar de novo: loja/);
+    expect([preso(tentar), porque(tentar)]).toEqual([true, "Sem conexão com o Herdr."]);
+  });
+
+  test("o texto por enviar de um cartão está à vista ao abrir o bloco de novo, sem tomar o foco", async () => {
+    await montar({ lista: [pedido()] });
+    await clicar(/^Falar deste pedido/);
+    await digitar(central().getByRole("textbox", { name: /^Mensagem para/ }), "E o rodapé?");
+    await reabrir();
+    const fala = central().getByRole<HTMLTextAreaElement>("textbox", { name: /^Mensagem para/ });
+    expect(fala.value).toBe("E o rodapé?");
+    expect(document.activeElement).not.toBe(fala);
+  });
+
+  test("esconder e mostrar o campo do cartão durante um envio não solta a trava", async () => {
+    let chegou!: () => void;
+    const { de } = await montar({ lista: [pedido()], respostas: { falar_do_pedido: () => new Promise<void>((r) => { chegou = r; }) } });
+    const fala = () => central().getByRole<HTMLTextAreaElement>("textbox", { name: /^Mensagem para/ });
+    await clicar(/^Falar deste pedido/);
+    await digitar(fala(), "E o rodapé?");
+    await enter(fala());
+    await clicar(/^Falar deste pedido/);
+    await clicar(/^Falar deste pedido/);
+    await enter(fala());
+    expect([de("falar_do_pedido").length, fala().readOnly]).toEqual([1, true]);
+    await act(async () => chegou());
+    expect(central().queryByRole("textbox", { name: /^Mensagem para/ })).toBeNull();
+  });
+
+  test("concluir dois seguidos anuncia os dois", async () => {
+    const dois = pedido({ id: "d2es", criado: 990_000, destinos: [destino("d2es")], mensagens: [{ ...mensagem(1, 990_000, ["d2es"]), texto: "Dois" }] });
+    await montar({ lista: [pedido(), dois] });
+    await clicar("Concluir: Mensagem 1");
+    expect(central().getByText("Pedido “Mensagem 1” concluído. Ele está em Concluídos.").getAttribute("role")).toBe("status");
+    await clicar("Concluir: Dois");
+    expect(central().getByText("Pedido “Dois” concluído. Ele está em Concluídos.")).toBeTruthy();
   });
 
   test("Concluir leva a Concluídos, marca como visto e passa o foco ao vizinho; Desfazer traz de volta", async () => {
     const um = pedido({ respostas: { "r8d3-1": { texto: "Feito.", em: 1050 } } });
-    const dois = pedido({ id: "d0is", criado: 990_000, destinos: [destino("d0is")], mensagens: [{ ...mensagem(1, 990_000, ["d0is"]), texto: "Dois" }] });
+    const dois = pedido({ id: "d2es", criado: 990_000, destinos: [destino("d2es")], mensagens: [{ ...mensagem(1, 990_000, ["d2es"]), texto: "Dois" }] });
     const { de, chegam } = await montar({ lista: [um, dois] });
     botao("Concluir: Mensagem 1").focus();
     act(() => {
@@ -449,7 +624,7 @@ describe("um cartão", () => {
   });
 
   test("um cartão que chega não recebe o clique que ia para outro, nos botões que enviam ou concluem", async () => {
-    const { de, chegam } = await montar({ lista: [pedido({ mensagens: [mensagem(1, 1_000_000, ["r8d3"], { estado: "recusado", motivo: "Não deu." })] })], rascunho: { texto: "Oi", para: ["t1"] } });
+    const { de, chegam } = await montar({ lista: [pedido({ mensagens: [mensagem(1, 1_000_000, ["r8d3"], { estado: "recusado", motivo: "Não deu." })] })], rascunho: { texto: "Oi", para: ["t1|1"] } });
     await clicar(/^Falar deste pedido/);
     // O jsdom não mede: cada botão está onde a ordem dele na página diz.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {

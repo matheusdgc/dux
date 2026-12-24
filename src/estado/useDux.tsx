@@ -370,12 +370,12 @@ export function useTimes(): Time[] | null {
 
 /**
  * Os cartões da Central. Se falta o que não deu para ler, com o que já se sabe: um pedido não some da tela.
- * `parados`: ver `cartoesDePedido`.
+ * `lugares`: ver `cartoesDePedido`.
  */
-export function useCartoesDePedido(parados?: string[]) {
+export function useCartoesDePedido(lugares?: Record<string, number>) {
   const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx } = useDux();
   return useMemo(() => {
     const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
-    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, parados);
-  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, parados]);
+    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, lugares);
+  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares]);
 }

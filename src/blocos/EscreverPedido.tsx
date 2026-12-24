@@ -1,16 +1,50 @@
 /** Escrever a líderes: o campo que envia, também usado dentro de um cartão, e o quadro no alto da Central. */
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useDux } from "../estado/useDux";
 import { destinoDe } from "../regras/pedidos";
-import type { Pedidos } from "../tipos";
+import type { Pedidos, Terminal } from "../tipos";
 import { Aviso, Botao, SEM_CONEXAO } from "./comum";
 
-/** Sai com Enter ou com o botão, uma vez só por vez. O texto é de quem usa: ele só o esvazia se `enviar` deu certo. */
-export function Campo({ rotulo, de, texto, aoMudar, aoSair, motivo, foco, pronto, enviar }: {
+/** O que está escrito num campo e o envio dele. */
+interface Escrita {
+  texto: string;
+  /** Só no pedido novo. Ver `marcaDe`. */
+  para: string[];
+  enviando?: boolean;
+  /** Por que o último envio falhou. */
+  erro?: string;
+  /** Por que o rascunho não foi para o disco. */
+  naoGuardou?: string;
+}
+
+/** Por `id` de pedido, e `NOVO`. Fica aqui, e não na tela: um bloco fechado e aberto de novo não perde o texto nem solta a trava de um envio. */
+const escritas = new Map<string, Escrita>();
+const NOVO = "";
+const VAZIA: Escrita = { texto: "", para: [] };
+const telas = new Set<() => void>();
+
+export function anotar(chave: string, parte: Partial<Escrita>) {
+  escritas.set(chave, { ...(escritas.get(chave) ?? VAZIA), ...parte });
+  telas.forEach((mudou) => mudou());
+}
+
+function assistir(mudou: () => void) {
+  telas.add(mudou);
+  return () => { telas.delete(mudou); };
+}
+
+export const useEscrita = (chave: string) => useSyncExternalStore(assistir, () => escritas.get(chave) ?? VAZIA);
+
+/** Só para os testes: um não começa com o texto do outro. */
+export const esquecerEscritas = () => escritas.clear();
+
+/** Sai com Enter ou com o botão, uma vez só por vez. Quem usa esvazia o texto depois de enviar. */
+export function Campo({ chave, rotulo, de, aoMudar, aoSair, motivo, foco, pronto, enviar }: {
+  /** Ver `escritas`. */
+  chave: string;
   rotulo: string;
   /** Ver `Botao`. */
   de: string;
-  texto: string;
   aoMudar(texto: string): void;
   aoSair?(): void;
   /** Por que não dá para enviar agora. */
@@ -24,33 +58,25 @@ export function Campo({ rotulo, de, texto, aoMudar, aoSair, motivo, foco, pronto
 }) {
   const id = useId();
   const campo = useRef<HTMLTextAreaElement>(null);
-  const [enviando, setEnviando] = useState(false);
+  const { texto, enviando = false, erro } = useEscrita(chave);
   const [enviou, setEnviou] = useState(false);
-  const [erro, setErro] = useState<string>();
-  // Na hora, sem esperar o React: o segundo clique de um duplo mandaria de novo.
-  const trava = useRef(false);
-  useEffect(() => {
-    // Só depois de a tela já ter o campo vazio.
-    if (!enviando) trava.current = false;
-  }, [enviando]);
   useEffect(() => {
     if (foco) campo.current?.focus();
   }, [foco]);
 
   async function mandar() {
-    if (motivo || trava.current) return;
-    trava.current = true;
-    setEnviando(true);
-    setErro(undefined);
+    // Na hora, sem esperar o React: o segundo clique de um duplo mandaria de novo.
+    if (motivo || escritas.get(chave)?.enviando) return;
+    anotar(chave, { enviando: true, erro: undefined });
     try {
       await enviar(texto.trim());
       setEnviou(true);
       // De quem clicou no botão; nunca de quem já foi para outro lugar.
       if (campo.current?.parentElement!.contains(document.activeElement)) campo.current.focus();
     } catch (e) {
-      setErro(String(e));
+      anotar(chave, { erro: String(e) });
     }
-    setEnviando(false);
+    anotar(chave, { enviando: false });
   }
   function aoTeclar(e: KeyboardEvent) {
     // Enter também escolhe um acento ou uma sugestão do teclado.
@@ -89,34 +115,38 @@ export function Campo({ rotulo, de, texto, aoMudar, aoSair, motivo, foco, pronto
 /** Quanto depois da última tecla o rascunho é guardado, em ms. */
 const PAUSA = 500;
 
-/** `rascunho`: só o do momento em que o quadro aparece. Depois, quem manda é o que está na tela. */
+/** O endereço e a hora da criação: depois de o Herdr recomeçar, o mesmo endereço pode ser de outro líder. Sem a hora, o nome faz as vezes dela. */
+const marcaDe = ({ address, created_ms, name }: Terminal) => `${address}|${created_ms ?? `?${name}`}`;
+/** Sem a hora não há certeza: a marca vale só enquanto o quadro está na tela. */
+const certas = (para: string[]) => para.filter((marca) => /\|\d+$/.test(marca));
+
+/** `rascunho`: só o do primeiro momento em que o quadro aparece. Depois, quem manda é o que a pessoa escreveu. */
 export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) {
   const { lideres, terminais, conexao, enviarPedido, salvarRascunho } = useDux();
-  const [texto, setTexto] = useState(rascunho.texto);
-  // shortcut: só o endereço, que pode passar a ser de outro líder se o Herdr recomeçar; guardar também a hora da criação se isso confundir.
-  const [para, setPara] = useState(rascunho.para);
-  const [naoGuardou, setNaoGuardou] = useState<string>();
-  const porGuardar = useRef<Pedidos["rascunho"]>(null);
+  useState(() => escritas.has(NOVO) || escritas.set(NOVO, { ...rascunho }));
+  const { texto, para, naoGuardou } = useEscrita(NOVO);
+  const porGuardar = useRef(false);
   const relogio = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const guardar = useCallback(() => {
     clearTimeout(relogio.current);
-    const novo = porGuardar.current;
-    if (!novo) return;
-    porGuardar.current = null;
-    salvarRascunho(novo.texto, novo.para).then(() => setNaoGuardou(undefined), (e) => setNaoGuardou(String(e)));
+    if (!porGuardar.current) return;
+    porGuardar.current = false;
+    const { texto, para } = escritas.get(NOVO)!;
+    salvarRascunho(texto, certas(para)).then(() => anotar(NOVO, { naoGuardou: undefined }), (e) => anotar(NOVO, { naoGuardou: String(e) }));
   }, [salvarRascunho]);
-  useEffect(() => guardar, [guardar]);
+  useEffect(() => () => {
+    guardar();
+    anotar(NOVO, { para: certas(escritas.get(NOVO)!.para) });
+  }, [guardar]);
   function mudar(parte: Partial<Pedidos["rascunho"]>) {
-    const novo = { texto, para, ...parte };
-    setTexto(novo.texto);
-    setPara(novo.para);
-    porGuardar.current = novo;
+    anotar(NOVO, parte);
+    porGuardar.current = true;
     clearTimeout(relogio.current);
     relogio.current = setTimeout(guardar, PAUSA);
   }
 
-  const marcados = lideres.filter(({ terminal }) => para.includes(terminal.address));
+  const marcados = lideres.filter(({ terminal }) => para.includes(marcaDe(terminal)));
   const repetido = (nome: string) => lideres.filter((l) => l.nome === nome).length > 1;
   const vazio = !texto.trim();
   const motivo = conexao?.ok === false ? `${SEM_CONEXAO}.`
@@ -129,7 +159,7 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
 
   async function enviar(limpo: string) {
     await enviarPedido(limpo, marcados.map(destinoDe));
-    mudar({ texto: "", para: marcados.map(({ terminal }) => terminal.address) });
+    mudar({ texto: "" });
     guardar();
   }
 
@@ -139,23 +169,24 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
         <fieldset className="ajuste">
           <legend>Para</legend>
           <div className="opcoes">
-            {lideres.map(({ terminal: { address, name }, nome }) => (
-              <label key={address}>
+            {lideres.map(({ terminal, nome }) => (
+              <label key={terminal.address}>
                 <input
                   type="checkbox"
-                  checked={para.includes(address)}
-                  onChange={(e) => mudar({ para: e.target.checked ? [...para, address] : para.filter((p) => p !== address) })}
+                  checked={para.includes(marcaDe(terminal))}
+                  // A partir dos marcados, e não de `para`: as marcas de quem já fechou saem.
+                  onChange={(e) => mudar({ para: [...marcados.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
                 />
-                {repetido(nome) ? `${nome}, ${name}` : nome}
+                {repetido(nome) ? `${nome}, ${terminal.name}` : nome}
               </label>
             ))}
           </div>
         </fieldset>
       )}
       <Campo
+        chave={NOVO}
         rotulo="O que você precisa"
         de="novo pedido"
-        texto={texto}
         aoMudar={(texto) => mudar({ texto })}
         aoSair={guardar}
         motivo={motivo}

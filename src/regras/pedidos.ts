@@ -125,14 +125,16 @@ function cartaoDe(pedido: PedidoDaCentral, runs: Run[], all: Terminal[], ctx: Co
   return { pedido, partes, estado, motivo, novo: ate > pedido.visto, ate };
 }
 
+export const grupoDe = (c: CartaoPedido) => (c.estado === "Esperando você" ? 0 : c.novo ? 1 : 2);
+
 /**
  * Um cartão por pedido. Os abertos: quem espera a pessoa, depois os novos, depois os outros, e o pedido mais novo
  * primeiro em cada grupo. Os concluídos: o último concluído primeiro. `runs`: o `todosRuns` do `useDux`.
- * `parados`: os `id` que contam como novos mesmo já vistos, para um cartão não sair do lugar ao ser aberto.
+ * `lugares`: por `id`, o `grupoDe` de quando a pessoa começou a mexer no cartão, para ele não sair do lugar com ela.
  */
-export function cartoesDePedido(pedidos: PedidoDaCentral[], runs: Run[], all: Terminal[], ctx: ContextoTarefa, parados: string[] = []): { abertos: CartaoPedido[]; concluidos: CartaoPedido[] } {
+export function cartoesDePedido(pedidos: PedidoDaCentral[], runs: Run[], all: Terminal[], ctx: ContextoTarefa, lugares: Record<string, number> = {}): { abertos: CartaoPedido[]; concluidos: CartaoPedido[] } {
   const cartoes = pedidos.map((p) => cartaoDe(p, runs, all, ctx));
-  const grupo = (c: CartaoPedido) => (c.estado === "Esperando você" ? 0 : c.novo || parados.includes(c.pedido.id) ? 1 : 2);
+  const grupo = (c: CartaoPedido) => lugares[c.pedido.id] ?? grupoDe(c);
   return {
     abertos: cartoes.filter((c) => c.pedido.concluido === null).sort((a, b) => grupo(a) - grupo(b) || b.pedido.criado - a.pedido.criado),
     concluidos: cartoes.filter((c) => c.pedido.concluido !== null).sort((a, b) => b.pedido.concluido! - a.pedido.concluido!),

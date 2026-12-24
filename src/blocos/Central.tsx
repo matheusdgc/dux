@@ -1,5 +1,5 @@
 /** Onde a pessoa escreve a um ou mais líderes e acha, num cartão por pedido, tudo o que voltou. */
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useCartoesDePedido, useDux } from "../estado/useDux";
 import { lideresSemCartao, precisaAtualizar, type CartaoPedido as Cartao } from "../regras/pedidos";
 import { CartaoPedido } from "./CartaoPedido";
@@ -15,25 +15,28 @@ export function Central() {
   const dux = useDux();
   const { pedidos, erroPedidos, erro, erroTarefas, conexao, todosRuns, itens, abertos: expandidos } = dux;
   const irAosPedidos = useIrAosPedidos();
-  /** Os que eram novos quando a pessoa os abriu. */
-  const [parados, setParados] = useState<string[]>([]);
+  const [lugares, setLugares] = useState<Record<string, number>>({});
   const [mostrando, setMostrando] = useState(false);
   const [aviso, setAviso] = useState("");
-  const cartoes = useCartoesDePedido(parados);
+  const cartoes = useCartoesDePedido(lugares);
   const { abertos, concluidos } = cartoes ?? { abertos: [], concluidos: [] };
 
   const foco = useFocoQueFica([...abertos, ...(mostrando ? concluidos : [])].map((c) => c.pedido.id));
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
 
+  const segurar = useCallback((id: string, grupo?: number) => setLugares((todos) => {
+    if (todos[id] === grupo) return todos;
+    const { [id]: _, ...outros } = todos;
+    return grupo === undefined ? outros : { ...outros, [id]: grupo };
+  }), []);
   function alternar({ pedido: { id }, novo, ate }: Cartao, aberto: boolean) {
-    setParados((p) => (aberto && novo ? [...p, id] : p.filter((x) => x !== id)));
     dux.abrirCartao(id, aberto);
     // Também ao fechar: algo pode ter chegado com ele aberto. Se falhar, ele só continua "Novo".
     if (novo) dux.verPedido(id, ate).catch(() => {});
   }
   const cartao = (c: Cartao, seguido: boolean) => {
     const { id } = c.pedido, aberto = expandidos[id] ?? false;
-    return <CartaoPedido key={id} cartao={c} aberto={aberto} seguido={seguido && !!todosRuns} alternar={() => alternar(c, !aberto)} avisar={setAviso} />;
+    return <CartaoPedido key={id} cartao={c} aberto={aberto} seguido={seguido && !!todosRuns} alternar={() => alternar(c, !aberto)} segurar={segurar} avisar={setAviso} />;
   };
 
   return (
