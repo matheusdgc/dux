@@ -48,7 +48,7 @@ test("lastQuestion guarda a marca do pedido, que vem depois da pergunta", () => 
   const fim = "✻ Cogitated for 2m 52s";
   expect(lastQuestion(`● Publico agora? [pedido r8d3]\n${fim}`)).toBe("Publico agora? [pedido r8d3]");
   // O terminal quebra a linha onde couber.
-  expect(lastQuestion(`● Qual cor? E qual letra? [pedido\n  r8d3-1]\n${fim}`)).toBe("Qual cor? (+1 pergunta) [pedido r8d3]");
+  expect(lastQuestion(`● Qual cor? E qual letra? [pedido\n  r8d3-1]\n${fim}`)).toBe("E qual letra? [pedido r8d3]\nQual cor?");
   expect(lastQuestion(`● Publico agora?\n\n  [pedido r8d3]\n${fim}`)).toBe("Publico agora? [pedido r8d3]");
   expect(lastQuestion(`● Gravei. [pedido r8d3]\n${fim}`)).toBe(null);
   expect(lastQuestion(`● Qual cor? [pedido r8d3] [pedido m4x9]\n${fim}`)).toBe("Qual cor? [pedido r8d3] [pedido m4x9]");
@@ -64,6 +64,13 @@ test("lastQuestion só guarda a marca que é de uma pergunta, e cada pergunta co
   expect(ver("Publico agora?\n\n  [pedido aaaa] está pronto.")).toBe("Publico agora?");
   expect(ver("Qual cor? [pedido aaaa]\n\n  Publico agora? [pedido bbbb]")).toBe("Qual cor? [pedido aaaa]\nPublico agora? [pedido bbbb]");
   expect(ver("Qual cor? [pedido aaaa] Publico agora? [pedido bbbb]")).toBe("Qual cor? [pedido aaaa]\nPublico agora? [pedido bbbb]");
+  // A marca é da última pergunta antes dela.
+  expect(ver("Publico a loja agora? Qual cor uso? [pedido aaaa]")).toBe("Qual cor uso? [pedido aaaa]\nPublico a loja agora?");
+  // As opções podem vir entre a pergunta e a marca; outra frase, não.
+  expect(ver("Qual cor? (Azul · Verde) [pedido aaaa]")).toBe("Qual cor? [pedido aaaa]");
+  expect(ver("Qual cor? (Azul (hoje?) · Verde)\n\n  [pedido aaaa]")).toBe("Qual cor? [pedido aaaa]");
+  for (const frase of ["Já respondi o", "(sim) Já respondi (a · b)", "(Já respondi o outro)"])
+    expect(ver(`Publico agora? ${frase} [pedido aaaa]`), frase).toBe("Publico agora?");
   // As sem marca vão juntas, no fim.
   expect(ver("Sigo?\n\n  Qual cor? [pedido aaaa]\n\n  E agora?")).toBe("Qual cor? [pedido aaaa]\nSigo? (+1 pergunta)");
 });

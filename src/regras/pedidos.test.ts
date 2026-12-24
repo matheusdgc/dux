@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { destino, entregou, mensagem, papel, pedido, run, terminal } from "../../tests/exemplos";
 import type { Envio, PedidoDaCentral, Run, Terminal } from "../tipos";
 import { esperando, perguntasDosPedidos } from "./espera";
+import { lastQuestion } from "./painel";
 import { cartoesDePedido, codigosDe, destinoDe, lideresSemCartao, precisaAtualizar, semCodigo, vivoDe } from "./pedidos";
 import type { ContextoTarefa } from "./tarefas";
 
@@ -273,6 +274,13 @@ describe("a pergunta de um líder", () => {
   test("a que ficou solta no fim do texto também aponta o cartão", () => {
     const all = [cto({ status: "done" })];
     expect(situacao(pedido(), [], all, ctxDe(all, AGORA, { t1: "Publico agora? (+1 pergunta) [pedido r8d3]" }))).toEqual(["Esperando você", "Publico agora? (+1 pergunta)"]);
+  });
+
+  test("da tela ao cartão: ele mostra a pergunta dele, e a outra põe o líder no alto", () => {
+    const all = [cto({ status: "done" })];
+    const t1 = lastQuestion("● Publico a loja agora? Qual cor uso? [pedido r8d3]\n✻ Cogitated for 2m 52s")!;
+    expect(situacao(pedido(), [], all, ctxDe(all, AGORA, { t1 }))).toEqual(["Esperando você", "Qual cor uso?"]);
+    expect(sem(all, [pedido()], { t1 })).toEqual(["t1"]);
   });
 
   test("sem cartão: sem marca, com um código que o Dux não conhece ou com o de um concluído", () => {

@@ -241,8 +241,10 @@ export function lastQuestion(text: string | null | undefined): string | null {
   const blocos = separarPorMarca(paras.map((p) => p.join(" "))).map(({ texto, codigos }) => ({ asks: perguntasEm(texto), codigos }));
   const resumir = ([primeira, ...outras]: string[]) =>
     (outras.length ? `${primeira} (+${outras.length} ${outras.length > 1 ? "perguntas" : "pergunta"})` : primeira);
-  const soltas = blocos.filter((b) => !b.codigos.length).flatMap((b) => b.asks);
-  const linhas = blocos.filter((b) => b.codigos.length && b.asks.length).map((b) => resumir(b.asks) + b.codigos.map((c) => ` [pedido ${c}]`).join(""));
+  // A marca é só da última pergunta antes dela.
+  const soltas = blocos.flatMap(({ asks, codigos }) => (codigos.length ? asks.slice(0, -1) : asks));
+  const linhas = blocos.filter((b) => b.codigos.length && b.asks.length)
+    .map(({ asks, codigos }) => asks[asks.length - 1] + codigos.map((c) => ` [pedido ${c}]`).join(""));
   if (soltas.length) linhas.push(resumir(soltas));
   return linhas.join("\n") || null;
 }
@@ -250,6 +252,9 @@ export function lastQuestion(text: string | null | undefined): string | null {
 /** Um "?" que fecha uma frase; código e URL não são pergunta. */
 const perguntasEm = (texto: string) => (texto.replace(/`[^`]*`|https?:\/\/\S+/g, "")
   .match(/[^.!?]*[\p{L}\p{N}_][)"'*_”»]*\?(?=[\s)"'*_”»]|$)/gu) ?? []).map((q) => q.trim());
+
+/** Uma pergunta no fim do texto, com as opções dela, "(Azul · Verde)", ou sem. Outra frase depois do "?" não serve. */
+const FIM_DE_PERGUNTA = /(\?[\s)"'*_”»`]*)(?:\((?:[^()]|\([^()]*\))*·(?:[^()]|\([^()]*\))*\)[\s*_`]*)?$/;
 
 /** Os trechos de uma resposta, cada um com os códigos que marcam a pergunta que o termina. Uma marca em outro lugar só cita um pedido. */
 function separarPorMarca(paragrafos: string[]) {
@@ -266,8 +271,10 @@ function separarPorMarca(paragrafos: string[]) {
     texto += antes;
     for (let i = 0; i < resto.length; i += 2) {
       const codigo = resto[i].toLowerCase(), ultimo = blocos[blocos.length - 1];
-      if (/\?[\s)"'*_”»`]*$/.test(texto)) fechar(codigo);
-      else if (!texto.trim() && ultimo?.codigos.length) ultimo.codigos.push(codigo);
+      if (FIM_DE_PERGUNTA.test(texto)) {
+        texto = texto.replace(FIM_DE_PERGUNTA, "$1");   // um "?" numa opção não é outra pergunta
+        fechar(codigo);
+      } else if (!texto.trim() && ultimo?.codigos.length) ultimo.codigos.push(codigo);
       texto += resto[i + 1];
     }
   }
