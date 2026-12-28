@@ -2,6 +2,21 @@
 
 22 a 28/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
 
+## Na 0.5.0
+
+Com o app compilado, projetos inventados, um Herdr separado e pastas de papéis temporárias, antes da última leva de ajustes: 20 casos, com o arquivo comparado byte a byte depois de cada clique.
+
+- O Codex sem cota, pausado, e de volta com a fila aberta.
+- "Usar no lugar", "Fazer o mesmo", "Subir", "Acrescentar" e "Desfazer": o `herdr-role --list` mostrou a mesma fila da tela, e o resto do arquivo ficou igual, também num com acentos e fim de linha do Windows.
+- A troca num papel comum apareceu em dois times de uma vez; a de um papel do projeto, só nele.
+- Um papel novo no projeto com a fila comum aberta, um arquivo mudado por fora e um só de leitura: nada gravado, com o motivo na tela.
+- Clique duplo em "Usar no lugar", com seis intervalos: uma gravação em cada.
+- O `herdr-role` de verdade entregou a uma tarefa a fila gravada pela tela.
+
+Com 5 times de verdade, só olhando: 44 papéis com o modelo, 14 filas abertas, a situação igual à do Herdr, e os arquivos de papéis iguais antes e depois.
+
+A tela, com dados inventados: 1600x900, 1000x700, 640x480 e um bloco de 350 px, nos dois temas, com a letra 1,3 e só pelo teclado.
+
 ## Na 0.4.0
 
 Com projetos inventados, terminais de mentira e um Herdr separado, antes da última leva de ajustes na tela:
@@ -53,7 +68,9 @@ Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr se
 
 ## Não conferido
 
-- Atualizar para a 0.2.0, para a 0.3.0 e para a 0.4.0 pelo botão.
+- Atualizar da 0.2.0 até a 0.5.0 pelo botão.
+- Trocar o modelo de um papel de verdade e ver a tarefa seguinte abrir com ele: só com um projeto inventado, sem abrir nenhum agente.
+- A fila de modelos com um leitor de tela de verdade.
 - O Mapa com um leitor de tela de verdade, com uma pasta de rede parada de verdade, e com mais de 5 times.
 - Um pedido a dois líderes de verdade ao mesmo tempo (só nos testes).
 - A Central com líderes CMO ou de frente livre de verdade, e com outro modelo além do Opus 5.6.

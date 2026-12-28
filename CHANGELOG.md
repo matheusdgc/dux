@@ -2,6 +2,22 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.5.0
+
+Acabou o limite de um modelo? Troque o modelo do papel pelo Mapa.
+
+- **Cada papel mostra o modelo com que começa,** e o motivo quando ele não pode: "Codex, sem cota".
+- **Um clique no modelo abre a fila do papel,** com a situação de cada um: sem cota e quando volta, pausado, perto do limite, sem login ou removido. "Assume agora" aponta quem o Herdr vai abrir.
+- **"Usar no lugar do Codex"** põe outro modelo logo atrás dele. Ele assume enquanto o Codex está parado, e o Codex volta sozinho quando o limite voltar.
+- **"Fazer o mesmo em UI/UX"** repete a troca nos papéis do time que pararam pelo mesmo motivo. **"Desfazer"** volta tudo.
+- **"Subir" e "Acrescentar"** arrumam a fila antes de faltar limite.
+- **Antes dos botões está escrito até onde a troca vale:** todos os times, num papel comum, ou só aquele projeto. Ela começa na próxima tarefa, e quem já está trabalhando segue como está.
+- **"Mostrar modelos"** esconde os nomes e deixa só os que têm problema.
+
+O Dux muda só a linha dos modelos no arquivo do papel. Se o arquivo mudou enquanto a fila estava aberta, ele não grava e mostra a de agora.
+
+**Se você já usava o Dux:** não precisa mudar nada. Os papéis continuam com os modelos de antes até você clicar.
+
 ## 0.4.0
 
 O Mapa do time: veja de uma vez quem faz o quê em todos os times.
