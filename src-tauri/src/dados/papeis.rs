@@ -1,5 +1,6 @@
-//! Os papéis do time de cada líder, com as mesmas regras do `herdr-role --list`, menos uma: a área é a do
-//! tipo do líder. Se o `team.md` da pasta diz outra, os papéis dela são de outro time.
+//! Os papéis do time de cada líder, com as mesmas regras do `herdr-role --list`, menos duas. A área é a do
+//! tipo do líder: se o `team.md` da pasta diz outra, os papéis dela são de outro time. E o que vem de fora tem
+//! limite: o tamanho dos nomes, quantos arquivos por pasta e até onde um `gitdir` leva.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -16,6 +17,10 @@ use tokio::time::{Instant, timeout_at};
 const LIMITE: Duration = Duration::from_secs(5);
 /// De cada arquivo só interessa o cabeçalho.
 const LIMITE_ARQUIVO: u64 = 8 * 1024;
+/// Quantos papéis por pasta.
+const LIMITE_PAPEIS: usize = 100;
+/// Quantas letras num nome de papel ou de etapa.
+const LIMITE_NOME: usize = 60;
 
 #[derive(Deserialize)]
 pub struct TimePedido {
@@ -229,7 +234,7 @@ fn ler_pasta(pasta: &Path, existe: impl Fn(&Path) -> bool) -> Lido<DaPasta> {
     let fases = campo(&team, "fases").filter(|_| tipo == "lider");
     let fases = fases.map(|f| {
         let fases = sem_aspas(f).split(',').map(str::trim);
-        fases.filter(|f| !f.is_empty()).map(String::from).collect()
+        fases.filter(|f| !f.is_empty()).map(cortar).collect()
     });
     Ok(DaPasta {
         tipo,
@@ -257,14 +262,39 @@ fn pasta_do_projeto(pasta: &Path) -> PathBuf {
         if git.is_dir() {
             return Some(raiz.to_owned());
         }
-        let texto = ler_comeco(&git).ok()?.replace('\\', "/");
-        let gitdir = texto.strip_prefix("gitdir:")?.trim();
-        let (principal, _) = gitdir.split_once("/.git/worktrees/")?;
-        // O caminho pode ser relativo à worktree; o `absolute` tira os `..` sem ir ao disco.
-        let principal = std::path::absolute(raiz.join(principal)).ok()?;
-        principal.is_dir().then_some(principal)
+        principal_da_worktree(raiz, &ler_comeco(&git).ok()?).filter(|p| p.is_dir())
     });
     projeto.unwrap_or_else(|| pasta.to_owned())
+}
+
+/// Sem ir ao disco: um repositório baixado pode apontar para outro computador, e só a tentativa já entregaria a
+/// ele a senha embaralhada do Windows.
+fn principal_da_worktree(raiz: &Path, git: &str) -> Option<PathBuf> {
+    let git = git.replace('\\', "/");
+    let gitdir = git.strip_prefix("gitdir:")?.trim();
+    let (principal, _) = gitdir.split_once("/.git/worktrees/")?;
+    // O caminho pode ser relativo à worktree.
+    let principal = std::path::absolute(raiz.join(principal)).ok()?;
+    alcance(raiz, &principal).then_some(principal)
+}
+
+/// Neste computador, ou na mesma pasta de rede da raiz.
+fn alcance(raiz: &Path, principal: &Path) -> bool {
+    use std::path::{Component, Prefix, Prefix::*};
+    fn prefixo(p: &Path) -> Option<Prefix<'_>> {
+        match p.components().next() {
+            Some(Component::Prefix(p)) => Some(p.kind()),
+            _ => None,
+        }
+    }
+    match (prefixo(principal), prefixo(raiz)) {
+        (None | Some(Disk(_) | VerbatimDisk(_)), _) => true,
+        (
+            Some(UNC(servidor, pasta) | VerbatimUNC(servidor, pasta)),
+            Some(UNC(s, p) | VerbatimUNC(s, p)),
+        ) => servidor.eq_ignore_ascii_case(s) && pasta.eq_ignore_ascii_case(p),
+        _ => false,
+    }
 }
 
 /// O tipo do líder a que o `team.md` pertence. Vazio, é o de quem não tem um.
@@ -295,13 +325,17 @@ fn listar(pasta: &Path) -> io::Result<Vec<Arquivo>> {
         let texto = ler_comeco(&caminho).unwrap_or_default();
         let papel = PapelDoTime {
             role: role.into(),
-            label: campo(&texto, "label").map_or_else(|| com_maiuscula(role), String::from),
-            phase: campo(&texto, "phase").unwrap_or("Outros").into(),
+            label: cortar(campo(&texto, "label").unwrap_or(&com_maiuscula(role))),
+            phase: cortar(campo(&texto, "phase").unwrap_or("Outros")),
         };
         let marketing = campo(&texto, "area") == Some("marketing");
         Some(Arquivo { papel, marketing })
     });
-    Ok(papeis.collect())
+    Ok(papeis.take(LIMITE_PAPEIS).collect())
+}
+
+fn cortar(nome: &str) -> String {
+    nome.chars().take(LIMITE_NOME).collect()
 }
 
 fn ler_comeco(caminho: &Path) -> io::Result<String> {
@@ -533,6 +567,66 @@ mod tests {
             assert_eq!(&lidos.principais[pasta], espera);
         }
         assert_eq!(lidos.principais.len(), pastas.len());
+    }
+
+    #[test]
+    fn o_gitdir_em_outro_computador_nao_vale() {
+        let gitdir = |raiz: &str, git: &str| {
+            let git = format!("gitdir: {git}/.git/worktrees/w\n");
+            principal_da_worktree(Path::new(raiz), &git)
+        };
+        for (raiz, git) in [
+            (r"C:\wt", "//outro/pasta/loja"),
+            (r"C:\wt", r"\\outro\pasta\loja"),
+            (r"C:\wt", "//?/UNC/outro/pasta/loja"),
+            (r"C:\wt", "//./UNC/outro/pasta/loja"),
+            (r"\\meu\pasta\wt", "//outro/pasta/loja"),
+            (r"\\meu\pasta\wt", "//meu/outra/loja"),
+        ] {
+            assert_eq!(gitdir(raiz, git), None, "{raiz} {git}");
+        }
+        for (raiz, git, espera) in [
+            (r"C:\wt", "D:/loja", r"D:\loja"),
+            (r"C:\wt", "../loja", r"C:\loja"),
+            (r"\\meu\pasta\wt", "//MEU/Pasta/loja", r"\\MEU\Pasta\loja"),
+            (r"\\meu\pasta\wt", "../loja", r"\\meu\pasta\loja"),
+            (
+                r"\\?\UNC\meu\pasta\wt",
+                "//meu/pasta/loja",
+                r"\\meu\pasta\loja",
+            ),
+        ] {
+            assert_eq!(gitdir(raiz, git), Some(espera.into()), "{raiz} {git}");
+        }
+    }
+
+    #[tokio::test]
+    async fn nomes_e_arquivos_tem_limite() {
+        let raiz = com_globais();
+        let loja = raiz.join("loja");
+        let papeis = loja.join(".herdr/roles");
+        let (longo, cortado) = ("ç".repeat(61), "ç".repeat(60));
+        gravar(papeis.join("000.md"), papel(&longo, &longo, ""));
+        gravar(papeis.join(format!("001{longo}.md")), "");
+        for i in 2..=100 {
+            gravar(papeis.join(format!("{i:03}.md")), "");
+        }
+        // O que não é papel não conta.
+        gravar(papeis.join("000.txt"), "");
+        let time = ler_time(&raiz, &loja, "cto").await;
+        assert_eq!(
+            (&time.papeis[0].label, &time.papeis[0].phase),
+            (&cortado, &cortado)
+        );
+        assert_eq!(time.papeis[1].label.chars().count(), 60);
+        // Cem da pasta, e os dois globais.
+        assert_eq!(nomes(&time)[98..], ["098", "099", "back", "qa"]);
+
+        // As etapas de uma frente continuam iguais às dos papéis.
+        let team = format!("---\nfrente: Vendas\nfases: {longo}\n---\n");
+        gravar(loja.join(".herdr/team.md"), team);
+        let time = ler_time(&raiz, &loja, "lider").await;
+        assert_eq!(time.fases, Some(vec![cortado]));
     }
 
     #[tokio::test]
