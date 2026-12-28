@@ -26,7 +26,8 @@ export interface Sabido { uso: unknown; conferidos: Conferidos | null; modelos: 
 /** `pergunta`: o Herdr para nele antes de abrir qualquer um. Não olha se ele foi removido. */
 function situacao(template: string, { uso, conferidos, agora }: Sabido): { tipo: Tipo; texto: string; pergunta: boolean } {
   const nome = template.replace(/-dev$/, "");
-  const m = modelosDe(uso).find((x) => x.nome === nome) ?? {};
+  const listado = modelosDe(uso).find((x) => x.nome === nome);
+  const m = listado ?? {};
   const { janelas, cheia, pausada, corte } = janelasDe(m, agora);
   const pergunta = !!pausada && cheia.usado < 100 && !((conferidos?.continuar[nome] ?? 0) > agora);
   const e = (tipo: Tipo, texto: string = tipo) => ({ tipo, texto, pergunta });
@@ -40,6 +41,8 @@ function situacao(template: string, { uso, conferidos, agora }: Sabido): { tipo:
     return e("sem cota", `sem cota${voltas.every((v) => v) ? volta(Math.max(...voltas.map(Number)), agora) : ""}`);
   }
   if (!Array.isArray(uso) || !visto) return e("sem saber", "");
+  // O `herdr-uso` pode não listar um modelo e ainda assim ler a cota dele ao abrir.
+  if (!listado) return e("sem saber", "não deu para saber a cota");
   if (pergunta) return e("pausado", `pausado em ${corte}%: o Herdr pergunta antes`);
   // Como no `herdr-uso`, "Continuar" vence a reserva só enquanto há uma pausa.
   if (!pausada && cheia && cheia.usado >= (conferidos?.reservas[nome] ?? RESERVA[nome] ?? 100)) return e("perto do limite", "perto do limite: fica por último");
@@ -77,7 +80,7 @@ export function subir(fila: string[], template: string): string[] {
 /** O que dizer depois de "Usar no lugar". `fila`: a já trocada. */
 export function depoisDaTroca(fila: ModeloNaFila[]): string {
   const [primeiro, segundo] = fila;
-  if (segundo.assume) return `${segundo.nome} assume no lugar do ${primeiro.nome}.${primeiro.tipo === "removido" ? "" : ` O ${primeiro.nome} volta sozinho.`}`;
+  if (segundo.assume) return `${segundo.nome} assume no lugar do ${primeiro.nome}.${primeiro.tipo === "removido" || primeiro.tipo === "sem login" ? "" : ` O ${primeiro.nome} volta sozinho.`}`;
   const ficou = `${segundo.nome} ficou em 2º`;
   if (segundo.tipo === "livre") {
     if (primeiro.tipo === "pausado") return `Quando o Herdr perguntar, a troca sugerida é o ${segundo.nome}.`;

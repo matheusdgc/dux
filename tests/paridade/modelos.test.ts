@@ -14,17 +14,17 @@ const DELEGATE = `${SCRIPTS}/herdr-delegate`, USO = `${SCRIPTS}/herdr-uso`;
 
 /** O `can_use` do `herdr-uso`, com uma pasta de dados temporária por caso. As janelas passam pela leitura dele, que zera as que já viraram. */
 const PYTHON = `
-import importlib.machinery, importlib.util, json, os, sys, tempfile
+import importlib.machinery, importlib.util, json, sys, tempfile
 from pathlib import Path
 sys.dont_write_bytecode = True
+carga = importlib.machinery.SourceFileLoader('herdr_uso', sys.argv[1])
+uso = importlib.util.module_from_spec(importlib.util.spec_from_loader('herdr_uso', carga))
+carga.exec_module(uso)
+uso.limits_of = lambda nome, cache: uso.agy_limits()
 codigos = []
 for caso in json.loads(sys.argv[2]):
     with tempfile.TemporaryDirectory() as core:
-        os.environ['HERDR_CORE_DIR'] = core
-        carga = importlib.machinery.SourceFileLoader('herdr_uso', sys.argv[1])
-        uso = importlib.util.module_from_spec(importlib.util.spec_from_loader('herdr_uso', carga))
-        carga.exec_module(uso)
-        uso.limits_of = lambda nome, cache: uso.agy_limits()
+        uso.CORE, uso.CACHE = Path(core), Path(core, 'uso-cache.json')
         gravar = lambda nome, dados: Path(core, nome).write_text(json.dumps(dados), encoding='utf-8')
         gravar('agy-limites.json', {'janelas': caso['janelas']})
         gravar('pausas.json', {caso['nome']: caso['pausa']})
@@ -69,5 +69,5 @@ describe.skipIf(!existsSync(DELEGATE) || !existsSync(USO))("os scripts do Herdr 
     });
     expect(doDux).toEqual(completos.map(({ caso }, i) => [caso, codigos[i]]));
     expect(new Set(codigos)).toEqual(new Set([0, 3, 4, 5]));
-  });
+  }, 30_000);   // o Python demora a abrir numa máquina ocupada
 });

@@ -16,11 +16,16 @@ const uso = (nome: string, janelas: Janela[], resto: object = {}) => ({
   nome, rotulo: ROTULOS[nome], pausa: PAUSA, limites: { em: AGORA, janelas: janelas.map(([nome, usado, volta = SEXTA]) => ({ nome, usado, volta })) }, ...resto,
 });
 const semana = (nome: string, usado: number, resto?: object) => uso(nome, [["semana", usado]], resto);
-const sabido = (lidos: unknown, c: Partial<Conferidos> = {}): Sabido => ({ uso: lidos, conferidos: conferidos(FILA, c), modelos: null, agora: AGORA });
+/** Os que faltam em `lidos` vêm sem janelas, como no `herdr-uso`. */
+const comTodos = (lidos: { nome: string }[]) => [...lidos, ...Object.keys(ROTULOS).filter((n) => lidos.every((m) => m.nome !== n)).map((n) => uso(n, []))];
+const sabido = (lidos: { nome: string }[] | null, c: Partial<Conferidos> = {}): Sabido => ({ uso: lidos && comTodos(lidos), conferidos: conferidos(FILA, c), modelos: null, agora: AGORA });
 /** A fila da máquina, com o que muda nela. */
-const fila = (lidos: unknown, c?: Partial<Conferidos>, templates: string[] | null = FILA) => filaDe(templates, sabido(lidos, c));
-const primeiro = (lidos: unknown, c?: Partial<Conferidos>) => { const { tipo, texto } = fila(lidos, c)[0]; return [tipo, texto]; };
-const quemAssume = (lidos: unknown, c?: Partial<Conferidos>, templates?: string[]) => fila(lidos, c, templates).filter((m) => m.assume).map((m) => m.template);
+const fila = (lidos: { nome: string }[] | null, c?: Partial<Conferidos>, templates: string[] | null = FILA) => filaDe(templates, sabido(lidos, c));
+const primeiro = (lidos: { nome: string }[] | null, c?: Partial<Conferidos>) => { const { tipo, texto } = fila(lidos, c)[0]; return [tipo, texto]; };
+const quemAssume = (lidos: { nome: string }[] | null, c?: Partial<Conferidos>, templates?: string[]) => fila(lidos, c, templates).filter((m) => m.assume).map((m) => m.template);
+/** Como se o `herdr-uso` não listasse o `nome`. */
+const semListar = (nome: string, lidos: { nome: string }[], c?: Partial<Conferidos>, templates = FILA) =>
+  filaDe(templates, { ...sabido(lidos, c), uso: comTodos(lidos).filter((m) => m.nome !== nome) });
 const so = (template: string, c: Conferido) => ({ modelos: { [template]: c } });
 const REMOVIDO = { existe: false, login: true }, SEM_LOGIN = { existe: true, login: false }, SEM_SABER = { existe: true, login: null };
 
@@ -32,9 +37,7 @@ describe("a situação de um modelo", () => {
     expect(primeiro([semana("codex", 95)])).toEqual(["pausado", "pausado em 95%: o Herdr pergunta antes"]);
     expect(primeiro([semana("codex", 80)], { reservas: { codex: 80 } })).toEqual(["perto do limite", "perto do limite: fica por último"]);
     expect(primeiro([semana("codex", 80)])).toEqual(["livre", ""]);
-    // Sem janelas, ou fora do `uso`.
     expect(primeiro([uso("codex", [])])).toEqual(["livre", ""]);
-    expect(primeiro([])).toEqual(["livre", ""]);
   });
   test("vale a primeira que serve", () => {
     const cheia = [semana("codex", 100)];
@@ -79,10 +82,17 @@ describe("a situação de um modelo", () => {
     expect(primeiro(null)).toEqual(["sem saber", ""]);
     expect(primeiro(null, so("codex-dev", REMOVIDO))[0]).toBe("removido");
     expect(primeiro([], so("codex-dev", SEM_SABER))).toEqual(["sem saber", "não deu para conferir o login"]);
-    const semConferir = (lidos: unknown) => filaDe(FILA, { ...sabido(lidos), conferidos: null })[0].tipo;
+    const semConferir = (lidos: { nome: string }[]) => filaDe(FILA, { ...sabido(lidos), conferidos: null })[0].tipo;
     expect([semConferir([]), semConferir([semana("codex", 96)]), semConferir([semana("codex", 100)])]).toEqual(["sem saber", "sem saber", "sem cota"]);
     // O disco não respondeu: a resposta vem sem os modelos.
     expect(filaDe(["codex-dev"], { ...sabido([]), conferidos: conferidos([]) })[0]).toMatchObject({ tipo: "sem saber", texto: "" });
+  });
+  test("fora da lista do uso: o Herdr ainda pode ler a cota dele", () => {
+    const codex = (c?: Partial<Conferidos>) => { const { tipo, texto } = semListar("codex", [], c)[0]; return [tipo, texto]; };
+    expect(codex()).toEqual(["sem saber", "não deu para saber a cota"]);
+    expect(codex(so("codex-dev", REMOVIDO))[0]).toBe("removido");
+    expect(codex(so("codex-dev", SEM_LOGIN))[0]).toBe("sem login");
+    expect(filaDe(["deepseek-pro-dev"], { ...sabido([]), conferidos: conferidos(["deepseek-pro-dev"]) })[0].texto).toBe("não deu para saber a cota");
   });
   test("livre, com um aviso antigo de falta de cota", () => {
     expect(primeiro([semana("codex", 5, { estado: { tipo: "limite", texto: "sem limite desde 09:00" } })])).toEqual(["livre", "o último aviso foi de falta de cota; o Herdr tenta de novo"]);
@@ -140,6 +150,16 @@ describe("quem assume", () => {
   });
 });
 
+test("ninguém assume se a cota de quem viria antes não é conhecida", () => {
+  const quem = (...caso: Parameters<typeof semListar>) => semListar(...caso).filter((m) => m.assume).map((m) => m.template);
+  expect(quem("codex", [])).toEqual([]);
+  const claudePrimeiro = ["claude-dev", "codex-dev", "antigravity-dev"];
+  expect(quem("codex", [semana("claude", 100)], {}, claudePrimeiro)).toEqual([]);
+  expect(quem("antigravity", [semana("codex", 100), semana("claude", 100)])).toEqual([]);
+  // Só conta quem vem antes do livre, como no login.
+  expect(quem("deepseek", [semana("codex", 100)])).toEqual(["claude-dev"]);
+});
+
 test("no lugar: em 2º, venha da fila ou de fora", () => {
   expect(noLugar(FILA, "deepseek-dev")).toEqual(["codex-dev", "deepseek-dev", "claude-dev", "antigravity-dev"]);
   expect(noLugar(FILA, "qwen-dev")).toEqual(["codex-dev", "qwen-dev", "claude-dev", "antigravity-dev", "deepseek-dev"]);
@@ -157,7 +177,8 @@ describe("o que dizer depois da troca", () => {
   const dizer = (...caso: Parameters<typeof fila>) => depoisDaTroca(fila(...caso));
   test("o 2º assume", () => {
     expect(dizer([SEM_COTA])).toBe("Claude assume no lugar do Codex. O Codex volta sozinho.");
-    expect(dizer([], so("codex-dev", REMOVIDO))).toBe("Claude assume no lugar do Codex.");
+    // Estes não voltam sozinhos.
+    for (const c of [REMOVIDO, SEM_LOGIN]) expect(dizer([], so("codex-dev", c))).toBe("Claude assume no lugar do Codex.");
   });
   test("o 1º pausado: é a sugestão do Herdr", () => {
     expect(dizer([semana("codex", 96)])).toBe("Quando o Herdr perguntar, a troca sugerida é o Claude.");
@@ -172,6 +193,7 @@ describe("o que dizer depois da troca", () => {
   });
   test("sem saber, nenhuma promessa", () => {
     expect(dizer([SEM_COTA], so("claude-dev", SEM_SABER))).toBe("Claude ficou em 2º, mas não deu para conferir o login.");
+    expect(depoisDaTroca(semListar("codex", [semana("claude", 100)], {}, ["claude-dev", "codex-dev", "deepseek-dev"]))).toBe("Codex ficou em 2º, mas não deu para saber a cota.");
     expect(dizer(null, so("codex-dev", REMOVIDO))).toBe("Claude ficou em 2º.");
     // O 1º voltou enquanto isso.
     expect(dizer([])).toBe("Claude ficou em 2º.");

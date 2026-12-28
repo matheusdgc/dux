@@ -35,11 +35,13 @@ pub struct Conferido {
     login: Option<bool>,
 }
 
-/// O `opencode` do PATH e, se não há, o da pasta em que ele se instala.
+/// O `opencode` do PATH, o que o npm põe nele no Windows e o da pasta em que ele se instala.
 pub fn opencode() -> Vec<Command> {
     let casa = std::env::home_dir().unwrap_or_default();
     vec![
         comando("opencode"),
+        // shortcut: no estouro só o `cmd` morre, e o node dele pode ficar; trocar se isso acontecer.
+        comando("opencode.cmd"),
         comando(casa.join(".opencode/bin/opencode")),
     ]
 }
@@ -319,6 +321,28 @@ mod tests {
         let mut programas = rodar(&opencode_falso(&pasta, LISTA));
         programas.insert(0, ausente());
         let lidos = conferir_com(&core, &["qwen-dev"], None, programas).await;
+        assert_eq!(lidos.modelos["qwen-dev"], conferido(true, Some(true)));
+    }
+
+    #[test]
+    fn onde_procurar_o_opencode() {
+        let programas = opencode();
+        let programas = programas.iter().map(|p| p.as_std().get_program());
+        let casa = std::env::home_dir().unwrap().join(".opencode/bin/opencode");
+        let espera = ["opencode".into(), "opencode.cmd".into(), casa];
+        assert_eq!(programas.map(PathBuf::from).collect::<Vec<_>>(), espera);
+    }
+
+    /// Só o `.cmd`: os outros dois poderiam achar o `opencode` de verdade.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn o_opencode_do_npm_e_achado_no_path() {
+        let core = core(&[("qwen-dev", &com_modelo("openrouter/x"))]);
+        let falso = "@if not \"%1 %2\"==\"auth list\" exit /b 1\r\n@echo openrouter api\r\n";
+        gravar(core.join("opencode.cmd"), falso);
+        let mut npm = opencode().remove(1);
+        npm.env("PATH", &*core);
+        let lidos = conferir_com(&core, &["qwen-dev"], None, vec![npm]).await;
         assert_eq!(lidos.modelos["qwen-dev"], conferido(true, Some(true)));
     }
 
