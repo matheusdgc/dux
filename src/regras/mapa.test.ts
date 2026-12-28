@@ -351,6 +351,58 @@ describe("a tarefa de mesmo nome que está na lista é de outro projeto", () => 
   });
 });
 
+describe("o papel fica com a tarefa pela pasta do projeto, e o cartão conta com ele", () => {
+  const ARVORE = "C:/worktrees/loja-1", MARKETING = `${LOJA}/marketing`;
+  const lidos = papeisLidos(TIME.times, { [ARVORE]: LOJA, [`${MARKETING}/site`]: LOJA });
+  test.each([
+    ["o CMO de uma subpasta", cto({ address: "t3", name: "cmo-loja", template: "cmo", cwd: MARKETING })],
+    ["o CTO da padaria", daPadaria({ address: "t3" })],
+    ["um CTO numa subpasta sem time", cto({ address: "t3", name: "cto-loja-2", cwd: `${LOJA}/src` })],
+  ])("%s o abriu, numa worktree da loja", (_, outro) => {
+    const daLoja = (status: string, roles: string[]) => {
+      const front = vivo("login-front-claude", status, { parent: "t3", cwd: ARVORE });
+      const m = ver({ runs: [tarefa("login", roles.map((x) => papel(x)))], papeis: lidos, all: [cto(), outro, front] });
+      return { front, m, i: m.faixas.findIndex((f) => f.lider?.address === "t1") };
+    };
+    const { front, m, i } = daLoja("working", ["front", "back"]);
+    expect(oPapel(m, "front", i)!.linhas).toMatchObject([{ estado: "trabalhando", cartao: "c:/projetos/loja|login" }]);
+    expect(oPapel(m, "front", i)!.linhas[0].terminal, "o terminal de verdade").toBe(front);
+    expect(oPapel(m, "back", i)!.linhas).toMatchObject([{ estado: "aguardando", motivo: "ainda não começou" }]);
+    const quieto = daLoja("idle", ["front"]);
+    expect(oPapel(quieto.m, "front", quieto.i)!.linhas).toMatchObject([{ estado: "aguardando", motivo: "aberto, sem trabalhar" }]);
+    expect(oPapel(quieto.m, "front", quieto.i)!.linhas[0].terminal).toBe(quieto.front);
+  });
+  test("a tarefa fica numa pasta que não é a do projeto: a pasta dela também vale", () => {
+    const solto = (cwd: string) => vivo("login-front-claude", "working", { parent: null, cwd });
+    const numa = (pasta: string) => [tarefa("login", [papel("front")], { project: pasta, folder: pasta })];
+    const cartoes = (pasta: string, cwd: string) => ver({ runs: numa(pasta), papeis: lidos, all: [cto(), solto(cwd)] }).faixas.flatMap(papeis).flatMap((p) => p.linhas).map((l) => [l.estado, l.cartao]);
+    expect(cartoes(ARVORE, ARVORE), "a mesma").toEqual([["trabalhando", "c:/worktrees/loja-1|login"]]);
+    expect(cartoes(MARKETING, `${MARKETING}/site`), "uma subpasta do projeto").toEqual([["trabalhando", "c:/projetos/loja/marketing|login"]]);
+  });
+});
+
+describe("sem uma tarefa que o prove, vale o time da pasta mais funda", () => {
+  const MARKETING = `${LOJA}/marketing`, SITE = `${MARKETING}/site`, VITRINE = `${LOJA}/vitrine`;
+  const lidos = papeisLidos(TIME.times, { [MARKETING]: LOJA, [SITE]: LOJA, [`${LOJA}/src`]: LOJA, [VITRINE]: VITRINE });
+  const cmo = cto({ address: "t3", name: "cmo-loja", template: "cmo", cwd: MARKETING });
+  const solto = (cwd: string) => vivo("login-front-claude", "working", { parent: null, cwd });
+  const onde = (cwd: string, ...lideres: Terminal[]) => {
+    const m = ver({ runs: [tarefa("login", [papel("front")])], papeis: lidos, all: [cto(), ...lideres, solto(cwd)] });
+    return [...m.faixas.flatMap((f) => ocupados(f).map((x) => `${f.nome} > ${x}`)), ...m.semTime.map((l) => `não identificado > ${l.texto}`)];
+  };
+  test("na de marketing ou dentro dela, é de marketing", () => {
+    for (const cwd of [MARKETING, SITE]) expect(onde(cwd, cmo), cwd).toEqual(["loja (CTO) > Front: login, falhou", "loja/marketing (CMO) > Front: login, trabalhando"]);
+  });
+  test("com dois times na mais funda, de nenhum", () => {
+    expect(onde(SITE, cmo, { ...cmo, address: "t4", name: "cmo-loja-2" })).toEqual(["loja (CTO) > Front: login, falhou", "não identificado > login"]);
+  });
+  test("numa subpasta sem time, é do time do projeto; noutro projeto dentro dele, de nenhum", () => {
+    const deFora = (cwd: string) => ver({ all: [cto(), { ...solto(cwd), name: "antiga-front-claude" }], papeis: lidos });
+    expect(ocupados(deFora(`${LOJA}/src`).faixas[0])).toEqual(["Front: antiga, trabalhando"]);
+    expect(deFora(VITRINE).semTime).toMatchObject([{ papel: "Front", texto: "antiga" }]);
+  });
+});
+
 test("com a lista cortada, uma segurada não tem time: outra tarefa com o mesmo nome pode estar de fora", () => {
   const outras = Array.from({ length: 7 }, (_, i) => tarefa(`outra${i}`, [entregou("po")]));
   const m = ver({ runs: [tarefa("login", [papel("front"), papel("back")]), ...outras], all: [cto(), vivo("login-back-claude")], pendentes: [pendente()] });
@@ -427,22 +479,23 @@ describe("a regra geral", () => {
     return { um, chance: (p: number) => numero() < p };
   }
   const MARKETING = `${LOJA}/marketing`, PASTAS = [LOJA, PADARIA, JARDIM, MARKETING], ARVORE = "C:/worktrees/loja-1";
+  const SRC = `${LOJA}/src`, SITE = `${MARKETING}/site`;
   /** Marketing não tem um `team.md`. */
-  const PRINCIPAIS = { [LOJA]: LOJA, [PADARIA]: PADARIA, [JARDIM]: JARDIM, [MARKETING]: LOJA, [ARVORE]: LOJA };
+  const PRINCIPAIS = { [LOJA]: LOJA, [PADARIA]: PADARIA, [JARDIM]: JARDIM, [MARKETING]: LOJA, [ARVORE]: LOJA, [SRC]: LOJA, [SITE]: LOJA };
   const TAREFAS = ["login", "login-fotos", "forno"], PAPEIS = ["front", "back", "qa", "arte"];
 
   function cenaDe(semente: number): Cena {
     const { um, chance } = sorteio(semente);
     const lideres = Array.from({ length: 6 }, (_, i) => {
       const tipo = um(["cto", "cto", "cmo", "lider"]);
-      return cto({ address: `t${i}`, name: `${tipo}-${i}`, template: tipo, cwd: um([...PASTAS, ARVORE]), state: um(["live", "live", "finished"]), status: um(["working", "idle", "blocked"]), created_ms: i });
+      return cto({ address: `t${i}`, name: `${tipo}-${i}`, template: tipo, cwd: um([...PASTAS, ARVORE, SRC]), state: um(["live", "live", "finished"]), status: um(["working", "idle", "blocked"]), created_ms: i });
     });
     const outros = Array.from({ length: 34 }, (_, i) => terminal({
       address: `t${i + 6}`,
       // "novo" não é um agente conhecido: um cartão ainda o reclama pelo nome.
       name: chance(0.7) ? `${um(TAREFAS)}-${um(PAPEIS)}-${um(["claude", "deepseek", "novo"])}` : um([`avulso-${i}`, "r1-edicao-video-claude", null]),
       state: chance(0.85) ? "live" : "finished", status: um(["working", "working", "blocked", "error", "idle", "done", null]),
-      parent: um([null, "sumiu", `t${i % 6}`, `t${i % 6}`, `t${6 + ((i * 7) % 34)}`]), cwd: um([...PASTAS, ARVORE, null]),
+      parent: um([null, "sumiu", `t${i % 6}`, `t${i % 6}`, `t${6 + ((i * 7) % 34)}`]), cwd: um([...PASTAS, ARVORE, SRC, SITE, null]),
     }));
     // Falta na lista tudo de um projeto, e às vezes ela nem está cheia.
     const falta = um(PASTAS), naLista = PASTAS.filter((p) => p !== falta);
@@ -477,18 +530,49 @@ describe("a regra geral", () => {
       const cena = cenaDe(semente), dados = entrada(cena), m = mapa({ ...dados, papeis: cena.papeis! });
       const deTimes = (chave: string) => dados.times.filter((t) => (t.lider?.address ?? t.chave) === chave);
       const pastasDa = (f: Faixa) => [f.lider?.cwd, ...deTimes(f.chave).flatMap((t) => [t.pasta, ...[...t.cartoes, ...t.vistas].flatMap((c) => c.runs.flatMap((r) => [r.project, r.folder]))])];
-      const comTime = new Set(m.faixas.flatMap((f) => [f.lider?.cwd, ...deTimes(f.chave).map((t) => t.pasta)]));
+      const comTime = m.faixas.flatMap((f) => [f.lider?.cwd, ...deTimes(f.chave).map((t) => t.pasta)]).filter((p) => !!p) as string[];
       for (const f of m.faixas) for (const { terminal: t } of papeis(f).flatMap((p) => p.linhas)) {
-        const projeto = t?.cwd && cena.papeis?.principais[t.cwd];
-        if (!t?.cwd || !(projeto || comTime.has(t.cwd))) continue;
+        const cwd = t?.cwd, projeto = cwd && cena.papeis?.principais[cwd];
+        if (!cwd) continue;
+        const contem = (p: string) => cwd === p || cwd.startsWith(`${p}/`);
+        const time = Math.max(0, ...comTime.filter(contem).map((p) => p.length));
+        if (!projeto && !time) continue;
         // Marketing com time próprio não é a loja; uma worktree é.
-        const lugares = comTime.has(t.cwd) && t.cwd !== ARVORE ? [t.cwd] : [t.cwd, projeto];
+        const serve = (p?: string | null) => !!p && ((contem(p) && p.length >= time) || (p === projeto && (!time || cwd === ARVORE)));
         conferidos++;
-        const tem = pastasDa(f).some((p) => p && lugares.includes(p)) || (!!f.lider && abriu(f.lider.address, t, cena.all));
+        const tem = pastasDa(f).some(serve) || (!!f.lider && abriu(f.lider.address, t, cena.all));
         expect(tem, `semente ${semente}: ${t.name} (${t.address}) roda em ${t.cwd} e está em ${f.nome} (${f.chave})`).toBe(true);
       }
     }
     expect(conferidos).toBeGreaterThan(300);
+  });
+
+  test("numa tarefa em que alguém trabalha, ninguém parou sem entregar", () => {
+    let conferidos = 0;
+    for (let semente = 1; semente <= 60; semente++) {
+      const sorteada = cenaDe(semente);
+      // Sem o que explicaria uma tarefa parada com alguém trabalhando: uma reprovação ou uma correção que ninguém pegou.
+      const runs = sorteada.runs!.map((r) => ({ ...r, refazendo: null, roles: r.roles.map((x) => ({ ...x, verdict: null })) }));
+      // Todos numa worktree da loja, aberta também por líderes de outros projetos.
+      const all = sorteada.all.map((t) => (isCto(t) ? t : { ...t, cwd: ARVORE }));
+      const cena: Cena = { ...sorteada, all, runs, pendentes: [], papeis: papeisLidos(TIME.times, PRINCIPAIS) };
+      const dados = entrada(cena), m = mapa({ ...dados, papeis: cena.papeis! });
+      for (const f of m.faixas) {
+        const linhas = papeis(f).flatMap((p) => p.linhas.map((l) => ({ ...l, role: p.role })));
+        const cartoes = dados.times.filter((t) => (t.lider?.address ?? t.chave) === f.chave).flatMap((t) => t.cartoes);
+        for (const { runs, chave } of cartoes) for (const r of runs) {
+          const daTarefa = linhas.filter((l) => l.cartao === chave);
+          const trabalha = daTarefa.filter((l) => l.estado === "trabalhando" && new RegExp(`^${r.run}-[a-z]+-[a-z]+$`).test(l.terminal?.name ?? ""));
+          // Duas partes com o mesmo nome: a cena não diz de qual delas é o terminal.
+          if (!trabalha.length || runs.filter((x) => x.run === r.run).length > 1) continue;
+          conferidos++;
+          const maisNovaCom = (role: string) => runs.filter((x) => x.roles.some((y) => y.role === role)).sort((a, b) => b.mtime - a.mtime)[0];
+          const parou = daTarefa.filter((l) => l.motivo === "parou sem entregar" && maisNovaCom(l.role) === r).map((l) => l.role);
+          expect(parou, `semente ${semente}: em ${f.nome} (${f.chave}), ${r.run}: ${trabalha.map((l) => l.terminal?.name)} trabalha e ${parou} parou sem entregar`).toEqual([]);
+        }
+      }
+    }
+    expect(conferidos).toBeGreaterThan(40);
   });
 
   test("todo papel, e todo avulso que alguém abriu, que trabalha ou espera está em um só lugar", () => {

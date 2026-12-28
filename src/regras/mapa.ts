@@ -95,11 +95,19 @@ function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[
   ];
 }
 
-/** A única da pasta, ou do projeto a que ela pertence. */
+/** A única da pasta mais funda em que ele roda ou, sem nenhuma, a do projeto a que essa pasta pertence. */
 function daPasta(cwd: string | null, equipes: Equipe[], principais: Record<string, string> = {}): Equipe | undefined {
-  const pastas = cwd ? [cwd, principais[cwd]].map(norm).filter(Boolean) : [];
-  const achadas = equipes.filter((e) => e.pastas.some((p) => pastas.includes(norm(p))));
-  return achadas.length === 1 ? achadas[0] : undefined;
+  const principal = cwd ? principais[cwd] : undefined;
+  // Outro projeto dentro da pasta de um time, como um submódulo, não é desse time.
+  const deOutro = (de: string) => !!principal && dentro(principal, de) && norm(principal) !== norm(de);
+  for (const pasta of [cwd, principal]) {
+    const times = equipes.flatMap((equipe) => equipe.pastas.filter((de) => pasta && de && dentro(pasta, de) && !deOutro(de)).map((de) => ({ equipe, de: norm(de) })));
+    if (!times.length) continue;
+    const maior = Math.max(...times.map(({ de }) => de.length));
+    const donas = new Set(times.filter(({ de }) => de.length === maior).map(({ equipe }) => equipe));
+    return donas.size === 1 ? [...donas][0] : undefined;
+  }
+  return undefined;
 }
 
 const partesDe = (equipes: Equipe[]): Parte[] =>
@@ -205,7 +213,8 @@ function colocarOutros({ cartoes, linhas, entregaram, emTarefa }: Equipe, deFora
   const ocupado = (t: Terminal) => Number(estadoVivo(t, ctx.esperando) !== "parado");
   const emOrdem = [...terminais].sort((a, b) => ocupado(a) - ocupado(b));
   for (const cartao of cartoes) {
-    const all = emOrdem.filter((t) => !deFora.get(cartao)?.has(t));
+    // De quem é cada terminal já está decidido: sem `parent`, `vivosDoRun` não o recusa por quem o abriu.
+    const all = emOrdem.filter((t) => !deFora.get(cartao)?.has(t)).map((t) => ({ ...t, parent: null }));
     const { estado } = estadoCartao(cartao.runs, all, ctx), terminou = estado === "Entregue" || estado === "Falhou";
     const maisNova = Math.max(...cartao.runs.map((r) => r.mtime));
     for (const p of umPorPapel(papeisDe(cartao.runs, all), all, ctx)) {
@@ -213,7 +222,7 @@ function colocarOutros({ cartoes, linhas, entregaram, emTarefa }: Equipe, deFora
       if (linhas.some((l) => l.cartao === cartao && l.role === p.role)) continue;
       const diz = semTrabalhar(p, p.run.mtime < maisNova, terminou, all, ctx);
       if (diz === "entregou") entregaram.add(p.role);
-      else if (diz) linhas.push({ role: p.role, cartao, linha: { ...diz, ...cartao.daTarefa, terminal: all.find((t) => t.address === p.vivo?.address) } });
+      else if (diz) linhas.push({ role: p.role, cartao, linha: { ...diz, ...cartao.daTarefa, terminal: terminais.find((t) => t.address === p.vivo?.address) } });
     }
   }
 }
