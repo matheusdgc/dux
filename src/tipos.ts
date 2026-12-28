@@ -84,6 +84,23 @@ export interface Modelo {
   removed: boolean;
 }
 
+/** O que o Herdr confere num modelo antes de abri-lo, além da cota. */
+export interface Conferido {
+  existe: boolean;
+  /** Do provedor, no OpenCode; `null` se não deu para saber. */
+  login: boolean | null;
+}
+
+/** A resposta de `conferir_modelos`. */
+export interface Conferidos {
+  /** Por template. Falta tudo se o disco não respondeu. */
+  modelos: Record<string, Conferido>;
+  /** Até quando vale o "Continuar" de cada modelo, em segundos. Pelo nome, sem o `-dev`, como em `reservas`. */
+  continuar: Record<string, number>;
+  /** A porcentagem em que o modelo vai para o fim da fila, se a pessoa a mudou. */
+  reservas: Record<string, number>;
+}
+
 export interface Tamanho {
   pedido: string;
   efetivo: string;

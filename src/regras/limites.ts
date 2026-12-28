@@ -22,20 +22,27 @@ export interface LinhaDeUso {
   lido: string;
 }
 
-function volta(quando: number | null | undefined, agora: number): string {
+/** ", volta às 14:00", ou vazio se ninguém disse quando. As duas em segundos. */
+export function volta(quando: number | null | undefined, agora: number): string {
   return quando ? `, volta ${quando - agora < 86_400 ? "às " : ""}${proxima(quando, agora)}` : "";
 }
 
-function linha(m: UsoModelo, agora: number): LinhaDeUso {
+/** As janelas de um modelo, a mais usada e a que o pausa, com a porcentagem do `corte`. */
+export function janelasDe(m: UsoModelo, agora: number) {
   const janelas = (m.limites?.janelas ?? []).flatMap((j) => {
     if (!j?.nome || typeof j.usado !== "number") return [];
     // Já virou, e ninguém leu de novo: vazia, como no `herdr-uso`.
     return [j.volta && j.volta <= agora ? { nome: j.nome, usado: 0 } : { nome: j.nome, usado: j.usado, volta: j.volta }];
   });
   // O `paused_by` do `herdr-uso`: a mais usada das que passaram da porcentagem.
-  const corte = (nome: string) => (m.pausa?.on ? Number(m.pausa[nome] ?? NaN) : NaN);
-  const [pausada] = janelas.filter((j) => corte(j.nome) <= j.usado && j.usado < 100).sort((a, b) => b.usado - a.usado);
+  const cortes = (nome: string) => (m.pausa?.on ? Number(m.pausa[nome] ?? NaN) : NaN);
+  const porUso = [...janelas].sort((a, b) => b.usado - a.usado);
+  const pausada = porUso.find((j) => cortes(j.nome) <= j.usado && j.usado < 100);
+  return { janelas, cheia: porUso[0], pausada, corte: pausada && cortes(pausada.nome) };
+}
 
+function linha(m: UsoModelo, agora: number): LinhaDeUso {
+  const { janelas, cheia, pausada, corte } = janelasDe(m, agora);
   const { tipo, texto } = m.estado ?? {};
   const ruim = !!tipo && tipo !== "ok";
   const palavra = (ruim && PALAVRA[tipo]) || (janelas.some((j) => j.usado >= 100) ? PALAVRA.limite : "");
@@ -44,7 +51,6 @@ function linha(m: UsoModelo, agora: number): LinhaDeUso {
 
   const usos = janelas.map((j) =>
     `${nomeCurto(j.nome)}: ${Math.round(j.usado)}% usado${j.usado >= 100 || j === pausada ? volta(j.volta, agora) : ""}`);
-  const [cheia] = [...janelas].sort((a, b) => b.usado - a.usado);
   const saldo = m.saldo?.texto && `${m.saldo.usado == null ? "" : "saldo "}${m.saldo.texto}`;
   const em = m.limites?.em;
   return {
@@ -53,12 +59,12 @@ function linha(m: UsoModelo, agora: number): LinhaDeUso {
       : palavra || (cheia ? `${pausada ? "pausado" : nomeCurto(cheia.nome)}: ${Math.round((pausada ?? cheia).usado)}%` : saldo || "sem limite informado"),
     parte: cheia && Math.min(100, Math.max(0, cheia.usado)),
     usos: usos.length ? usos : [saldo || "sem limite informado"],
-    estado: [estado, pausada && `pausado em ${corte(pausada.nome)}%`].filter(Boolean).join(", "),
+    estado: [estado, pausada && `pausado em ${corte}%`].filter(Boolean).join(", "),
     lido: em && agora - em > VELHO_S ? `lido ${ha((agora - em) * 1000)}` : "",
   };
 }
 
-const modelosDe = (uso: unknown) => (Array.isArray(uso) ? uso as (UsoModelo | null)[] : []).flatMap((m) => m ?? []);
+export const modelosDe = (uso: unknown) => (Array.isArray(uso) ? uso as (UsoModelo | null)[] : []).flatMap((m) => m ?? []);
 
 /** `agora` em segundos. */
 export const linhasDeUso = (uso: unknown, agora: number): LinhaDeUso[] => modelosDe(uso).map((m) => linha(m, agora));

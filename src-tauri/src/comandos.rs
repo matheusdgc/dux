@@ -16,6 +16,7 @@ use tokio::time::sleep;
 
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
 use crate::dados::fila::{self, Mudanca};
+use crate::dados::modelos::{self, Conferidos};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
 use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
 use crate::dados::projetos::devolver;
@@ -582,6 +583,15 @@ pub async fn mudar_fila(
         para,
     };
     fila::mudar(mudanca, globais, core).await
+}
+
+/// O que o Herdr confere em cada modelo antes de abri-lo, além da cota. Leva até 15 s se o disco ou o `opencode`
+/// não respondem.
+#[tauri::command]
+pub async fn conferir_modelos(templates: Vec<String>) -> Conferidos {
+    let var = |v: &str| std::env::var_os(v);
+    let core = pasta_core(var, None).unwrap_or_default();
+    modelos::conferir(templates, core, var, modelos::opencode()).await
 }
 
 /// "Marcar como visto": a tela só chama a partir de um clique. `ate` é o `lido_em` das tarefas à

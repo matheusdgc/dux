@@ -2,6 +2,7 @@
 
 pub mod estado;
 pub mod fila;
+pub mod modelos;
 pub mod observador;
 pub mod papeis;
 pub mod pedidos;
@@ -196,12 +197,14 @@ pub fn pasta_core(
     core.map(PathBuf::from).or_else(padrao)
 }
 
-/// Se o Herdr abriria este modelo: tem o arquivo dele e não foi removido em Modelos do time. O `template`
-/// vira um caminho: quem chama já passou pelo `template_valido`.
+/// Se este é um modelo que uma fila pode ter: termina em `-dev`, tem o arquivo dele e não foi removido em Modelos
+/// do time, como no `herdr-models`. O `template` vira um caminho: quem chama já passou pelo `template_valido`.
 pub fn existe_modelo(core: &Path, template: &str) -> bool {
+    let Some(nome) = template.strip_suffix("-dev") else {
+        return false;
+    };
     let lidos = fs::read(core.join("models.json")).unwrap_or_default();
     let modelos: Value = serde_json::from_slice(&lidos).unwrap_or_default();
-    let nome = template.strip_suffix("-dev").unwrap_or(template);
     let mut removidos = modelos["removidos"].as_array().into_iter().flatten();
     core.join(format!("templates/{template}.md")).is_file() && removidos.all(|r| r != nome)
 }
@@ -223,6 +226,7 @@ pub(crate) mod teste {
     use serde_json::{Value, json};
 
     use crate::hc::terminais::{Terminais, Terminal};
+    use crate::processo::comando;
 
     /// Uma pasta temporária só do teste, apagada no fim.
     pub struct Pasta(PathBuf);
@@ -253,6 +257,15 @@ pub(crate) mod teste {
     pub fn gravar(caminho: PathBuf, texto: impl AsRef<[u8]>) {
         fs::create_dir_all(caminho.parent().unwrap()).unwrap();
         fs::write(caminho, texto).unwrap();
+    }
+
+    /// O `bash` do PATH pode ser o do WSL: vale o que veio com o git.
+    pub async fn bash() -> PathBuf {
+        let do_git = comando("git").arg("--exec-path").output().await.unwrap();
+        let do_git = String::from_utf8(do_git.stdout).unwrap();
+        let bash = Path::new(do_git.trim()).ancestors();
+        let bash = bash.map(|p| p.join("bin/bash.exe")).find(|b| b.is_file());
+        bash.unwrap_or("bash".into())
     }
 
     /// Um terminal vivo com os campos dados por cima.
@@ -672,10 +685,16 @@ else:
     #[test]
     fn que_modelo_existe() {
         let core = Pasta::nova();
-        for modelo in ["claude", "deepseek", "deepseek-pro"] {
-            gravar(core.join(format!("templates/{modelo}-dev.md")), "");
+        // O líder e as cópias que o Herdr faz de um modelo não são modelos.
+        let outros = ["cto", "var-claude-opus-high"];
+        for template in ["claude-dev", "deepseek-dev", "deepseek-pro-dev"]
+            .iter()
+            .chain(&outros)
+        {
+            gravar(core.join(format!("templates/{template}.md")), "");
         }
         let existem = || {
+            assert_eq!(outros.map(|m| existe_modelo(&core, m)), [false, false]);
             let modelos = ["claude-dev", "deepseek-dev", "deepseek-pro-dev", "qwen-dev"];
             modelos.map(|m| existe_modelo(&core, m))
         };

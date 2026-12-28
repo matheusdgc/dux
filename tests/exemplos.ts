@@ -1,4 +1,4 @@
-import type { Destino, Envio, Mensagem, Papel, PapeisDoTime, PapeisLidos, PedidoDaCentral, Pendente, Rodada, Run, Terminal } from "../src/tipos";
+import type { Conferidos, Destino, Envio, Mensagem, Papel, PapeisDoTime, PapeisLidos, PedidoDaCentral, Pendente, Rodada, Run, Terminal } from "../src/tipos";
 import { ROLE } from "../src/regras/painel";
 
 export const terminal = (t: Partial<Terminal> = {}): Terminal => ({
@@ -49,3 +49,8 @@ export const papeisDoTime = (etapas: Record<string, string[]>, p: Partial<Papeis
 });
 
 export const papeisLidos = (times: PapeisDoTime[] = [], principais: Record<string, string> = {}): PapeisLidos => ({ times, principais, erro_globais: null });
+
+/** Estes modelos, prontos para abrir. */
+export const conferidos = (templates: string[], c: Partial<Conferidos> = {}): Conferidos => ({
+  continuar: {}, reservas: {}, ...c, modelos: { ...Object.fromEntries(templates.map((t) => [t, { existe: true, login: true }])), ...c.modelos },
+});

@@ -1,0 +1,96 @@
+/** A fila de modelos de um papel: se o Herdr abriria cada um agora, e quem assume se o 1º não abre. */
+import type { Conferidos, Modelo, PapelDoTime } from "../tipos";
+import { nomeDoModelo } from "./espera";
+import { janelasDe, modelosDe, rotuloDoModelo, volta } from "./limites";
+
+/** A ordem que o `herdr-delegate` usa para um papel sem fila. */
+export const PADRAO = ["deepseek-dev", "claude-dev", "antigravity-dev"];
+/** O `RESERVA` do `herdr-uso`; os outros, 100. */
+const RESERVA: Record<string, number> = { claude: 80, antigravity: 90 };
+
+export type Tipo = "removido" | "sem login" | "sem cota" | "pausado" | "perto do limite" | "livre" | "sem saber";
+/** O Herdr passa por eles sem abrir. */
+const PULADOS: Tipo[] = ["removido", "sem login", "sem cota"];
+
+export interface ModeloNaFila {
+  template: string;
+  nome: string;
+  tipo: Tipo;
+  /** O da linha, ou vazio: "sem cota, volta sex 25/12 às 11:17". */
+  texto: string;
+  assume: boolean;
+}
+/** `null` no que ainda não foi lido. `agora` em segundos. */
+export interface Sabido { uso: unknown; conferidos: Conferidos | null; modelos: Modelo[] | null; agora: number }
+
+/** `pergunta`: o Herdr para nele antes de abrir qualquer um. Não olha se ele foi removido. */
+function situacao(template: string, { uso, conferidos, agora }: Sabido): { tipo: Tipo; texto: string; pergunta: boolean } {
+  const nome = template.replace(/-dev$/, "");
+  const m = modelosDe(uso).find((x) => x.nome === nome) ?? {};
+  const { janelas, cheia, pausada, corte } = janelasDe(m, agora);
+  const pergunta = !!pausada && cheia.usado < 100 && !((conferidos?.continuar[nome] ?? 0) > agora);
+  const e = (tipo: Tipo, texto: string = tipo) => ({ tipo, texto, pergunta });
+
+  const visto = conferidos?.modelos[template];
+  if (visto?.existe === false) return e("removido");
+  if (visto?.login === false) return e("sem login");
+  if (cheia && cheia.usado >= 100) {
+    // Só abre quando a última das esgotadas voltar.
+    const voltas = janelas.filter((j) => j.usado >= 100).map((j) => j.volta);
+    return e("sem cota", `sem cota${voltas.every((v) => v) ? volta(Math.max(...voltas.map(Number)), agora) : ""}`);
+  }
+  if (!Array.isArray(uso) || !visto) return e("sem saber", "");
+  if (pergunta) return e("pausado", `pausado em ${corte}%: o Herdr pergunta antes`);
+  // Como no `herdr-uso`, "Continuar" vence a reserva só enquanto há uma pausa.
+  if (!pausada && cheia && cheia.usado >= (conferidos?.reservas[nome] ?? RESERVA[nome] ?? 100)) return e("perto do limite", "perto do limite: fica por último");
+  if (visto.login === null) return e("sem saber", "não deu para conferir o login");
+  return e("livre", m.estado?.tipo === "limite" ? "o último aviso foi de falta de cota; o Herdr tenta de novo" : "");
+}
+
+export function filaDe(templates: string[] | null, s: Sabido): ModeloNaFila[] {
+  const fila = (templates ?? PADRAO).map((template) => {
+    const nome = template.replace(/-dev$/, "");
+    const rotulo = rotuloDoModelo(nome, s.uso) ?? s.modelos?.find((m) => m.template === template)?.label;
+    return { template, nome: rotulo ?? nomeDoModelo(nome, null), ...situacao(template, s) };
+  });
+  const perto = (m: { tipo: Tipo }) => m.tipo === "perto do limite";
+  const tentados = fila.filter((m) => !PULADOS.includes(m.tipo));
+  // A ordem do `herdr-delegate`: os perto do limite ficam para o fim.
+  const proximo = tentados.find((m) => !perto(m)) ?? tentados.find(perto);
+  const abre = proximo?.tipo === "livre" || (!!proximo && perto(proximo) && !!s.conferidos?.modelos[proximo.template]?.login);
+  const alguem = abre && fila[0].tipo !== "livre" && !fila.some((m) => m.pergunta);
+  return fila.map((m) => {
+    const { pergunta: _, ...linha } = m;
+    return { ...linha, assume: alguem && m === proximo };
+  });
+}
+
+/** `escolhido` em 2º, atrás do 1º. */
+export const noLugar = ([primeiro, ...resto]: string[], escolhido: string): string[] => [primeiro, escolhido, ...resto.filter((t) => t !== escolhido)];
+
+/** Troca com o de cima. */
+export function subir(fila: string[], template: string): string[] {
+  const i = fila.indexOf(template);
+  return i < 1 ? fila : [...fila.slice(0, i - 1), template, fila[i - 1], ...fila.slice(i + 1)];
+}
+
+/** O que dizer depois de "Usar no lugar". `fila`: a já trocada. */
+export function depoisDaTroca(fila: ModeloNaFila[]): string {
+  const [primeiro, segundo] = fila;
+  if (segundo.assume) return `${segundo.nome} assume no lugar do ${primeiro.nome}.${primeiro.tipo === "removido" ? "" : ` O ${primeiro.nome} volta sozinho.`}`;
+  const ficou = `${segundo.nome} ficou em 2º`;
+  if (segundo.tipo === "livre") {
+    if (primeiro.tipo === "pausado") return `Quando o Herdr perguntar, a troca sugerida é o ${segundo.nome}.`;
+    const pausado = fila.find((m) => m.tipo === "pausado");
+    return pausado ? `${ficou}. O Herdr pergunta antes de começar, porque o ${pausado.nome} está pausado.` : `${ficou}.`;
+  }
+  const motivo = segundo.tipo === "sem saber" ? segundo.texto : `está ${segundo.tipo}`;
+  const quem = fila.find((m) => m.assume);
+  return `${ficou}${motivo && `, mas ${motivo}`}.${quem ? ` Quem assume agora é o ${quem.nome}.` : ""}`;
+}
+
+/** Os outros papéis da faixa a que a mesma troca serve. */
+export function mesmos(papeis: PapelDoTime[], aberto: PapelDoTime, escolhido: string): PapelDoTime[] {
+  const fila = (p: PapelDoTime) => p.fila ?? PADRAO;
+  return papeis.filter((p) => p.role !== aberto.role && fila(p)[0] === fila(aberto)[0] && fila(p)[1] !== escolhido);
+}

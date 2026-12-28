@@ -364,7 +364,7 @@ fn cortar(nome: &str) -> String {
     nome.chars().take(LIMITE_NOME).collect()
 }
 
-fn ler_comeco(caminho: &Path) -> io::Result<String> {
+pub(super) fn ler_comeco(caminho: &Path) -> io::Result<String> {
     let mut bytes = Vec::new();
     let mut comeco = File::open(caminho)?.take(LIMITE_ARQUIVO);
     comeco.read_to_end(&mut bytes)?;
@@ -372,7 +372,7 @@ fn ler_comeco(caminho: &Path) -> io::Result<String> {
 }
 
 /// Um campo do cabeçalho, que só vale começando na primeira linha. `None` se falta ou está vazio.
-fn campo<'a>(texto: &'a str, nome: &str) -> Option<&'a str> {
+pub(super) fn campo<'a>(texto: &'a str, nome: &str) -> Option<&'a str> {
     let mut linhas = texto.trim_start_matches('\u{feff}').lines();
     if linhas.next() != Some("---") {
         return None;
@@ -404,7 +404,7 @@ mod tests {
 
     use super::*;
     use crate::dados::fila::{Mudanca, mudar};
-    use crate::dados::teste::{Pasta, gravar};
+    use crate::dados::teste::{Pasta, bash, gravar};
     use crate::processo::comando;
 
     fn papel(rotulo: &str, etapa: &str, resto: &str) -> String {
@@ -917,11 +917,7 @@ mod tests {
         gravar(pasta("orfa/.git"), ponteiro);
         proprio("orfa", "dela");
 
-        // O `bash` do PATH pode ser o do WSL: vale o que veio com o git.
-        let do_git = git(&["--exec-path"]).await;
-        let bash = Path::new(do_git.trim()).ancestors();
-        let bash = bash.map(|p| p.join("bin/bash.exe")).find(|b| b.is_file());
-        let bash = bash.unwrap_or("bash".into());
+        let bash = bash().await;
         let script = std::env::home_dir().unwrap().join(".local/bin/herdr-role");
         let casos = [
             ("sem-team", "cto", &["back", "qa"][..]),
