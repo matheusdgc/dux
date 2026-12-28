@@ -197,6 +197,18 @@ function semBackspace(e: KeyboardEvent) {
   if (e.key === "Backspace" && (e.target as Element).matches("[role=tab]")) e.stopPropagation();
 }
 
+/** O dockview tira da página o bloco que sai da frente, e o navegador esquece até onde ele estava rolado. */
+function lembrarRolagem({ api, view }: IDockviewPanel) {
+  let rolado: { area: Element; ate: number } | undefined;
+  view.content.element.addEventListener("scroll", ({ target }) => {
+    const area = target as Element;
+    if (area.matches(".bloco, .composto")) rolado = { area, ate: area.scrollTop };
+  }, true);
+  api.onDidVisibilityChange(({ isVisible }) => {
+    if (isVisible && rolado) rolado.area.scrollTop = rolado.ate;
+  });
+}
+
 export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arranjo: unknown): void }) {
   const [api, setApi] = useState<DockviewApi>();
   /** O arranjo de antes de voltar ao inicial; se foram duas vezes, o de antes da primeira. */
@@ -233,6 +245,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
 
   function aoPronto({ api }: DockviewReadyEvent) {
     api.updateOptions({ createGroupDragGhostComponent: etiquetaDoGrupo });
+    api.onDidAddPanel(lembrarRolagem);
     api.onDidLayoutChange(({ reasons }) => {
       // Só a contagem no título de um bloco: não há arranjo novo para guardar.
       if (reasons.size === 1 && reasons.has("panelTitle")) return;

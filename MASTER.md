@@ -102,7 +102,7 @@ As seis formas de um papel:
 
 | Estado | Forma | Ícone | Escrito |
 |---|---|---|---|
-| Esperando você | caixa, contorno `--destaque` | exclamação | "espera você" |
+| Esperando você | caixa, contorno `--destaque` dobrado | exclamação | "espera você" |
 | Trabalhando | caixa, contorno `--roda` | seta | há quanto tempo |
 | Falhou | caixa, contorno `--ruim` | X | o motivo |
 | Aguardando | caixa, contorno `--borda` | nenhum | o motivo |
@@ -110,7 +110,10 @@ As seis formas de um papel:
 | Parado | só o nome, em `--tinta-2` | nenhum | para leitores de tela |
 
 - Linha da etapa: a borda de cima dela, de 2 px (`--anel`), com a cor do papel mais urgente; `--borda` com todos parados, aguardando ou entregues. Ela, o contorno e o fundo da caixa são só o que muda, em `--fase`.
+- Quem espera a pessoa é o sinal mais forte. Na caixa, um `outline` de `--traco` por fora da borda. No líder, o estado ganha um `outline` de `--anel` em `--destaque`, por dentro, canto `--canto-menor`. Nenhum dos dois tira nada do lugar.
+- No alto da faixa, "líder" em `--t-detalhe` antes do estado dele, menos em "líder fechado": "parado" ali não é o time.
+- Um botão do Mapa diz, com o mouse em cima, o mesmo que ao leitor de tela: o que abre, e de quem.
 - Etapas lado a lado, da mesma largura, a `--e2` uma da outra. Com menos de 130 px vezes `--tamanho` para cada uma, uma por linha. Os avulsos são a última coluna.
 - Caixa: `--cartao`, canto `--canto-menor`, de 10 a 16 rem vezes `--tamanho`; numa coluna em que não cabem duas, a largura dela. O nome em `--t-menu` com `--peso-forte`, o resto em `--t-detalhe`.
-- O nome da tarefa vai até duas linhas, e inteiro com o mouse em cima. Três tarefas por papel e, acima disso, "e mais 2".
+- O nome da tarefa vai até duas linhas, e inteiro com o mouse em cima, depois de "Ver em Times" quando é botão. Três tarefas por papel e, acima disso, "e mais 2".
 - Dentro da caixa, o anel de foco fica por dentro do botão, para não cobrir o texto de baixo.

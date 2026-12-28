@@ -38,6 +38,20 @@ describe("Arranjo", () => {
     expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^Carregando….*Lendo as tarefas dos times…$/);
   });
 
+  test.each([["Central", ".bloco"], ["Times", ".composto"], ["Mapa", ".bloco"]])("%s volta rolado até onde estava", (nome, qual) => {
+    montar(null);
+    escolher(nome);
+    const area = screen.getByRole("tabpanel", { name: nome }).querySelector(qual)!;
+    area.scrollTop = 600;
+    fireEvent.scroll(area);
+    escolher(nome === "Mapa" ? "Times" : "Mapa");
+    // O navegador a perde quando o dockview tira o bloco da página; o jsdom não.
+    area.scrollTop = 0;
+    escolher(nome);
+    expect(screen.getByRole("tabpanel", { name: nome }).contains(area)).toBe(true);
+    expect(area.scrollTop).toBe(600);
+  });
+
   test("um arranjo de antes, com os três blocos, abre como estava", () => {
     montar();
     expect(abas()).toEqual(TRES);

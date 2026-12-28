@@ -8,7 +8,7 @@ import { pastaDe } from "../regras/espera";
 import { mapa, type Etapa, type EstadoNoMapa, type Faixa, type Linha, type PapelNoMapa } from "../regras/mapa";
 import { leaderType } from "../regras/painel";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, lerDeNovo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, lerDeNovo, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
 import { useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { Icone, type NomeDoIcone } from "./Icone";
 import "./mapa.css";
@@ -53,7 +53,8 @@ function Papel({ nome, estado, linhas, time }: Omit<PapelNoMapa, "role"> & { tim
   const abre = (l: Linha) => l.pedido || l.terminal;
   // A primeira linha pode ser a de uma falha, e a caixa ter a cor de quem trabalha.
   const alvo = linhas.find((l) => l.estado === estado && abre(l)) ?? linhas.find(abre);
-  const de = alvo && [...new Set([nome, alvo.texto, time])].join(", ");
+  // Com mais de uma tarefa, diz de qual é o terminal.
+  const abreO = alvo && `${alvo.pedido ? "Ver o que ele espera" : "Abrir terminal"}: ${[...new Set([nome, alvo.texto, time])].join(", ")}`;
   const sobram = linhas.length - LINHAS;
   return (
     <li className="caixa" data-estado={estado}>
@@ -61,7 +62,8 @@ function Papel({ nome, estado, linhas, time }: Omit<PapelNoMapa, "role"> & { tim
         <button
           type="button"
           data-quieto
-          aria-label={`${alvo.pedido ? "Ver o que ele espera" : "Terminal"}: ${de}`}
+          aria-label={abreO}
+          title={abreO}
           onClick={() => (alvo.pedido ? irAosPedidos(alvo.pedido) : abrirBloco("terminal", alvoDe(alvo.terminal!)))}
         >
           {rotulo}
@@ -69,12 +71,12 @@ function Papel({ nome, estado, linhas, time }: Omit<PapelNoMapa, "role"> & { tim
       )}
       <ul>
         {(todas ? linhas : linhas.slice(0, LINHAS)).map((l) => {
-          const tarefa = <span className="cortado" title={l.texto}>{l.texto}</span>;
+          const veEm = `Ver em Times: ${l.texto}, ${time}`;
           return (
             <li key={`${l.cartao} ${l.terminal?.address} ${l.texto}`} data-estado={l.estado}>
               {l.cartao
-                ? <button type="button" data-quieto aria-label={`Ver em Times: ${l.texto}, ${time}`} onClick={() => irAoCartao(l.cartao!)}>{tarefa}</button>
-                : l.texto !== nome && <p>{tarefa}</p>}
+                ? <button type="button" data-quieto aria-label={veEm} title={veEm} onClick={() => irAoCartao(l.cartao!)}><span className="cortado">{l.texto}</span></button>
+                : l.texto !== nome && <p><span className="cortado" title={l.texto}>{l.texto}</span></p>}
               <p className="menor"><Situacao {...l} /></p>
             </li>
           );
@@ -104,8 +106,8 @@ function FaixaDoTime({ chave, nome, terminal, lider, estado, pedido, etapas, avu
   const irAosPedidos = useIrAosPedidos();
   const id = useId();
   const time = [nome, terminal].filter(Boolean).join(", ");
-  const colunas = [...etapas, ...(avulsos.length ? [{
-    nome: "Avulsos", estado: avulsos[0].estado,
+  const colunas = [...etapas.map((e) => ({ ...e, qual: `etapa ${e.nome}` })), ...(avulsos.length ? [{
+    qual: "avulsos", nome: "Avulsos", estado: avulsos[0].estado,
     papeis: avulsos.map((l) => ({ role: l.terminal!.address, nome: l.texto, estado: l.estado, linhas: [l] })),
   }] : [])];
   return (
@@ -113,18 +115,19 @@ function FaixaDoTime({ chave, nome, terminal, lider, estado, pedido, etapas, avu
       <div className="cabecalho">
         <div className="nome-time">
           <h2 id={id}>{nome}{terminal && <small>, {terminal}</small>}</h2>
+          {lider && <span className="menor">líder</span>}
           <Estado texto={estado} />
           {resumo && <p className="menor">{resumo}</p>}
         </div>
         {pedido ? <Botao nome="Ver o que ele espera" de={time} aoClicar={() => irAosPedidos(pedido)} />
-          : lider && <Botao nome="Terminal" de={time} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
+          : lider && <Botao nome="Abrir terminal" de={time} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
       </div>
       {erro && <Aviso titulo="Não deu para ler os papéis deste time" erro={erro} tentar={reler} />}
       {leitura === "lendo" && <p className="menor">Lendo os papéis…</p>}
       {leitura === "lida" && !etapas.length && <p className="menor">Este time ainda não tem papéis.</p>}
       {colunas.length > 0 && (
         <ol className="etapas" aria-label="Etapas" style={{ "--etapas": colunas.length } as CSSProperties}>
-          {colunas.map((e) => <EtapaDaFaixa key={e.nome} {...e} time={time} />)}
+          {colunas.map(({ qual, ...e }) => <EtapaDaFaixa key={qual} {...e} time={time} />)}
         </ol>
       )}
     </section>
@@ -177,7 +180,8 @@ export function Mapa({ api }: IDockviewPanelProps) {
       {semConexao && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
       {semTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
       {erroPapeis && <Aviso titulo="Não deu para ler os papéis dos times" erro={erroPapeis} tentar={reler} />}
-      {lidos?.erro_globais && <Aviso titulo="Não deu para ler os papéis globais" erro={lidos.erro_globais} tentar={reler} />}
+      {lidos?.erro_globais && <Aviso titulo="Não deu para ler os papéis que valem para vários times" erro={lidos.erro_globais} tentar={reler} />}
+      {semConexao && <p>{PERGUNTAS_VOLTAM}</p>}
       {semConexao && desenho && <p>O estado dos agentes é o último que se sabia.</p>}
       {!desenho && !erro && !semConexao && <p>Lendo os times…</p>}
       {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr.</p>}
@@ -185,6 +189,7 @@ export function Mapa({ api }: IDockviewPanelProps) {
       {semTime.length > 0 && (
         <section className="time" data-chave={SEM_TIME} tabIndex={-1} aria-labelledby="sem-time">
           <div className="cabecalho"><h2 id="sem-time">{SEM_TIME}</h2></div>
+          <p className="menor">O Dux não conseguiu saber de que time eles são.</p>
           <ul className="elenco" aria-label="Papéis">
             {semTime.map(({ papel, ...l }) => <Papel key={l.terminal?.address ?? `${papel} ${l.texto}`} nome={papel ?? l.texto} estado={l.estado} linhas={[l]} time={SEM_TIME} />)}
           </ul>

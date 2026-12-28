@@ -86,7 +86,7 @@ describe("a faixa", () => {
   test("dois líderes iguais no mesmo projeto têm uma faixa cada, com o nome do terminal", async () => {
     await montar({ terminais: [cto(), cto({ address: "t3", name: "cto-loja-2", created_ms: 5 })] });
     expect(faixas().map((f) => f.querySelector("h2")!.textContent)).toEqual(["loja (CTO), cto-loja", "loja (CTO), cto-loja-2"]);
-    expect(botao("Terminal: loja (CTO), cto-loja-2")).toBeTruthy();
+    expect(botao("Abrir terminal: loja (CTO), cto-loja-2")).toBeTruthy();
   });
 
   test("um líder numa worktree tem na faixa e no terminal o nome que o menu e Times mostram", async () => {
@@ -94,16 +94,31 @@ describe("a faixa", () => {
     expect(faixas().map((f) => f.querySelector("h2")!.textContent)).toEqual(["loja (CTO)"]);
     const menu = within(screen.getByRole("navigation", { name: "Menu" }));
     expect(within(menu.getByRole("list", { name: "Times" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["loja, CTO, rodando"]);
-    await clicar(/^(Abrir t|T)erminal: loja \(CTO\)$/);
+    await clicar(/^Abrir terminal: loja \(CTO\)$/);
     expect(document.querySelector(".terminal .cabecalho span")!.textContent).toBe("loja (CTO)");
     await noMenu(/^Times/);
     expect(screen.getByRole("heading", { name: "loja (CTO)" })).toBeTruthy();
   });
 
+  test("o estado do líder vem com a palavra líder, que não se repete em líder fechado", async () => {
+    const { emitir } = await montar({ terminais: [cto({ status: "idle" })], runs: [vitrine] });
+    const alto = () => faixas()[0].querySelector(".nome-time")!.textContent;
+    expect(alto()).toBe("loja (CTO)líderparado1 falhou");
+    await emitir("terminais", [front]);
+    expect(alto()).toBe("loja (CTO)líder fechado1 trabalhando");
+  });
+
+  test("uma etapa chamada Avulsos e a coluna dos avulsos convivem", async () => {
+    const erros = vi.spyOn(console, "error").mockImplementation(() => {});
+    await montar({ terminais: [cto(), vivo("ajudante")], papeis: papeisLidos([papeisDoTime({ Avulsos: ["back"] })]) });
+    expect(etapas()).toEqual(["Avulsos: Back, parado", "Avulsos: ajudantetrabalhando, há 12 min"]);
+    expect(erros).not.toHaveBeenCalled();
+  });
+
   test("os avulsos ficam numa última coluna, com o nome do terminal", async () => {
     await montar({ terminais: [cto(), vivo("ajudante")] });
     expect(etapas().pop()).toBe("Avulsos: ajudantetrabalhando, há 12 min");
-    await clicar("Terminal: ajudante, loja (CTO)");
+    await clicar("Abrir terminal: ajudante, loja (CTO)");
     expect(abertas()).toContain("Terminal: ajudante");
   });
 
@@ -112,7 +127,8 @@ describe("a faixa", () => {
     expect(mapa().queryByRole("region", { name: "Time não identificado" })).toBeNull();
     await emitir("terminais", [cto(), vivo("sopa-front-claude", "working", { parent: null, cwd: JARDIM })]);
     expect(faixa("Time não identificado").getByRole("list", { name: "Papéis" }).textContent).toBe("Frontsopatrabalhando, há 12 min");
-    await clicar("Terminal: Front, sopa, Time não identificado");
+    expect(faixa("Time não identificado").getByText("O Dux não conseguiu saber de que time eles são.")).toBeTruthy();
+    await clicar("Abrir terminal: Front, sopa, Time não identificado");
     expect(abertas()).toContain("Terminal: Front, sopa");
   });
 
@@ -134,17 +150,17 @@ describe("a faixa", () => {
     await montar({ terminais: [vivo("vitrine-front-claude")], runs: [vitrine] });
     expect(faixa("loja (CTO)").getByText("líder fechado")).toBeTruthy();
     semBotao(/: loja \(CTO\)$/);
-    expect(botao("Terminal: Front, Trocar a vitrine, loja (CTO)")).toBeTruthy();
+    expect(botao("Abrir terminal: Front, Trocar a vitrine, loja (CTO)")).toBeTruthy();
   });
 });
 
 describe("os cliques", () => {
-  test("Terminal abre o do líder; se ele espera a pessoa, o botão leva ao pedido", async () => {
+  test("Abrir terminal abre o do líder; se ele espera a pessoa, o botão leva ao pedido", async () => {
     const { emitir } = await montar();
-    await clicar("Terminal: loja (CTO)");
+    await clicar("Abrir terminal: loja (CTO)");
     expect(abertas()).toContain("Terminal: CTO, cto-loja");
     await emitir("terminais", [cto({ status: "blocked", status_ms: AGORA - 60_000, status_msg: "answer: Fecho a loja? (Sim · Não)", turn: 2 })]);
-    semBotao("Terminal: loja (CTO)");
+    semBotao("Abrir terminal: loja (CTO)");
     await clicar("Ver o que ele espera: loja (CTO)");
     expect((document.activeElement as HTMLElement).dataset.chave).toBe("t1");
   });
@@ -172,15 +188,31 @@ describe("os cliques", () => {
   test("sem cartão em Times, o nome da tarefa é só texto", async () => {
     await montar({ terminais: [cto(), vivo("sopa-front-claude")] });
     expect(mapa().getByText("sopa").closest("button")).toBeNull();
+    expect(mapa().getByText("sopa").title).toBe("sopa");
   });
 
   test("o papel abre o terminal dele; quem espera leva ao pedido; um parado e quem entregou não são botões", async () => {
     await montar(cena);
     for (const nome of [/PO/, /Segurança/, /Back/]) semBotao(nome);
-    await clicar("Terminal: Front, Trocar a vitrine, loja (CTO)");
+    await clicar("Abrir terminal: Front, Trocar a vitrine, loja (CTO)");
     expect(abertas()).toContain("Terminal: Front, Trocar a vitrine");
     await clicar("Ver o que ele espera: QA, Busca de produtos, loja (CTO)");
     expect((document.activeElement as HTMLElement).dataset.chave).toBe("busca-qa-claude");
+  });
+
+  test("o papel e a tarefa dizem, com o mouse em cima, o que cada clique abre", async () => {
+    const cha = vivo("cha-front-claude");
+    await montar({ ...cena, terminais: [...cena.terminais, cha], runs: [...cena.runs, tarefa("cha", [papel("front")])] });
+    const daCaixa = mapa().getAllByRole("button").filter((b) => b.closest(".caixa"));
+    expect(daCaixa.map((b) => b.title)).toEqual([
+      // Com duas tarefas, o título diz de qual é o terminal.
+      "Abrir terminal: Front, cha, loja (CTO)", "Ver em Times: cha, loja (CTO)", "Ver em Times: Trocar a vitrine, loja (CTO)",
+      "Ver o que ele espera: QA, Busca de produtos, loja (CTO)", "Ver em Times: Busca de produtos, loja (CTO)",
+    ]);
+    for (const b of daCaixa) {
+      expect(b.title).toBe(b.getAttribute("aria-label"));
+      expect(b.querySelector("[title]")).toBeNull();
+    }
   });
 
   test("com uma falha na primeira linha, o papel abre o terminal de quem trabalha", async () => {
@@ -188,7 +220,7 @@ describe("os cliques", () => {
     const runs = [vitrine, tarefa("busca", [entregou("front", { phase: "Revisão", verdict: "REPROVADO" })])];
     await montar({ terminais, runs });
     expect(etapas()[1]).toContain("Frontbuscafalhou, reprovouTrocar a vitrinetrabalhando");
-    await clicar(/^Terminal: Front/);
+    await clicar(/^Abrir terminal: Front/);
     expect(abertas()).toContain("Terminal: Front, Trocar a vitrine");
   });
 
@@ -198,7 +230,7 @@ describe("os cliques", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Responder depois/ })); });
     await noMenu("Mapa");
     expect(etapas()[2]).toContain("espera você");
-    await clicar("Terminal: QA, Busca de produtos, loja (CTO)");
+    await clicar("Abrir terminal: QA, Busca de produtos, loja (CTO)");
     expect(abertas()).toContain("Terminal: QA, Busca de produtos");
   });
 
@@ -307,6 +339,7 @@ describe("os avisos", () => {
 
   test("sem os papéis globais, um aviso no alto, e os do projeto continuam", async () => {
     await montar({ papeis: { ...papeisLidos([TIME]), erro_globais: "Não achei a pasta dos papéis globais do Herdr." } });
+    expect(within(mapa().getByRole("alert")).getByText("Não deu para ler os papéis que valem para vários times")).toBeTruthy();
     expect(within(mapa().getByRole("alert")).getByText("Não achei a pasta dos papéis globais do Herdr.")).toBeTruthy();
     expect(faixa("loja (CTO)").queryByRole("alert")).toBeNull();
     expect(etapas()).toHaveLength(3);
@@ -323,10 +356,11 @@ describe("os avisos", () => {
     const { emitir } = await montar(cena);
     await emitir("conexao", { ok: false, erro: "O Herdr fechou." });
     expect(within(mapa().getByRole("alert")).getByText("Sem conexão com o Herdr")).toBeTruthy();
+    expect(texto()).toContain("As perguntas dos agentes voltam quando a conexão voltar.");
     expect(texto()).toContain("O estado dos agentes é o último que se sabia.");
     expect(etapas()).toHaveLength(3);
     // Os pedidos somem sem conexão: o papel que espera abre o terminal.
-    expect(botao("Terminal: QA, Busca de produtos, loja (CTO)")).toBeTruthy();
+    expect(botao("Abrir terminal: QA, Busca de produtos, loja (CTO)")).toBeTruthy();
   });
 
   test("sem conexão desde o começo, não diz que não há times", async () => {
@@ -358,7 +392,7 @@ describe("os avisos", () => {
 describe("o foco", () => {
   test("uma faixa que chega ou sai não tira o foco de onde ele estava", async () => {
     const { emitir } = await montar(cena);
-    const alvo = botao("Terminal: Front, Trocar a vitrine, loja (CTO)");
+    const alvo = botao("Abrir terminal: Front, Trocar a vitrine, loja (CTO)");
     alvo.focus();
     const antes = cto({ address: "t0", name: "cto-horta", cwd: "C:/projetos/horta" });
     await emitir("terminais", [antes, daPadaria, ...cena.terminais]);
@@ -371,14 +405,14 @@ describe("o foco", () => {
 
   test("a faixa que tinha o foco saiu: ele vai para a vizinha, e não para um botão", async () => {
     const { emitir } = await montar({ terminais: [cto(), daPadaria] });
-    botao("Terminal: loja (CTO)").focus();
+    botao("Abrir terminal: loja (CTO)").focus();
     await emitir("terminais", [daPadaria]);
     expect(document.activeElement).toBe(mapa().getByRole("region", { name: "padaria (CTO)" }));
   });
 
   test("o papel que terminou deixa o foco na faixa dele", async () => {
     const { emitir } = await montar(cena);
-    botao("Terminal: Front, Trocar a vitrine, loja (CTO)").focus();
+    botao("Abrir terminal: Front, Trocar a vitrine, loja (CTO)").focus();
     await emitir("tarefas", { runs: [busca], lido_em: SEG });
     await emitir("terminais", [cto(), qa]);
     expect(document.activeElement).toBe(mapa().getByRole("region", { name: "loja (CTO)" }));

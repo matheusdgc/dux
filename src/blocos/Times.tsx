@@ -10,7 +10,7 @@ import { estadoTarefa, estadoVivo, type SituacaoTarefa } from "../regras/tarefas
 import { listaCortada, MAXIMO_DE_TAREFAS, nomeDoRun, podeTirar, resumo, type CartaoTime, type Time } from "../regras/times";
 import type { Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, lerDeNovo, Novo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, lerDeNovo, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
 import { Recusa, useCliqueCerto } from "./EsperandoVoce";
 import { Icone, type NomeDoIcone } from "./Icone";
 import { alvoDe } from "./registro";
@@ -235,7 +235,7 @@ export function Times({ api }: IDockviewPanelProps) {
         ))}
         {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
         {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
-        {conexao?.ok === false && <p>As perguntas dos agentes voltam quando a conexão voltar.</p>}
+        {conexao?.ok === false && <p>{PERGUNTAS_VOLTAM}</p>}
         {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
         {naoSalvou && <Aviso titulo="Não deu para marcar como visto. As entregas continuam aqui." erro={naoSalvou} />}
         {listaNaoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={listaNaoSalvou} />}

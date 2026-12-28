@@ -36,6 +36,14 @@
   --cor: var(--ruim);
 }
 
+/* Contorno por dentro, e não borda: na linha que quebra, ela empurraria as etapas. */
+.mapa .nome-time > .estado[data-estado="esperando você"] {
+  border-radius: var(--canto-menor);
+  outline: var(--anel) solid var(--destaque);
+  outline-offset: calc(-1 * var(--anel));
+  padding-inline: calc(var(--ponto) + var(--traco));
+}
+
 .mapa .time > p {
   margin-bottom: var(--e1);
 }
@@ -107,6 +115,11 @@
   margin-inline: 0;
   max-width: calc(16rem * var(--tamanho));
   padding: calc(var(--e1) / 2);
+}
+
+/* Dobra o contorno sem mexer em nada. */
+.elenco > .caixa[data-estado="esperando você"] {
+  outline: var(--traco) solid var(--cor);
 }
 
 /* Numa coluna em que não cabem duas, a caixa é da largura dela. */

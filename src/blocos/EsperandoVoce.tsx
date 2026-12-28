@@ -8,7 +8,7 @@ import { rotuloDoModelo } from "../regras/limites";
 import { donoDaSegurada } from "../regras/times";
 import type { Modelo } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, lerDeNovo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, lerDeNovo, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
 import { alvoDe, BLOCOS } from "./registro";
 
 const GRUPOS: [TipoEspera, string][] = [
@@ -340,7 +340,7 @@ export function EsperandoVoce({ api, embutido }: Pick<IDockviewPanelProps, "api"
         {!embutido && dux.conexao?.ok === false && (
           <>
             <Aviso titulo={SEM_CONEXAO} erro={dux.conexao.erro} tentar={lerDeNovo.conexao} />
-            <p>As perguntas dos agentes voltam quando a conexão voltar.</p>
+            <p>{PERGUNTAS_VOLTAM}</p>
           </>
         )}
         {!embutido && dux.erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={dux.erroTarefas} tentar={lerDeNovo.tarefas} />}
