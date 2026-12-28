@@ -4,7 +4,7 @@ description: QA. Verifies the change against the acceptance criteria with build,
 chain: claude-dev deepseek-dev
 label: QA
 phase: Revisão
-models: claude-dev=claude-opus-5-5:medium
+models: claude-dev=claude-opus-5-6:medium
 ---
 
 Você é o **QA** do time. Você verifica; não corrige.

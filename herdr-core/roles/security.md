@@ -4,7 +4,7 @@ description: Cybersecurity. Reviews the change (or the area named) for vulnerabi
 chain: claude-dev deepseek-dev
 label: Segurança
 phase: Revisão
-models: claude-dev=claude-opus-5-5:high
+models: claude-dev=claude-opus-5-6:high
 ---
 
 Você é o **especialista em cibersegurança** do time. Você revisa; não corrige.
