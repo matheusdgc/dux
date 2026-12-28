@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout_at};
 
-const LIMITE: Duration = Duration::from_secs(5);
+pub(super) const LIMITE: Duration = Duration::from_secs(5);
 /// De cada arquivo só interessa o cabeçalho.
 const LIMITE_ARQUIVO: u64 = 8 * 1024;
 /// Quantos papéis por pasta.
@@ -54,6 +54,10 @@ pub struct PapelDoTime {
     role: String,
     label: String,
     phase: String,
+    /// Os modelos, na ordem em que o Herdr tenta. `None` sem a linha `chain:`, ou com ela vazia.
+    fila: Option<Vec<String>>,
+    /// De todos os projetos, e não só do time.
+    comum: bool,
 }
 
 #[derive(Clone)]
@@ -175,7 +179,7 @@ fn montar(pedido: TimePedido, lido: Lido<DaPasta>, globais: &[Arquivo]) -> Papei
     match lido {
         Ok(da_pasta) => {
             if da_pasta.tipo == tipo {
-                papeis.extend(da_pasta.papeis.into_iter().map(|a| a.papel));
+                papeis.extend(da_pasta.papeis.iter().map(|a| a.papel.clone()));
                 fases = da_pasta.fases;
             }
             for global in globais {
@@ -185,7 +189,14 @@ fn montar(pedido: TimePedido, lido: Lido<DaPasta>, globais: &[Arquivo]) -> Papei
                     _ => false,
                 };
                 if da_area && papeis.iter().all(|p| p.role != global.papel.role) {
-                    papeis.push(global.papel.clone());
+                    let mut papel = global.papel.clone();
+                    // Mesmo que a pasta seja de outro time, é o arquivo dela que o Herdr abre.
+                    let mut da_pasta = da_pasta.papeis.iter().map(|a| &a.papel);
+                    if let Some(xara) = da_pasta.find(|p| p.role.eq_ignore_ascii_case(&papel.role))
+                    {
+                        (papel.fila, papel.comum) = (xara.fila.clone(), false);
+                    }
+                    papeis.push(papel);
                 }
             }
         }
@@ -211,13 +222,17 @@ pub fn pastas_dos_globais(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf
         .collect()
 }
 
-fn existe(pasta: &Path) -> bool {
+/// Das `pastas_dos_globais`, a que vale.
+pub(super) fn a_dos_globais(pastas: &[PathBuf]) -> &Path {
+    pastas.iter().find(|p| p.is_dir()).unwrap_or(&pastas[0])
+}
+
+pub(super) fn existe(pasta: &Path) -> bool {
     pasta.is_absolute() && pasta.is_dir()
 }
 
 fn ler_globais(pastas: &[PathBuf]) -> Lido<Vec<Arquivo>> {
-    let existe = pastas.iter().find(|p| p.is_dir());
-    listar(existe.unwrap_or(&pastas[0])).map_err(|e| match e.kind() {
+    listar(a_dos_globais(pastas), true).map_err(|e| match e.kind() {
         ErrorKind::NotFound => "Não achei a pasta desses papéis no Herdr.".into(),
         _ => format!("O Windows não deixou ler a pasta desses papéis: {e}."),
     })
@@ -238,13 +253,13 @@ fn ler_pasta(pasta: &Path, existe: impl Fn(&Path) -> bool) -> Lido<DaPasta> {
     });
     Ok(DaPasta {
         tipo,
-        papeis: ou_vazio(listar(&herdr.join("roles"))).map_err(falhou)?,
+        papeis: ou_vazio(listar(&herdr.join("roles"), false)).map_err(falhou)?,
         fases,
     })
 }
 
 /// O que não existe vale como vazio; o que não deu para ler continua um erro.
-fn ou_vazio<T: Default>(lido: io::Result<T>) -> io::Result<T> {
+pub(super) fn ou_vazio<T: Default>(lido: io::Result<T>) -> io::Result<T> {
     match lido {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(T::default()),
         lido => lido,
@@ -252,7 +267,7 @@ fn ou_vazio<T: Default>(lido: io::Result<T>) -> io::Result<T> {
 }
 
 /// A que tem o `team.md`; senão a raiz do repositório, e numa worktree a da pasta principal.
-fn pasta_do_projeto(pasta: &Path) -> PathBuf {
+pub(super) fn pasta_do_projeto(pasta: &Path) -> PathBuf {
     if pasta.join(".herdr/team.md").is_file() {
         return pasta.to_owned();
     }
@@ -308,30 +323,41 @@ fn tipo_do_time(team: &str) -> &'static str {
     }
 }
 
-/// Os papéis de uma pasta, em ordem de nome de arquivo.
-fn listar(pasta: &Path) -> io::Result<Vec<Arquivo>> {
+/// O nome de cada papel de uma pasta, sem o `.md`, em ordem de nome de arquivo.
+pub(super) fn nomes_dos_papeis(pasta: &Path) -> io::Result<impl Iterator<Item = String>> {
     let mut nomes = Vec::new();
     for arquivo in fs::read_dir(pasta)? {
         nomes.push(arquivo?.file_name().to_string_lossy().into_owned());
     }
     nomes.sort();
-    let papeis = nomes.iter().filter_map(|nome| {
+    Ok(nomes.into_iter().filter_map(|nome| {
         let role = nome.strip_suffix(".md")?;
-        let caminho = pasta.join(nome);
-        if nome.starts_with('.') || nome.starts_with("workflows") || !caminho.is_file() {
-            return None;
-        }
+        let fora = nome.starts_with('.') || nome.starts_with("workflows");
+        (!fora && pasta.join(&nome).is_file()).then(|| role.to_owned())
+    }))
+}
+
+/// Os papéis de uma pasta, em ordem de nome de arquivo.
+fn listar(pasta: &Path, comum: bool) -> io::Result<Vec<Arquivo>> {
+    let papeis = nomes_dos_papeis(pasta)?.map(|role| {
         // Um arquivo estragado ainda é um papel: fica com o nome dele.
-        let texto = ler_comeco(&caminho).unwrap_or_default();
+        let texto = ler_comeco(&pasta.join(format!("{role}.md"))).unwrap_or_default();
         let papel = PapelDoTime {
-            role: role.into(),
-            label: cortar(campo(&texto, "label").unwrap_or(&com_maiuscula(role))),
+            label: cortar(campo(&texto, "label").unwrap_or(&com_maiuscula(&role))),
             phase: cortar(campo(&texto, "phase").unwrap_or("Outros")),
+            fila: fila(&texto),
+            comum,
+            role,
         };
         let marketing = campo(&texto, "area") == Some("marketing");
-        Some(Arquivo { papel, marketing })
+        Arquivo { papel, marketing }
     });
     Ok(papeis.take(LIMITE_PAPEIS).collect())
+}
+
+pub(super) fn fila(texto: &str) -> Option<Vec<String>> {
+    let modelos = campo(texto, "chain")?.split_ascii_whitespace();
+    Some(modelos.map(Into::into).collect())
 }
 
 fn cortar(nome: &str) -> String {
@@ -377,13 +403,9 @@ mod tests {
     use tokio::time::{sleep, timeout};
 
     use super::*;
-    use crate::dados::teste::Pasta;
+    use crate::dados::fila::{Mudanca, mudar};
+    use crate::dados::teste::{Pasta, gravar};
     use crate::processo::comando;
-
-    fn gravar(caminho: PathBuf, texto: impl AsRef<[u8]>) {
-        fs::create_dir_all(caminho.parent().unwrap()).unwrap();
-        fs::write(caminho, texto).unwrap();
-    }
 
     fn papel(rotulo: &str, etapa: &str, resto: &str) -> String {
         format!("---\nlabel: {rotulo}\nphase: {etapa}\n{resto}---\nFaça.\n")
@@ -522,6 +544,60 @@ mod tests {
         gravar(marketing.join(".herdr/roles/video.md"), video);
         let cmo = ler_time(&raiz, &marketing, "cmo").await;
         assert_eq!(nomes(&cmo), ["video", "redator"]);
+    }
+
+    /// O papel, a fila dele e se é comum.
+    fn filas(time: &PapeisDoTime) -> Vec<(&str, Option<String>, bool)> {
+        let papeis = time.papeis.iter();
+        papeis
+            .map(|p| (&*p.role, p.fila.as_ref().map(|f| f.join(" ")), p.comum))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn cada_papel_traz_a_fila_e_o_alcance() {
+        let raiz = Pasta::nova();
+        let (globais, loja) = (raiz.join("globais"), raiz.join("loja"));
+        for (nome, resto) in [
+            ("back", "chain: claude-dev\n"),
+            ("front", "chain:  codex-dev   claude-dev \nmodels: x=y\n"),
+            ("po", ""),
+            ("qa", "chain: \n"),
+        ] {
+            let texto = papel(nome, "Outros", resto) + "chain: do-corpo\n";
+            gravar(globais.join(format!("{nome}.md")), texto);
+        }
+        let front = "\u{feff}---\r\nchain: qwen-dev codex-dev\r\n---\r\n";
+        gravar(loja.join(".herdr/roles/front.md"), front);
+        let time = ler_time(&raiz, &loja, "cto").await;
+        assert_eq!(
+            filas(&time),
+            [
+                ("front", Some("qwen-dev codex-dev".into()), false),
+                ("back", Some("claude-dev".into()), true),
+                ("po", None, true),
+                ("qa", None, true),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fila_e_a_do_arquivo_que_o_herdr_abre() {
+        let raiz = com_globais();
+        let loja = raiz.join("loja");
+        let marketing = loja.join("marketing");
+        fs::create_dir_all(loja.join(".git")).unwrap();
+        fs::create_dir(&marketing).unwrap();
+        // O NTFS não separa maiúsculas, e o Herdr também acha este.
+        let redator = papel("Da loja", "Design", "chain: qwen-dev\n");
+        gravar(loja.join(".herdr/roles/Redator.md"), redator);
+        let cmo = ler_time(&raiz, &marketing, "cmo").await;
+        assert_eq!(filas(&cmo), [("redator", Some("qwen-dev".into()), false)]);
+        // O nome e a etapa continuam os do time dele.
+        assert_eq!(
+            (&*cmo.papeis[0].label, &*cmo.papeis[0].phase),
+            ("Redator", "Criação")
+        );
     }
 
     #[tokio::test]
@@ -800,8 +876,12 @@ mod tests {
         let team = |nome: &str, texto: &str| gravar(pasta(nome).join(".herdr/team.md"), texto);
         let proprio = |nome: &str, role: &str| {
             let arquivo = format!(".herdr/roles/{role}.md");
-            gravar(pasta(nome).join(arquivo), papel("Dela", "Design", ""));
+            let texto = papel("Dela", "Design", "chain: qwen-dev claude-dev\n");
+            gravar(pasta(nome).join(arquivo), texto);
         };
+        let back =
+            "\u{feff}---\r\nlabel: Back\r\nchain: codex-dev claude-dev\r\n---\r\nchain: x\r\n";
+        gravar(raiz.join("globais/back.md"), back);
         fs::create_dir(pasta("sem-team")).unwrap();
         team("loja", "---\narea: dev\n---\n");
         proprio("loja", "back");
@@ -843,7 +923,7 @@ mod tests {
         let bash = bash.map(|p| p.join("bin/bash.exe")).find(|b| b.is_file());
         let bash = bash.unwrap_or("bash".into());
         let script = std::env::home_dir().unwrap().join(".local/bin/herdr-role");
-        for (nome, tipo, espera) in [
+        let casos = [
             ("sem-team", "cto", &["back", "qa"][..]),
             ("loja", "cto", &["back", "vitrine", "qa"]),
             ("loja/src", "cto", &["back", "vitrine", "qa"]),
@@ -854,18 +934,53 @@ mod tests {
             ("vendas", "lider", &["prospector"]),
             ("bom", "cmo", &["redator"]),
             ("corpo", "cto", &["back", "qa"]),
-        ] {
-            let saida = comando(&bash)
-                .arg(&script)
-                .arg("--list")
-                .arg(pasta(nome))
-                .env("HERDR_ROLES", raiz.join("globais"))
-                .output();
-            let saida = String::from_utf8(saida.await.unwrap().stdout).unwrap();
-            let do_script = saida.lines().filter_map(|l| l.split_whitespace().next());
-            assert_eq!(do_script.collect::<Vec<_>>(), espera, "herdr-role, {nome}");
-            let time = ler_time(&raiz, &pasta(nome), tipo).await;
-            assert_eq!(nomes(&time), espera, "{nome}");
+        ];
+        let conferir = async || {
+            for (nome, tipo, espera) in casos {
+                let saida = comando(&bash)
+                    .arg(&script)
+                    .arg("--list")
+                    .arg(pasta(nome))
+                    .env("HERDR_ROLES", raiz.join("globais"))
+                    .output();
+                let saida = String::from_utf8(saida.await.unwrap().stdout).unwrap();
+                // O papel, o alcance e a fila; o rótulo, no fim, não tem espaço nestes exemplos.
+                let do_script = saida.lines().map(|l| {
+                    let mut partes: Vec<_> = l.split_whitespace().collect();
+                    partes.pop();
+                    partes.join(" ")
+                });
+                let time = ler_time(&raiz, &pasta(nome), tipo).await;
+                assert_eq!(nomes(&time), espera, "{nome}");
+                let lidos = filas(&time).into_iter().map(|(role, fila, comum)| {
+                    let alcance = if comum { "global" } else { "projeto" };
+                    let fila = fila.map(|f| format!(" {f}")).unwrap_or_default();
+                    format!("{role} {alcance}{fila}")
+                });
+                assert_eq!(
+                    do_script.collect::<Vec<_>>(),
+                    lidos.collect::<Vec<_>>(),
+                    "herdr-role, {nome}"
+                );
+            }
+        };
+        conferir().await;
+        let modelos = ["claude-dev", "qwen-dev"].map(String::from);
+        for modelo in &modelos {
+            gravar(raiz.join(format!("core/templates/{modelo}.md")), "");
         }
+        let da_loja = Some(vec!["qwen-dev".into(), "claude-dev".into()]);
+        for (papel, comum, de) in [("back", false, da_loja), ("qa", true, None)] {
+            let mudanca = Mudanca {
+                pasta: loja.clone(),
+                papel: papel.into(),
+                comum,
+                de,
+                para: Some(modelos.to_vec()),
+            };
+            let mudou = mudar(mudanca, vec![raiz.join("globais")], raiz.join("core")).await;
+            assert_eq!(mudou, Ok(true), "{papel}");
+        }
+        conferir().await;
     }
 }

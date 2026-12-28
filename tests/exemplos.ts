@@ -45,7 +45,7 @@ export const pedido = (p: Partial<PedidoDaCentral> = {}): PedidoDaCentral => ({
 /** Os papéis do CTO da loja, por etapa. */
 export const papeisDoTime = (etapas: Record<string, string[]>, p: Partial<PapeisDoTime> = {}): PapeisDoTime => ({
   pasta: "C:/projetos/loja", tipo: "cto", fases: null, erro: null,
-  papeis: Object.entries(etapas).flatMap(([phase, roles]) => roles.map((role) => ({ role, label: ROLE[role] ?? role, phase }))), ...p,
+  papeis: Object.entries(etapas).flatMap(([phase, roles]) => roles.map((role) => ({ role, label: ROLE[role] ?? role, phase, fila: ["claude-dev"], comum: true }))), ...p,
 });
 
 export const papeisLidos = (times: PapeisDoTime[] = [], principais: Record<string, string> = {}): PapeisLidos => ({ times, principais, erro_globais: null });

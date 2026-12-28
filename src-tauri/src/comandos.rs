@@ -15,11 +15,12 @@ use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 use tokio::time::sleep;
 
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
+use crate::dados::fila::{self, Mudanca};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
 use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
 use crate::dados::projetos::devolver;
 use crate::dados::scripts::{self, Escolha};
-use crate::dados::{agora, agora_ms};
+use crate::dados::{agora, agora_ms, pasta_core};
 use crate::hc::ligacao::{Pedido, Resposta};
 use crate::hc::sessao::{Alvo, Fim, Sessoes};
 use crate::hc::terminais::Terminal;
@@ -558,6 +559,29 @@ fn relatorio(pastas: &[String], caminho: &Path) -> Result<String, String> {
 pub async fn papeis_dos_times(times: Vec<TimePedido>, pastas: Vec<String>) -> PapeisLidos {
     let globais = papeis::pastas_dos_globais(|v| std::env::var_os(v));
     papeis::ler(times, pastas, globais).await
+}
+
+/// Troca a fila de modelos de um papel, em todos os projetos se ele é `comum`: a tela só chama a partir de um
+/// clique. `de` e `comum` são o que ela mostrava: se não é mais assim, nada é gravado, e a resposta é `false`.
+/// Sem `para`, o papel volta a não ter fila.
+#[tauri::command]
+pub async fn mudar_fila(
+    pasta: String,
+    papel: String,
+    comum: bool,
+    de: Option<Vec<String>>,
+    para: Option<Vec<String>>,
+) -> Result<bool, String> {
+    let globais = papeis::pastas_dos_globais(|v| std::env::var_os(v));
+    let core = pasta_core(|v| std::env::var_os(v), None).unwrap_or_default();
+    let mudanca = Mudanca {
+        pasta,
+        papel,
+        comum,
+        de,
+        para,
+    };
+    fila::mudar(mudanca, globais, core).await
 }
 
 /// "Marcar como visto": a tela só chama a partir de um clique. `ate` é o `lido_em` das tarefas à

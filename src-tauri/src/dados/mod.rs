@@ -1,6 +1,7 @@
 //! O que a interface mostra além dos terminais: projetos, tarefas dos times e limites dos modelos.
 
 pub mod estado;
+pub mod fila;
 pub mod observador;
 pub mod papeis;
 pub mod pedidos;
@@ -9,7 +10,8 @@ pub mod scripts;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -194,6 +196,16 @@ pub fn pasta_core(
     core.map(PathBuf::from).or_else(padrao)
 }
 
+/// Se o Herdr abriria este modelo: tem o arquivo dele e não foi removido em Modelos do time. O `template`
+/// vira um caminho: quem chama já passou pelo `template_valido`.
+pub fn existe_modelo(core: &Path, template: &str) -> bool {
+    let lidos = fs::read(core.join("models.json")).unwrap_or_default();
+    let modelos: Value = serde_json::from_slice(&lidos).unwrap_or_default();
+    let nome = template.strip_suffix("-dev").unwrap_or(template);
+    let mut removidos = modelos["removidos"].as_array().into_iter().flatten();
+    core.join(format!("templates/{template}.md")).is_file() && removidos.all(|r| r != nome)
+}
+
 /// Onde ficam os arquivos do Dux. Numa versão de desenvolvimento, `DUX_DADOS` troca a pasta, para um
 /// teste não mexer nos da pessoa.
 pub fn pasta_dux(var: impl Fn(&str) -> Option<OsString>, config: PathBuf) -> PathBuf {
@@ -238,6 +250,11 @@ pub(crate) mod teste {
         }
     }
 
+    pub fn gravar(caminho: PathBuf, texto: impl AsRef<[u8]>) {
+        fs::create_dir_all(caminho.parent().unwrap()).unwrap();
+        fs::write(caminho, texto).unwrap();
+    }
+
     /// Um terminal vivo com os campos dados por cima.
     pub fn terminal(campos: Value) -> Terminal {
         let mut registro = json!({"address": "t1", "state": "live"});
@@ -252,14 +269,13 @@ pub(crate) mod teste {
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
-    use std::fs;
     use std::time::Duration;
 
     use serde_json::json;
     use tokio::time::{Instant, sleep, timeout};
 
     use super::observador::observar_pasta;
-    use super::teste::{Pasta, terminal};
+    use super::teste::{Pasta, gravar, terminal};
     use super::*;
 
     const SEGUNDO: Duration = Duration::from_secs(1);
@@ -651,6 +667,24 @@ else:
         );
         assert_eq!(com(&[], Some("/config")), Some("/config/herdr-core".into()));
         assert_eq!(com(&[], None), None);
+    }
+
+    #[test]
+    fn que_modelo_existe() {
+        let core = Pasta::nova();
+        for modelo in ["claude", "deepseek", "deepseek-pro"] {
+            gravar(core.join(format!("templates/{modelo}-dev.md")), "");
+        }
+        let existem = || {
+            let modelos = ["claude-dev", "deepseek-dev", "deepseek-pro-dev", "qwen-dev"];
+            modelos.map(|m| existe_modelo(&core, m))
+        };
+        // Sem o models.json, ou com ele estragado, nenhum foi removido, como no herdr-models.
+        assert_eq!(existem(), [true, true, true, false]);
+        gravar(core.join("models.json"), "{");
+        assert_eq!(existem(), [true, true, true, false]);
+        gravar(core.join("models.json"), r#"{"removidos": ["deepseek"]}"#);
+        assert_eq!(existem(), [true, false, true, false]);
     }
 
     #[test]

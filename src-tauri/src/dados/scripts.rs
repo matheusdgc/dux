@@ -235,7 +235,7 @@ fn terminal_valido(nome: &str) -> bool {
 }
 
 /// `^[a-z0-9][a-z0-9-]{0,60}$`
-fn template_valido(nome: &str) -> bool {
+pub(crate) fn template_valido(nome: &str) -> bool {
     let minuscula = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     nome.len() <= 61
         && nome.starts_with(minuscula)

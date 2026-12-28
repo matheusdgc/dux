@@ -99,18 +99,21 @@ pub fn salvar<T: Serialize>(caminho: &Path, valor: &T) -> io::Result<()> {
     trocar(caminho, &serde_json::to_vec_pretty(valor)?)
 }
 
-/// Grava num `.tmp` e renomeia: uma queda no meio não deixa um arquivo pela metade. Um chamador
-/// por vez, porque o `.tmp` é um só.
+/// Grava num `.tmp` e renomeia: uma queda no meio não deixa um arquivo pela metade. Se falhar, não
+/// sobra o `.tmp`. Um chamador por vez, porque ele é um só.
 pub fn trocar(caminho: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(pasta) = caminho.parent() {
         fs::create_dir_all(pasta)?;
     }
     let tmp = vizinho(caminho, ".tmp");
-    let mut arquivo = File::create(&tmp)?;
-    arquivo.write_all(bytes)?;
-    arquivo.sync_all()?;
-    drop(arquivo);
-    insistir(|| fs::rename(&tmp, caminho))
+    let gravar = || {
+        let mut arquivo = File::create(&tmp)?;
+        arquivo.write_all(bytes)?;
+        arquivo.sync_all()?;
+        drop(arquivo);
+        insistir(|| fs::rename(&tmp, caminho))
+    };
+    gravar().inspect_err(|_| _ = fs::remove_file(&tmp))
 }
 
 #[cfg(test)]
@@ -228,6 +231,18 @@ mod tests {
         let _preso = prender(&caminho, 1);
         assert!(carregar(&caminho).is_err());
         assert_eq!(fs::read(&caminho).unwrap(), b"{");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn gravar_que_falha_nao_deixa_rastro() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        fs::write(&caminho, "antes").unwrap();
+        let _preso = prender(&caminho, 1);
+        assert!(trocar(&caminho, b"depois").is_err());
+        assert_eq!(fs::read(&caminho).unwrap(), b"antes");
+        assert_eq!(fs::read_dir(&*pasta).unwrap().count(), 1, "sobrou o .tmp");
     }
 
     #[test]

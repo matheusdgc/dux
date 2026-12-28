@@ -186,6 +186,10 @@ export interface PapelDoTime {
   role: string;
   label: string;
   phase: string;
+  /** Os modelos, na ordem em que o Herdr tenta; `null` se o papel não tem uma fila própria. */
+  fila: string[] | null;
+  /** De todos os projetos, e não só do time. */
+  comum: boolean;
 }
 
 export interface PapeisDoTime extends TimePedido {
