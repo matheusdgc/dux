@@ -1,10 +1,10 @@
 /** Quem fica em cada faixa do Mapa, e em que estado. */
-import type { PapeisDoTime, PapeisLidos, Pendente, Run, Terminal } from "../tipos";
+import type { Papel, PapeisDoTime, PapeisLidos, Pendente, Run, Terminal } from "../tipos";
 import { lideresVivos, nomeDaTarefa, nomeDoTime, pastaDe, semEscolha, type ItemEspera } from "./espera";
-import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName } from "./painel";
+import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
-import { estadoVivo, type ContextoTarefa, type SituacaoTarefa } from "./tarefas";
-import { nomeDoRun, type Time } from "./times";
+import { dentro, estadoCartao, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
+import { listaCortada, nomeDoRun, type Time } from "./times";
 
 export type EstadoNoMapa = "esperando você" | "trabalhando" | "falhou" | "aguardando" | "entregou" | "parado";
 export interface Linha {
@@ -59,47 +59,40 @@ interface Equipe {
   lider?: Terminal;
   pedido: { pasta: string; tipo: string };
   pastas: string[];
-  /** Os papéis de cada cartão, os do mesmo juntos. */
-  cartoes: Parte[][];
-  linhas: { role: string; linha: Linha }[];
+  cartoes: Cartao[];
+  linhas: { role: string; linha: Linha; cartao?: Cartao }[];
   entregaram: Set<string>;
+  /** Os papéis das tarefas por terminar. */
+  emTarefa: Set<string>;
   avulsos: Linha[];
 }
-/** Um papel numa das tarefas de um cartão de um time. */
-interface Parte extends PapelDoCartao {
+interface Cartao {
   equipe: Equipe;
-  situacao: SituacaoTarefa & { run: Run };
+  runs: Run[];
   /** O nome da tarefa e a chave dela, como na `Linha`. */
   daTarefa: Pick<Linha, "texto" | "cartao">;
 }
+/** Um papel de uma das tarefas de um cartão. */
+interface Parte { cartao: Cartao; run: Run; papel: Papel }
 
 const pedidoDoLider = (t: Terminal) => ({ pasta: pastaDe(t), tipo: leaderType(t)! });
 const pedidoDoFechado = ({ pasta, projeto, nome }: Time) =>
   ({ pasta, tipo: ["cto", "cmo"].find((tipo) => nome === nomeDoTime(projeto, LEADERS[tipo])) ?? "lider" });
 
-function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[], all: Terminal[]): Equipe[] {
+function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[]): Equipe[] {
   function nova(e: Pick<Equipe, "chave" | "nome" | "lider" | "pedido">, dela: Time[]): Equipe {
-    const equipe: Equipe = { ...e, pastas: [e.pedido.pasta, ...dela.map((t) => t.pasta)], cartoes: [], linhas: [], entregaram: new Set(), avulsos: [] };
+    const equipe: Equipe = { ...e, pastas: [e.pedido.pasta, ...dela.map((t) => t.pasta)], cartoes: [], linhas: [], entregaram: new Set(), emTarefa: new Set(), avulsos: [] };
     // Os já vistos ficam escondidos em Times: não há o que abrir lá.
     const abrem = new Set(dela.flatMap((t) => t.cartoes));
     // A ordem de Times muda quando alguém passa a esperar; a do Mapa não pode.
     const cartoes = dela.flatMap((t) => [...t.cartoes, ...t.vistas]).sort((a, b) => alfabetica(a.chave, b.chave));
-    equipe.cartoes = cartoes.map((c) => papeisDe(c.runs, all).map((p) => ({
-      ...p, equipe, situacao: c.situacao, daTarefa: { texto: nomeDoRun(c.runs[0]), cartao: abrem.has(c) ? c.chave : undefined },
-    })));
+    equipe.cartoes = cartoes.map((c) => ({ equipe, runs: c.runs, daTarefa: { texto: nomeDoRun(c.runs[0]), cartao: abrem.has(c) ? c.chave : undefined } }));
     return equipe;
   }
   return [
     ...lideres.map(({ terminal: t, nome }) => nova({ chave: t.address, nome, lider: t, pedido: pedidoDoLider(t) }, times.filter((x) => x.lider?.address === t.address))),
     ...times.filter((t) => !t.lider).map((t) => nova({ chave: t.chave, nome: t.nome, pedido: pedidoDoFechado(t) }, [t])),
   ];
-}
-
-/** O primeiro líder na cadeia de quem abriu quem, vivo ou não. */
-function liderDe({ parent }: Terminal, all: Terminal[], passou: string[] = []): Terminal | undefined {
-  const dono = all.find((t) => t.address === parent);
-  if (!dono || passou.includes(dono.address)) return undefined;
-  return isCto(dono) ? dono : liderDe(dono, all, [...passou, dono.address]);
 }
 
 /** A única da pasta, ou do projeto a que ela pertence. */
@@ -109,95 +102,130 @@ function daPasta(cwd: string | null, equipes: Equipe[], principais: Record<strin
   return achadas.length === 1 ? achadas[0] : undefined;
 }
 
-/** De duas equipes, nenhuma: não há prova de qual é. Na mesma, vale a tarefa da pasta onde ele roda. */
-function umaSo(partes: Parte[], cwd?: string | null): Parte | undefined {
-  if (new Set(partes.map((p) => p.equipe)).size !== 1) return undefined;
-  return partes.find(({ run }) => cwd && [run.project, run.folder].map(norm).includes(norm(cwd))) ?? partes[0];
+const partesDe = (equipes: Equipe[]): Parte[] =>
+  equipes.flatMap((e) => e.cartoes).flatMap((cartao) => cartao.runs.flatMap((run) => run.roles.map((papel) => ({ cartao, run, papel }))));
+const pastasDe = ({ run }: Parte) => [run.project, run.folder].filter(Boolean);
+
+/** De duas equipes, nenhuma: não há prova de qual é. */
+const umaSo = (partes: Parte[]): Parte | undefined => (new Set(partes.map((p) => p.cartao.equipe)).size === 1 ? partes[0] : undefined);
+
+/** As da pasta mais funda em que `pasta` fica. */
+function maisFundas(partes: Parte[], pasta: string | null | undefined): Parte[] {
+  const fundo = (p: Parte) => Math.max(0, ...pastasDe(p).filter((de) => pasta && dentro(pasta, de)).map((de) => norm(de).length));
+  const maior = Math.max(0, ...partes.map(fundo));
+  return maior ? partes.filter((p) => fundo(p) === maior) : [];
 }
 
-const segura = (p: Pendente, { run, role }: Parte) => ["", ...knownAgents().map((a) => `-${a}`)].some((fim) => p.terminal === `${run.run}-${role}${fim}`);
-const nomeDoPapel = (role: string) => knownRoles()[role] ?? role;
+/** As tarefas de que um terminal pode ser: o nome dele diz uma, e nada diz que ele é de outro lugar. Vazia se ele não é de nenhuma; mais de uma se não dá para saber. */
+function tarefasDo(t: Terminal, comONome: Parte[], lider: Terminal | undefined, equipes: Equipe[], principal: string | undefined): Parte[] {
+  const { cwd } = t;
+  const times = equipes.flatMap((e) => e.pastas.filter((de) => cwd && de && dentro(cwd, de)).map((de) => ({ equipe: e, de })));
+  const doLider = (p: Parte) => !!lider && p.cartao.equipe.lider?.address === lider.address;
+  function daPastaDele(p: Parte) {
+    const pastas = pastasDe(p);
+    // Uma frente numa subpasta do projeto, e a tarefa fora dela.
+    if (times.some(({ equipe, de }) => equipe !== p.cartao.equipe && pastas.some((x) => dentro(de, x)) && !pastas.some((x) => dentro(x, de)))) return false;
+    return pastas.some((x) => (principal && dentro(principal, x))
+      || (cwd && dentro(cwd, x) && (!principal || norm(x) === norm(cwd) || dentro(x, principal))));
+  }
+  // O líder que delegou a tarefa e fechou também não aponta para outro lugar.
+  const semPista = (p: Parte) => !principal && !times.length && (!lider || lider.address === p.run.cto?.address);
+  const servem = comONome.filter((p) => doLider(p) || daPastaDele(p) || semPista(p));
+  const dele = servem.some(doLider) ? servem.filter(doLider) : servem;
+  return [maisFundas(dele, cwd), maisFundas(dele, principal), dele].find((x) => x.length) ?? [];
+}
 
-const partesDe = (equipes: Equipe[]) => equipes.flatMap((e) => e.cartoes.flat());
+const segura = (p: Pendente, run: Run, role: string) => ["", ...knownAgents().map((a) => `-${a}`)].some((fim) => p.terminal === `${run.run}-${role}${fim}`);
+const nomeDoPapel = (role: string) => knownRoles()[role] ?? role;
 const pedidoEm = (itens: ItemEspera[], chave?: string) => itens.find((i) => i.chave === chave)?.chave;
 
-/** Cada papel ou avulso que trabalha ou espera a pessoa, na equipe dele. Devolve os sem equipe. */
-function colocarTerminais(equipes: Equipe[], { runs, terminais, ctx, itens, papeis }: Dados): SemTime[] {
-  const semTime: SemTime[] = [], partes = partesDe(equipes);
+/** Cada papel ou avulso que trabalha ou espera a pessoa, na equipe dele. Devolve os sem equipe, e os terminais que têm o nome de uma tarefa de cada cartão sem ser dela. */
+function colocarTerminais(equipes: Equipe[], { runs, terminais, ctx, itens, papeis }: Dados): { semTime: SemTime[]; deFora: Map<Cartao, Set<Terminal>> } {
+  const semTime: SemTime[] = [], deFora = new Map<Cartao, Set<Terminal>>(), partes = partesDe(equipes);
   for (const t of terminais) {
-    const estado = estadoVivo(t, ctx.esperando);
-    if (t.state !== "live" || isCto(t) || estado === "parado") continue;
-    const linha: Omit<Linha, "texto"> = { estado, terminal: t, ...(estado === "trabalhando" ? { desde: t.created_ms ?? undefined } : { pedido: pedidoEm(itens, t.address) }) };
-    const donas = partes.filter((p) => p.vivo?.address === t.address);
-    // Um cartão reclama também o papel de um agente que `roleName` não conhece.
-    const papel = donas.length ? { role: donas[0].role, run: donas[0].run.run } : roleName(t.name);
+    if (t.state !== "live" || isCto(t)) continue;
     const lider = liderDe(t, terminais);
+    const comONome = partes.filter(({ run, papel }) => roleTerminals([t], run.run, [papel])[papel.role]);
+    const donas = tarefasDo(t, comONome, lider, equipes, t.cwd ? papeis?.principais[t.cwd] : undefined);
+    for (const { cartao } of comONome) {
+      if (!donas.some((p) => p.cartao === cartao)) deFora.set(cartao, (deFora.get(cartao) ?? new Set()).add(t));
+    }
+
+    const estado = estadoVivo(t, ctx.esperando);
+    if (estado === "parado") continue;
+    const linha: Omit<Linha, "texto"> = { estado, terminal: t, ...(estado === "trabalhando" ? { desde: t.created_ms ?? undefined } : { pedido: pedidoEm(itens, t.address) }) };
+    // Um cartão reconhece também o papel de um agente que `roleName` não conhece.
+    const papel = comONome.length ? { role: comONome[0].papel.role, run: comONome[0].run.run } : roleName(t.name);
     const doLider = lider && equipes.find((e) => e.lider?.address === lider.address);
     if (!papel) {
       // Sem quem o abriu, foi a pessoa, à mão.
       if (t.parent) (doLider?.avulsos ?? semTime).push({ ...linha, texto: t.name ?? t.address });
       continue;
     }
-    const dona = umaSo(donas, t.cwd);
-    const equipe = donas.length ? dona?.equipe : doLider ?? daPasta(t.cwd, equipes, papeis?.principais);
-    const daTarefa = dona?.daTarefa ?? { texto: nomeDaTarefa({ terminal: t, tarefa: papel.run }, runs) ?? papel.run };
-    if (equipe) equipe.linhas.push({ role: papel.role, linha: { ...linha, ...daTarefa } });
+    const cartao = umaSo(donas)?.cartao;
+    const equipe = donas.length ? cartao?.equipe : doLider ?? daPasta(t.cwd, equipes, papeis?.principais);
+    const daTarefa = cartao?.daTarefa ?? { texto: nomeDaTarefa({ terminal: t, tarefa: papel.run }, runs) ?? papel.run };
+    if (equipe) equipe.linhas.push({ role: papel.role, cartao, linha: { ...linha, ...daTarefa } });
     else semTime.push({ ...linha, ...daTarefa, papel: nomeDoPapel(papel.role) });
   }
-  return semTime;
+  return { semTime, deFora };
 }
 
 /** O mesmo para as tarefas que esperam a escolha de um modelo. */
-function colocarSeguradas(equipes: Equipe[], { ctx, itens }: Dados): SemTime[] {
-  const semTime: SemTime[] = [], partes = partesDe(equipes);
+function colocarSeguradas(equipes: Equipe[], { runs, ctx, itens }: Dados): SemTime[] {
+  // Com a lista cortada, outra tarefa com o mesmo nome pode estar de fora.
+  const semTime: SemTime[] = [], partes = listaCortada(runs) ? [] : partesDe(equipes);
   for (const p of ctx.pendentes.filter(semEscolha)) {
     const linha: Omit<Linha, "texto"> = { estado: "esperando você", pedido: pedidoEm(itens, `modelo:${p.terminal}`) };
-    const dona = umaSo(partes.filter((x) => segura(p, x)));
+    const dona = umaSo(partes.filter(({ run, papel }) => segura(p, run, papel.role)));
     // O nome pode vir sem o agente, que `roleName` exige.
     const papel = roleName(p.terminal) ?? roleName(`${p.terminal}-claude`);
-    if (dona) dona.equipe.linhas.push({ role: dona.role, linha: { ...linha, ...dona.daTarefa } });
+    if (dona) dona.cartao.equipe.linhas.push({ role: dona.papel.role, cartao: dona.cartao, linha: { ...linha, ...dona.cartao.daTarefa } });
     else semTime.push({ ...linha, texto: papel?.run ?? p.terminal, papel: papel ? nomeDoPapel(papel.role) : undefined });
   }
   return semTime;
 }
 
-const terminou = ({ situacao: { estado } }: Parte) => estado === "Entregue" || estado === "Falhou";
-
-/** O que uma tarefa diz de um papel que nela não trabalha nem espera a pessoa. Nada: por ela, ele está livre. */
-function semTrabalhar(p: Parte, all: Terminal[], ctx: ContextoTarefa): { estado: "falhou" | "aguardando"; motivo: string } | "entregou" | undefined {
+/** O que uma tarefa diz de um papel que nela não trabalha nem espera a pessoa. Nada: por ela, ele está livre. `antiga`: há uma parte mais nova. */
+function semTrabalhar(p: PapelDoCartao, antiga: boolean, terminou: boolean, all: Terminal[], ctx: ContextoTarefa): { estado: "falhou" | "aguardando"; motivo: string } | "entregou" | undefined {
   const [cor, escrito] = faseDoPapel(p, all, ctx);
   if (cor === "espera" || cor === "roda") return undefined;
-  // Como em Times: o cartão já seguiu em frente.
-  const antiga = p.run.mtime < p.situacao.run.mtime;
   if (cor === "ruim" && !antiga) return { estado: "falhou", motivo: escrito };
-  if (terminou(p) || (antiga && (cor === "ruim" || p.papel.fresh))) return undefined;
+  if (terminou || (antiga && (cor === "ruim" || p.papel.fresh))) return undefined;
   if (cor === "ok") return "entregou";
-  const motivo = ctx.pendentes.some((x) => x.escolha === "esperar" && segura(x, p)) ? "esperando o limite voltar"
+  const motivo = ctx.pendentes.some((x) => x.escolha === "esperar" && segura(x, p.run, p.role)) ? "esperando o limite voltar"
     : p.run.refazendo?.quem.includes(p.role) ? "correção pedida"
     : p.vivo ? "aberto, sem trabalhar" : "ainda não começou";
   return { estado: "aguardando", motivo };
 }
 
 /** Quem falhou, aguarda ou entregou, numa tarefa em que não trabalha nem espera a pessoa. */
-function colocarOutros({ cartoes, linhas, entregaram }: Equipe, all: Terminal[], ctx: ContextoTarefa) {
-  for (const partes of cartoes) {
-    const escolhidas = umPorPapel(partes, all, ctx);
-    for (const p of partes.filter((x) => escolhidas.includes(x))) {
-      const diz = semTrabalhar(p, all, ctx);
+function colocarOutros({ cartoes, linhas, entregaram, emTarefa }: Equipe, deFora: Map<Cartao, Set<Terminal>>, terminais: Terminal[], ctx: ContextoTarefa) {
+  // De dois terminais do mesmo papel, `vivosDoRun` fica com o último: que seja o ocupado.
+  const ocupado = (t: Terminal) => Number(estadoVivo(t, ctx.esperando) !== "parado");
+  const emOrdem = [...terminais].sort((a, b) => ocupado(a) - ocupado(b));
+  for (const cartao of cartoes) {
+    const all = emOrdem.filter((t) => !deFora.get(cartao)?.has(t));
+    const { estado } = estadoCartao(cartao.runs, all, ctx), terminou = estado === "Entregue" || estado === "Falhou";
+    const maisNova = Math.max(...cartao.runs.map((r) => r.mtime));
+    for (const p of umPorPapel(papeisDe(cartao.runs, all), all, ctx)) {
+      if (!terminou) emTarefa.add(p.role);
+      if (linhas.some((l) => l.cartao === cartao && l.role === p.role)) continue;
+      const diz = semTrabalhar(p, p.run.mtime < maisNova, terminou, all, ctx);
       if (diz === "entregou") entregaram.add(p.role);
-      else if (diz) linhas.push({ role: p.role, linha: { ...diz, ...p.daTarefa, terminal: all.find((t) => t.address === p.vivo?.address) } });
+      else if (diz) linhas.push({ role: p.role, cartao, linha: { ...diz, ...cartao.daTarefa, terminal: all.find((t) => t.address === p.vivo?.address) } });
     }
   }
 }
 
 /** Os papéis da lista do time e, no fim de cada etapa, os que só as tarefas trazem. */
-function etapasDe({ cartoes, linhas, entregaram }: Equipe, lido: PapeisDoTime | undefined): Etapa[] {
-  const lista = lido?.papeis ?? [], partes = cartoes.flat();
-  const extras = new Set([...partes.filter((p) => !terminou(p)), ...linhas].map((x) => x.role).sort(alfabetica));
+function etapasDe({ cartoes, linhas, entregaram, emTarefa }: Equipe, lido: PapeisDoTime | undefined): Etapa[] {
+  const lista = lido?.papeis ?? [], dasTarefas = cartoes.flatMap((c) => c.runs).flatMap((r) => r.roles);
+  const extras = new Set([...emTarefa, ...linhas.map((x) => x.role)].sort(alfabetica));
   lista.forEach((x) => extras.delete(x.role));
   const todos = [...lista, ...[...extras].map((role) => {
-    const parte = partes.find((p) => p.role === role);
-    return { role, label: parte ? roleLabel(parte.papel) : nomeDoPapel(role), phase: parte?.phase };
+    const papel = dasTarefas.find((x) => x.role === role);
+    return { role, label: papel ? roleLabel(papel) : nomeDoPapel(role), phase: papel?.phase };
   })];
   return phases(todos, [], lido?.fases ?? []).map(([nome, da]) => {
     const papeis = da.map(({ role, label }): PapelNoMapa => {
@@ -219,15 +247,16 @@ function resumir(todos: { estado: EstadoNoMapa }[], lido: PapeisDoTime | undefin
 
 export function mapa(d: Dados): Mapa {
   const { terminais, ctx, itens, papeis } = d;
-  const equipes = equipesDe(d.times, d.lideres, terminais);
-  const semTime = ordenar([...colocarTerminais(equipes, d), ...colocarSeguradas(equipes, d)]);
+  const equipes = equipesDe(d.times, d.lideres);
+  const { semTime, deFora } = colocarTerminais(equipes, d);
+  semTime.push(...colocarSeguradas(equipes, d));
   // Antes de `colocarOutros`: num time de líder fechado, uma falha ou uma espera não bastam.
   const visiveis = equipes.filter((e) => e.lider || e.linhas.length);
 
   const abriu = (e: Equipe) => e.lider?.created_ms ?? Infinity;
   visiveis.sort((a, b) => alfabetica(a.nome, b.nome) || abriu(a) - abriu(b) || alfabetica(a.chave, b.chave));
   const faixas = visiveis.map((e): Faixa => {
-    colocarOutros(e, terminais, ctx);
+    colocarOutros(e, deFora, terminais, ctx);
     const { chave, nome, lider } = e, avulsos = ordenar(e.avulsos);
     const lido = papeis?.times.find((t) => t.pasta === e.pedido.pasta && t.tipo === e.pedido.tipo);
     const etapas = etapasDe(e, lido);
@@ -242,7 +271,7 @@ export function mapa(d: Dados): Mapa {
       erro: lido?.erro ?? undefined,
     };
   });
-  return { faixas, semTime, fechados: equipes.length - visiveis.length };
+  return { faixas, semTime: ordenar(semTime), fechados: equipes.length - visiveis.length };
 }
 
 /** O que pedir ao `papeis_dos_times`: um por faixa, e o `cwd` de cada papel vivo. */

@@ -260,6 +260,12 @@ describe("vivosDoRun: duas tarefas de mesmo nome em projetos diferentes", () => 
     expect(ver({ cwd: "C:/projetos/loja" }), "aberto pelo CMO na pasta do projeto: sem prova").toBe(true);
     expect(ver({ cwd: MARKETING }, run({ ...daLoja, folder: `${MARKETING}/site` })), "a tarefa também fica na subpasta: sem prova").toBe(true);
   });
+  test("aberto por outro agente do líder: vale o líder", () => {
+    const back = vivo("forno-back-claude", "idle", { parent: "t9", cwd: PADARIA }), papel = front({ parent: back.address });
+    expect([acende(daLoja, ctoLoja, ctoPadaria, back, papel), acende(daPadaria, ctoLoja, ctoPadaria, back, papel)]).toEqual([false, true]);
+    const emCirculo = { ...back, parent: papel.address };
+    expect(acende(daLoja, ctoLoja, ctoPadaria, emCirculo, papel), "sem líder na cadeia").toBe(true);
+  });
   test("sem prova de que é de outro, acende nas duas", () => {
     const casos: [string, Terminal[]][] = [
       ["ninguém diz quem o abriu", [ctoLoja, ctoPadaria, front({ parent: null })]],

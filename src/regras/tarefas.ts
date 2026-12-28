@@ -1,7 +1,7 @@
 /** O estado de cada tarefa de um time e os cartões que a pessoa vê. */
 import type { Papel, Pendente, Run, Terminal } from "../tipos";
-import { lideresVivos, motivoDoPendente, motivoDoTerminal, pastaDe, semEscolha } from "./espera";
-import { failWord, knownAgents, norm, reworkLine, roleLabel, roleTerminals, verdictFails, type PapelVivo } from "./painel";
+import { motivoDoPendente, motivoDoTerminal, pastaDe, semEscolha } from "./espera";
+import { failWord, isCto, knownAgents, norm, reworkLine, roleLabel, roleTerminals, verdictFails, type PapelVivo } from "./painel";
 
 export type EstadoTarefa = "Rodando" | "Esperando você" | "Em revisão" | "Refazendo" | "Entregue" | "Falhou";
 
@@ -40,17 +40,23 @@ export const faltaResumo = (run: Run, estado: EstadoTarefa, lider: Terminal | un
   terminais !== null && estado === "Entregue" && run.resumo !== undefined && !run.resumo?.texto.trim() && (!lider || lider.status === "idle" || lider.status === "done");
 
 /** Uma pasta é a outra ou fica dentro dela. */
-const dentro = (pasta: string, de: string) => `${norm(pasta)}/`.startsWith(`${norm(de)}/`);
+export const dentro = (pasta: string, de: string) => `${norm(pasta)}/`.startsWith(`${norm(de)}/`);
+
+/** O primeiro líder na cadeia de quem abriu quem, vivo ou não. */
+export function liderDe({ parent }: Terminal, all: Terminal[], passou: string[] = []): Terminal | undefined {
+  const dono = all.find((t) => t.address === parent);
+  if (!dono || passou.includes(dono.address)) return undefined;
+  return isCto(dono) ? dono : liderDe(dono, all, [...passou, dono.address]);
+}
 
 /** `roleTerminals`, sem os que com certeza são de outro projeto: ele só olha o nome, e dois projetos podem ter uma tarefa de mesmo nome. */
 export function vivosDoRun(all: Terminal[], run: Run): Record<string, PapelVivo> {
   const pastas = [run.project, run.folder].map(norm).filter(Boolean);
-  const lideres = lideresVivos(all);
-  function deOutro({ parent, cwd }: Terminal) {
-    const lider = lideres.find((t) => t.address === parent);
-    const dele = lider && pastaDe(lider);
+  function deOutro(t: Terminal) {
+    const { cwd } = t, lider = liderDe(t, all);
+    const dele = lider?.state === "live" && pastaDe(lider);
     // Sem saber uma das pastas não há prova.
-    if (!dele || lider.address === run.cto?.address || !cwd || !pastas.length || pastas.includes(norm(dele))) return false;
+    if (!dele || lider?.address === run.cto?.address || !cwd || !pastas.length || pastas.includes(norm(dele))) return false;
     if (!pastas.some((p) => dentro(cwd, p))) return true;
     // O líder de uma frente numa subpasta, com o papel nela e a tarefa fora dela.
     return pastas.some((p) => dentro(dele, p)) && dentro(cwd, dele) && !!run.folder && !dentro(run.folder, dele);
