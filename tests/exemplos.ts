@@ -1,4 +1,5 @@
-import type { Destino, Envio, Mensagem, Papel, PedidoDaCentral, Pendente, Rodada, Run, Terminal } from "../src/tipos";
+import type { Destino, Envio, Mensagem, Papel, PapeisDoTime, PapeisLidos, PedidoDaCentral, Pendente, Rodada, Run, Terminal } from "../src/tipos";
+import { ROLE } from "../src/regras/painel";
 
 export const terminal = (t: Partial<Terminal> = {}): Terminal => ({
   address: "t1", name: null, template: null, state: "live", status: null, status_msg: null, status_kind: null, status_ms: null,
@@ -40,3 +41,11 @@ export const pedido = (p: Partial<PedidoDaCentral> = {}): PedidoDaCentral => ({
   id: "r8d3", criado: 1_000_000, destinos: [destino("r8d3")], mensagens: [mensagem(1, 1_000_000, ["r8d3"])],
   respostas: {}, resumos: {}, visto: 0, concluido: null, ...p,
 });
+
+/** Os papéis do CTO da loja, por etapa. */
+export const papeisDoTime = (etapas: Record<string, string[]>, p: Partial<PapeisDoTime> = {}): PapeisDoTime => ({
+  pasta: "C:/projetos/loja", tipo: "cto", fases: null, erro: null,
+  papeis: Object.entries(etapas).flatMap(([phase, roles]) => roles.map((role) => ({ role, label: ROLE[role] ?? role, phase }))), ...p,
+});
+
+export const papeisLidos = (times: PapeisDoTime[] = [], principais: Record<string, string> = {}): PapeisLidos => ({ times, principais, erro_globais: null });

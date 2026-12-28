@@ -1,0 +1,400 @@
+import { describe, expect, test } from "vitest";
+import { entregou, papeisDoTime, papeisLidos, papel, pendente, run, terminal } from "../../tests/exemplos";
+import type { Papel, PapeisLidos, Pendente, Run, Terminal } from "../tipos";
+import { esperando, lideresVivos, time } from "./espera";
+import { aLer, mapa, type Faixa, type Linha, type Mapa } from "./mapa";
+import { isCto, roleName } from "./painel";
+import { estadoVivo, type ContextoTarefa } from "./tarefas";
+import { times } from "./times";
+
+const AGORA = 100_000, DESDE = 50_000;
+const LOJA = "C:/projetos/loja", PADARIA = "C:/projetos/padaria", JARDIM = "C:/projetos/jardim";
+
+const cto = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", status: "working", ...t });
+const daPadaria = (t: Partial<Terminal> = {}) => cto({ address: "t2", name: "cto-padaria", cwd: PADARIA, ...t });
+/** Um terminal aberto pelo CTO da loja; o endereço é o nome. */
+const vivo = (name: string, status: string | null = "working", t: Partial<Terminal> = {}) => terminal({ address: name, name, status, parent: "t1", ...t });
+const tarefa = (nome: string, roles: Papel[], r: Partial<Run> = {}) =>
+  run({ run: nome, grupo: nome, mtime: AGORA - 500, roles, cto: { address: "t1", name: "cto-loja" }, ...r });
+const naPadaria = { folder: PADARIA, project: PADARIA, dir: `${PADARIA}/.herdr/runs/x`, cto: { address: "t2", name: "cto-padaria" } };
+const TIME = papeisLidos([papeisDoTime({ Produto: ["po"], Design: ["uiux"], Construção: ["back", "front"], Revisão: ["qa", "security"], Entrega: ["devops"] })]);
+
+interface Cena {
+  runs?: Run[];
+  all: Terminal[];
+  pendentes?: Pendente[];
+  papeis?: PapeisLidos | null;
+  /** Quem espera sem o status dizer. */
+  parados?: string[];
+  depois?: Record<string, number>;
+}
+/** Como o `useDux` monta tudo. */
+function entrada({ runs = [], all, pendentes = [], parados = [], depois = {} }: Cena) {
+  const travados = new Set(parados), projetos = runs.map((r) => r.project);
+  const lista = (adiados: Record<string, number>) => esperando(all, pendentes, travados, new Map(), new Map(), adiados, projetos);
+  const ctx: ContextoTarefa = { esperando: new Set([...parados, ...lista({}).flatMap((i) => i.terminal?.address ?? [])]), pendentes, agora: AGORA };
+  return {
+    times: times(runs, all, DESDE, ctx), runs, terminais: all, ctx, itens: lista(depois),
+    lideres: lideresVivos(all).map((t) => ({ terminal: t, nome: time(t, all, projetos) })),
+  };
+}
+const ver = (cena: Cena) => mapa({ ...entrada(cena), papeis: cena.papeis === undefined ? TIME : cena.papeis });
+
+const papeis = (f: Faixa) => f.etapas.flatMap((e) => e.papeis);
+const oPapel = (m: Mapa, role: string, faixa = 0) => papeis(m.faixas[faixa]).find((p) => p.role === role);
+/** "Front: trabalhando [Trocar a vitrine: trabalhando]" de quem não está parado. */
+const ocupados = (f: Faixa) => papeis(f).filter((p) => p.estado !== "parado")
+  .map((p) => `${p.nome}: ${p.linhas.map((l) => `${l.texto}, ${l.estado}`).join("; ") || p.estado}`);
+const nomes = (m: Mapa) => m.faixas.map((f) => f.nome);
+
+test("o desenho da spec: o time inteiro, na ordem do trabalho", () => {
+  const front = vivo("vitrine-front-claude", "working", { created_ms: 777 }), qa = vivo("busca-qa-claude", "blocked");
+  const vitrine = tarefa("vitrine", [entregou("back"), papel("front")], { objetivo: "Trocar a vitrine" });
+  const busca = tarefa("busca", [papel("qa", { phase: "Revisão" })], { objetivo: "Busca de produtos" });
+  const m = ver({ runs: [vitrine, busca], all: [cto(), front, qa] });
+  expect(m).toMatchObject({ semTime: [], fechados: 0 });
+  expect(m.faixas).toHaveLength(1);
+  const [f] = m.faixas;
+  expect(f).toMatchObject({ nome: "loja (CTO)", estado: "trabalhando", avulsos: [], resumo: "1 trabalhando, 1 esperando você" });
+  expect(f.lider?.address).toBe("t1");
+  expect(f.terminal).toBeUndefined();
+  expect(f.etapas.map((e) => [e.nome, e.estado, ...e.papeis.map((p) => `${p.nome}: ${p.estado}`)])).toEqual([
+    ["Produto", "parado", "PO: parado"],
+    ["Design", "parado", "UI/UX: parado"],
+    ["Construção", "trabalhando", "Back: entregou", "Front: trabalhando"],
+    ["Revisão", "esperando você", "QA: esperando você", "Segurança: parado"],
+    ["Entrega", "parado", "DevOps: parado"],
+  ]);
+  const [deVitrine, deBusca] = papeis(f).flatMap((p) => p.linhas);
+  expect(deVitrine).toEqual({ texto: "Trocar a vitrine", estado: "trabalhando", desde: 777, cartao: "c:/projetos/loja|vitrine", terminal: front });
+  expect(deBusca).toEqual({ texto: "Busca de produtos", estado: "esperando você", cartao: "c:/projetos/loja|busca", terminal: qa, pedido: "busca-qa-claude" });
+});
+
+describe("o estado de um papel", () => {
+  const front = (roles: Papel[], cena: Partial<Cena> = {}, r: Partial<Run> = {}) =>
+    oPapel(ver({ runs: [tarefa("login", roles, r)], all: [cto()], ...cena }), "front")!;
+  /** Mantém a tarefa em andamento. */
+  const outro = vivo("login-back-claude");
+
+  test("esperando você: o terminal parado numa pergunta, num erro ou num aviso", () => {
+    for (const status of ["blocked", "error", null]) {
+      const t = vivo("login-front-claude", status);
+      expect(front([papel("front")], { all: [cto(), t], parados: [t.address] }).linhas, String(status))
+        .toMatchObject([{ estado: "esperando você", terminal: t, pedido: t.address }]);
+    }
+  });
+  test("esperando você: a tarefa espera a escolha de um modelo", () => {
+    for (const terminal of ["login-front", "login-front-claude"]) {
+      const { estado, linhas } = front([papel("front")], { pendentes: [pendente({ terminal })] });
+      expect(estado).toBe("esperando você");
+      expect(linhas).toEqual([{ texto: "login", estado: "esperando você", cartao: "c:/projetos/loja|login", pedido: `modelo:${terminal}` }]);
+    }
+  });
+  test("deixado para depois, continua esperando, sem o pedido", () => {
+    const all = [cto(), vivo("login-front-claude", "blocked", { status_ms: 5 })];
+    const [{ chave, vez }] = entrada({ all }).itens;
+    const [linha] = front([papel("front")], { all, depois: { [chave]: vez! } }).linhas;
+    expect(linha.estado).toBe("esperando você");
+    expect(linha.pedido).toBeUndefined();
+  });
+  test("trabalhando, também quem reprovou e voltou", () => {
+    const all = [cto(), vivo("login-front-claude")];
+    expect(front([papel("front")], { all }).linhas).toMatchObject([{ estado: "trabalhando", desde: 1 }]);
+    expect(front([entregou("front", { phase: "Revisão", verdict: "REPROVADO" })], { all }).estado).toBe("trabalhando");
+  });
+  test("falhou: reprovou, bloqueou ou parou sem entregar", () => {
+    const linha = (p: Papel) => front([p]).linhas;
+    expect(linha(entregou("front", { verdict: "REPROVADO" }))).toMatchObject([{ estado: "falhou", motivo: "reprovou" }]);
+    expect(linha(entregou("front", { verdict: "BLOQUEIA" }))).toMatchObject([{ estado: "falhou", motivo: "bloqueou" }]);
+    expect(linha(papel("front"))).toMatchObject([{ estado: "falhou", motivo: "parou sem entregar" }]);
+  });
+  test("aguardando, com os quatro motivos", () => {
+    const motivo = (cena: Partial<Cena>, r: Partial<Run> = {}) => {
+      const { estado, linhas } = front([papel("front"), papel("back")], { all: [cto(), outro], ...cena }, r);
+      expect(estado).toBe("aguardando");
+      return linhas.map((l) => l.motivo);
+    };
+    const quieto = vivo("login-front-claude", "idle"), refazendo = { quem: ["front"], por: ["qa"] };
+    expect(motivo({ pendentes: [pendente({ escolha: "esperar" })] })).toEqual(["esperando o limite voltar"]);
+    expect(motivo({ all: [cto(), outro, quieto] }, { refazendo })).toEqual(["correção pedida"]);
+    expect(motivo({})).toEqual(["ainda não começou"]);
+    expect(motivo({ all: [cto(), outro, quieto] })).toEqual(["aberto, sem trabalhar"]);
+  });
+  test("quem reprovou na rodada anterior ainda tem o que entregar", () => {
+    const qa = entregou("front", { phase: "Revisão", verdict: "REPROVADO", verdict_old: true });
+    expect(front([qa, papel("back")], { all: [cto(), outro] })).toMatchObject({ estado: "aguardando", linhas: [{ motivo: "ainda não começou" }] });
+  });
+  test("entregou só enquanto a tarefa não termina", () => {
+    expect(front([entregou("front"), papel("back")], { all: [cto(), outro] })).toMatchObject({ estado: "entregou", linhas: [] });
+    expect(front([entregou("front")])).toMatchObject({ estado: "parado", linhas: [] });
+  });
+  test("parado: sem nenhuma tarefa", () => {
+    expect(front([papel("back")])).toEqual({ role: "front", nome: "Front", estado: "parado", linhas: [] });
+  });
+});
+
+describe("uma tarefa com continuação", () => {
+  const partes = (antiga: Papel[], nova: Papel[]) => [
+    tarefa("login", antiga, { objetivo: "Arrumar o login", mtime: AGORA - 900 }),
+    tarefa("login-fotos", nova, { grupo: "login", objetivo: "Fotos", mtime: AGORA - 500 }),
+  ];
+  test("quem trabalha nas duas partes tem as duas linhas, com o nome do cartão", () => {
+    const all = [cto(), vivo("login-front-claude"), vivo("login-fotos-front-claude")];
+    const { linhas } = oPapel(ver({ runs: partes([papel("front")], [papel("front")]), all }), "front")!;
+    expect(linhas.map((l) => [l.texto, l.terminal?.name])).toEqual([["Arrumar o login", "login-front-claude"], ["Arrumar o login", "login-fotos-front-claude"]]);
+  });
+  test("entrega e falha valem só as da parte mais nova", () => {
+    const antiga = [entregou("po"), entregou("qa", { verdict: "REPROVADO" })];
+    const all = [cto(), vivo("login-fotos-front-claude")];
+    expect(ocupados(ver({ runs: partes(antiga, [entregou("back"), papel("front")]), all }).faixas[0])).toEqual(["Back: entregou", "Front: Arrumar o login, trabalhando"]);
+    // A continuação entregue substitui a parte que falhou.
+    expect(ocupados(ver({ runs: partes(antiga, [entregou("back")]), all: [cto()] }).faixas[0])).toEqual([]);
+  });
+  test("quem trabalha numa entrega já vista aparece, sem o cartão, que não está à vista em Times", () => {
+    const runs = partes([papel("front"), entregou("qa", { verdict: "REPROVADO" })], [entregou("back")]).map((r) => ({ ...r, mtime: r.mtime - DESDE }));
+    const m = ver({ runs, all: [cto(), vivo("login-front-claude")] });
+    expect(oPapel(m, "front")!.linhas).toMatchObject([{ texto: "Arrumar o login", estado: "trabalhando" }]);
+    expect(oPapel(m, "front")!.linhas[0].cartao).toBeUndefined();
+  });
+});
+
+test("Front em três tarefas: uma linha por tarefa, a que espera primeiro", () => {
+  const runs = ["azul", "bolo", "cha"].map((n) => tarefa(n, [papel("front")]));
+  const { estado, linhas } = oPapel(ver({ runs, all: [cto(), vivo("azul-front-claude"), vivo("cha-front-claude", "blocked")] }), "front")!;
+  expect(estado).toBe("esperando você");
+  expect(linhas.map((l) => `${l.texto}: ${l.estado}`)).toEqual(["cha: esperando você", "azul: trabalhando", "bolo: falhou"]);
+});
+
+test("dois terminais do mesmo papel na mesma tarefa aparecem os dois", () => {
+  const m = ver({ runs: [tarefa("login", [papel("front")])], all: [cto(), vivo("login-front-claude"), vivo("login-front-deepseek")] });
+  expect(oPapel(m, "front")!.linhas.map((l) => l.terminal?.name).sort()).toEqual(["login-front-claude", "login-front-deepseek"]);
+});
+
+test("trabalhando e com outra tarefa segurada: as duas aparecem", () => {
+  const m = ver({ runs: [tarefa("login", [papel("front")])], all: [cto(), vivo("login-front-claude")], pendentes: [pendente()] });
+  expect(oPapel(m, "front")!.linhas.map((l) => [l.estado, l.terminal?.name])).toEqual([["esperando você", undefined], ["trabalhando", "login-front-claude"]]);
+});
+
+describe("as faixas", () => {
+  test("um líder com tarefas em duas pastas tem uma só", () => {
+    const runs = [tarefa("login", [papel("front")]), tarefa("forno", [papel("back")], { ...naPadaria, cto: { address: "t1" } })];
+    const m = ver({ runs, all: [cto(), vivo("login-front-claude"), vivo("forno-back-claude")] });
+    expect(nomes(m)).toEqual(["loja (CTO)"]);
+    expect(ocupados(m.faixas[0])).toEqual(["Back: forno, trabalhando", "Front: login, trabalhando"]);
+  });
+  test("com tarefas de mesmo nome nas duas pastas, vale a da pasta onde o papel roda", () => {
+    const runs = [tarefa("login", [papel("front")]), tarefa("login", [papel("front")], { ...naPadaria, objetivo: "Login do forno", cto: { address: "t1" } })];
+    const m = ver({ runs, all: [cto(), vivo("login-front-claude", "working", { cwd: PADARIA })] });
+    expect(ocupados(m.faixas[0])).toEqual(["Front: Login do forno, trabalhando"]);
+  });
+  test("dois CTOs no mesmo projeto: duas, com o terminal, na ordem em que abriram", () => {
+    const segundo = cto({ address: "t0", name: "cto-loja-2", created_ms: 9 });
+    const m = ver({ all: [segundo, daPadaria(), cto()] });
+    expect(m.faixas.map((f) => [f.nome, f.terminal])).toEqual([["loja (CTO)", "cto-loja"], ["loja (CTO)", "cto-loja-2"], ["padaria (CTO)", undefined]]);
+  });
+  test("a ordem não muda quando alguém passa a esperar", () => {
+    const runs = [tarefa("login", [papel("front")]), tarefa("forno", [papel("front")], naPadaria)];
+    const com = (status: string) => ver({ runs, all: [daPadaria(), cto(), vivo("login-front-claude"), vivo("forno-front-claude", status, { parent: "t2", cwd: PADARIA })] });
+    expect(nomes(com("working"))).toEqual(["loja (CTO)", "padaria (CTO)"]);
+    expect(nomes(com("blocked"))).toEqual(["loja (CTO)", "padaria (CTO)"]);
+    expect(com("blocked").faixas[1].resumo).toBe("1 esperando você");
+  });
+  test("o líder que espera a pessoa diz o pedido dele e não entra no resumo", () => {
+    const [f] = ver({ all: [cto({ status: "blocked" })] }).faixas;
+    expect(f).toMatchObject({ estado: "esperando você", pedido: "t1", resumo: "todos parados" });
+    expect(ver({ all: [cto()] }).faixas[0].pedido).toBeUndefined();
+  });
+  test("um time de líder fechado só aparece se alguém trabalha ou espera", () => {
+    const parada = tarefa("login", [papel("front")]), forno = tarefa("forno", [papel("back")], naPadaria);
+    const m = ver({ runs: [parada, forno], all: [vivo("forno-back-claude")] });
+    expect(m).toMatchObject({ fechados: 1, semTime: [] });
+    expect(m.faixas).toMatchObject([{ nome: "padaria (CTO)", estado: "líder fechado", resumo: "1 trabalhando" }]);
+    expect(m.faixas[0].lider).toBeUndefined();
+    expect(ver({ runs: [parada], all: [], pendentes: [pendente()] })).toMatchObject({ fechados: 0, faixas: [{ nome: "loja (CTO)" }] });
+  });
+  test("o resumo no plural, com as falhas", () => {
+    const runs = [tarefa("login", [papel("front"), papel("back")]), tarefa("busca", [papel("qa"), papel("po"), papel("uiux")])];
+    expect(ver({ runs, all: [cto(), vivo("busca-qa-claude"), vivo("ajuda-claude-2")] }).faixas[0].resumo).toBe("2 trabalhando, 2 falharam, 2 aguardando");
+  });
+});
+
+describe("quem não está na lista do time", () => {
+  test("um papel só da tarefa entra na etapa que ela diz, depois dos da lista", () => {
+    const runs = [tarefa("login", [papel("arte", { phase: "Design" }), papel("aba", { phase: "Design" }), papel("front")])];
+    const m = ver({ runs, all: [cto(), vivo("login-front-claude")] });
+    expect(m.faixas[0].etapas[1]).toMatchObject({ nome: "Design", papeis: [{ nome: "UI/UX" }, { nome: "Aba" }, { nome: "Arte", estado: "aguardando" }] });
+    expect(oPapel(ver({ runs: [tarefa("login", [entregou("arte")])], all: [cto()] }), "arte"), "a tarefa terminou").toBeUndefined();
+  });
+  test("o papel de uma tarefa fora da lista entra pelo líder que o abriu, com o nome curto", () => {
+    const { linhas } = oPapel(ver({ all: [daPadaria(), cto(), vivo("antiga-front-claude")] }), "front")!;
+    expect(linhas).toEqual([{ texto: "antiga", estado: "trabalhando", desde: 1, terminal: expect.objectContaining({ name: "antiga-front-claude" }) }]);
+  });
+  test("também quando quem o abriu foi outro agente do líder", () => {
+    const all = [cto(), daPadaria(), vivo("antiga-back-claude", "idle"), vivo("antiga-front-claude", "working", { parent: "antiga-back-claude", cwd: PADARIA })];
+    expect(ocupados(ver({ all }).faixas[0])).toEqual(["Front: antiga, trabalhando"]);
+  });
+  test("um papel com nome que o Dux não separa aparece na faixa, e o terminal dele também", () => {
+    const m = ver({ runs: [tarefa("r1", [papel("edicao-video")])], all: [cto(), vivo("r1-edicao-video-claude")] });
+    expect(oPapel(m, "edicao-video")).toBeDefined();
+    expect(papeis(m.faixas[0]).flatMap((p) => p.linhas).filter((l) => l.estado === "trabalhando").map((l) => l.terminal?.name)).toEqual(["r1-edicao-video-claude"]);
+  });
+});
+
+describe("depois de um reinício do Herdr, sem quem abriu", () => {
+  const ARVORE = "C:/worktrees/loja-1";
+  const solto = vivo("antiga-front-claude", "working", { parent: null, cwd: ARVORE });
+  const lidos = papeisLidos(TIME.times, { [ARVORE]: LOJA });
+  test("o papel numa worktree entra pela pasta", () => {
+    expect(ocupados(ver({ all: [cto(), daPadaria(), solto], papeis: lidos }).faixas[0])).toEqual(["Front: antiga, trabalhando"]);
+  });
+  test("o líder que o abriu fechou: vale a pasta também", () => {
+    const fechado = cto({ address: "t9", state: "finished" });
+    expect(ocupados(ver({ all: [fechado, cto(), { ...solto, parent: "t9" }], papeis: lidos }).faixas[0])).toEqual(["Front: antiga, trabalhando"]);
+  });
+  test("com dois times na pasta, ou sem saber de quem ela é, vai para o time não identificado", () => {
+    const cmo = cto({ address: "t3", name: "cmo-loja", template: "cmo" });
+    const semTime = [{ papel: "Front", texto: "antiga", estado: "trabalhando" }];
+    expect(ver({ all: [cto(), cmo, solto], papeis: lidos }).semTime).toMatchObject(semTime);
+    expect(ver({ all: [cto(), solto] }).semTime).toMatchObject(semTime);
+    // O CTO fechou e deixou uma tarefa: o CMO não é o único time da loja.
+    expect(ver({ runs: [tarefa("login", [entregou("back")])], all: [cmo, solto], papeis: lidos }).semTime).toMatchObject(semTime);
+  });
+  test("duas tarefas de mesmo nome: não se sabe de qual é, e ele não acende em nenhuma", () => {
+    const runs = [tarefa("login", [papel("front")]), tarefa("login", [papel("front")], naPadaria)];
+    const m = ver({ runs, all: [cto(), daPadaria(), vivo("login-front-claude", "working", { parent: null, cwd: null })] });
+    expect(m.semTime).toMatchObject([{ papel: "Front", texto: "login", estado: "trabalhando" }]);
+    expect(m.faixas.flatMap(ocupados)).toEqual([]);
+  });
+});
+
+test("uma segurada sem tarefa na lista, ou com duas, vai para o time não identificado com os dois nomes", () => {
+  const semTime = [{ papel: "Front", texto: "login", estado: "esperando você", pedido: "modelo:login-front" }];
+  const cena = { all: [cto(), daPadaria()], pendentes: [pendente()] };
+  expect(ver(cena).semTime).toEqual(semTime);
+  const m = ver({ ...cena, runs: [tarefa("login", [papel("front")]), tarefa("login", [papel("front")], naPadaria)] });
+  expect(m.semTime).toEqual(semTime);
+  expect(m.faixas.flatMap(ocupados)).toEqual([]);
+});
+
+test("avulsos: só enquanto trabalham ou esperam, com o nome do terminal; o que a pessoa abriu fica fora", () => {
+  const all = [
+    cto(), vivo("pesquisa"), vivo("ajuda", "blocked"), vivo("quieto", "idle"), vivo("servidor", "working", { parent: null }),
+    vivo("neto", "working", { parent: "quieto" }), vivo("orfao", "working", { parent: "sumiu" }),
+  ];
+  const m = ver({ all });
+  expect(m.faixas[0].avulsos.map((l) => `${l.texto}: ${l.estado}`)).toEqual(["ajuda: esperando você", "neto: trabalhando", "pesquisa: trabalhando"]);
+  expect(m.faixas[0].resumo).toBe("2 trabalhando, 1 esperando você");
+  expect(m.semTime).toMatchObject([{ texto: "orfao", estado: "trabalhando" }]);
+  expect(m.semTime[0].papel).toBeUndefined();
+});
+
+test("sem os papéis, a faixa mostra quem está em tarefas e não diz que estão todos parados", () => {
+  const cena = { runs: [tarefa("login", [papel("front")])], all: [cto(), vivo("login-front-claude")] };
+  const erro = "O disco deste time não respondeu.";
+  const comErro = papeisLidos([papeisDoTime({}, { erro })]);
+  expect(ver({ ...cena, papeis: comErro }).faixas[0].erro).toBe(erro);
+  for (const lidos of [null, comErro]) {
+    expect(ocupados(ver({ ...cena, papeis: lidos }).faixas[0])).toEqual(["Front: login, trabalhando"]);
+    expect(ver({ all: [cto()], papeis: lidos }).faixas[0]).toMatchObject({ etapas: [], resumo: "" });
+  }
+  expect(ver({ ...cena, papeis: null }).faixas[0].erro).toBeUndefined();
+});
+
+test("cada líder com os papéis do tipo dele, e a frente livre na ordem dela", () => {
+  const caixa = cto({ address: "t3", name: "lider-loja", template: "lider", labels: { "herdr.frente": "Finanças" } });
+  const lidos = papeisLidos([...TIME.times, papeisDoTime({ Conferência: ["fiscal"], Coleta: ["notas"] }, { tipo: "lider", fases: ["Coleta", "Conferência"] })]);
+  const m = ver({ all: [cto(), caixa], papeis: lidos });
+  expect(m.faixas.map((f) => [f.nome, f.etapas.map((e) => e.nome)])).toEqual([
+    ["loja (CTO)", ["Produto", "Design", "Construção", "Revisão", "Entrega"]], ["loja (Finanças)", ["Coleta", "Conferência"]],
+  ]);
+});
+
+test("aLer: um pedido por time e a pasta de cada papel vivo, sempre na mesma ordem", () => {
+  const cmo = daPadaria({ address: "t3", name: "cmo-padaria", template: "cmo", labels: { "herdr.project": PADARIA }, cwd: `${PADARIA}/src` });
+  const all = [cto(), cmo, cto({ address: "t4", name: "cto-loja-2" }), vivo("login-front-claude", "idle", { cwd: "C:/worktrees/loja-1" }), vivo("login-back-claude"),
+    vivo("login-qa-claude", "idle", { state: "finished", cwd: JARDIM }), vivo("pesquisa", "working", { cwd: JARDIM })];
+  const runs = [tarefa("login", [papel("front")]), tarefa("horta", [papel("front")], { project: JARDIM, folder: JARDIM, cto: { address: "t9", name: "cmo-jardim" } })];
+  const { times: lista } = entrada({ runs, all });
+  const espera = {
+    times: [{ pasta: JARDIM, tipo: "cmo" }, { pasta: LOJA, tipo: "cto" }, { pasta: PADARIA, tipo: "cmo" }],
+    pastas: [LOJA, "C:/worktrees/loja-1"],
+  };
+  expect(aLer(lista, all)).toEqual(espera);
+  expect(aLer([...lista].reverse(), [...all].reverse())).toEqual(espera);
+});
+
+describe("a regra geral", () => {
+  /** mulberry32: a mesma semente dá sempre a mesma cena. */
+  function sorteio(semente: number) {
+    const numero = () => {
+      semente = (semente + 0x6d2b79f5) | 0;
+      let n = Math.imul(semente ^ (semente >>> 15), 1 | semente);
+      n = (n + Math.imul(n ^ (n >>> 7), 61 | n)) ^ n;
+      return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+    };
+    const um = <X,>(lista: readonly X[]) => lista[Math.floor(numero() * lista.length)];
+    return { um, chance: (p: number) => numero() < p };
+  }
+  const PASTAS = [LOJA, PADARIA, JARDIM], ARVORE = "C:/worktrees/loja-1";
+  const TAREFAS = ["login", "login-fotos", "forno"], PAPEIS = ["front", "back", "qa", "arte"];
+
+  function cenaDe(semente: number): Cena {
+    const { um, chance } = sorteio(semente);
+    const lideres = Array.from({ length: 6 }, (_, i) => {
+      const tipo = um(["cto", "cto", "cmo", "lider"]);
+      return cto({ address: `t${i}`, name: `${tipo}-${i}`, template: tipo, cwd: um([...PASTAS, ARVORE]), state: um(["live", "live", "finished"]), status: um(["working", "idle", "blocked"]), created_ms: i });
+    });
+    const outros = Array.from({ length: 34 }, (_, i) => terminal({
+      address: `t${i + 6}`,
+      // "novo" não é um agente conhecido: um cartão ainda o reclama pelo nome.
+      name: chance(0.7) ? `${um(TAREFAS)}-${um(PAPEIS)}-${um(["claude", "deepseek", "novo"])}` : um([`avulso-${i}`, "r1-edicao-video-claude", null]),
+      state: chance(0.85) ? "live" : "finished", status: um(["working", "working", "blocked", "error", "idle", "done", null]),
+      parent: um([null, "sumiu", `t${i % 6}`, `t${i % 6}`, `t${6 + ((i * 7) % 34)}`]), cwd: um([...PASTAS, ARVORE, null]),
+    }));
+    const runs = Array.from({ length: 8 }, (_, i) => {
+      const nome = um(TAREFAS), project = um(PASTAS);
+      const roles = PAPEIS.filter(() => chance(0.6)).map((r) => (chance(0.5) ? papel(r) : entregou(r, { verdict: um([null, "REPROVADO", "APROVADO"]), verdict_old: chance(0.5) })));
+      return run({
+        run: nome, grupo: nome.split("-")[0], project, folder: chance(0.2) ? ARVORE : project, dir: `run-${i}`, mtime: um([10, AGORA - 900, AGORA - 5]) + i,
+        roles, cto: um([{}, null, { address: um(lideres).address }]), refazendo: chance(0.2) ? { quem: ["back"], por: ["qa"] } : null,
+      });
+    });
+    const pendentes = TAREFAS.flatMap((t) => PAPEIS.map((p) => `${t}-${p}`)).filter(() => chance(0.2)).map((nome) => pendente({ terminal: nome, escolha: um([null, null, "esperar"]) }));
+    const all = [...lideres, ...outros];
+    return {
+      runs, all, pendentes, parados: all.filter((t) => t.state === "live" && chance(0.1)).map((t) => t.address),
+      papeis: um([null, TIME, papeisLidos([papeisDoTime({}, { erro: "Não achei a pasta deste time." })], { [ARVORE]: LOJA })]),
+    };
+  }
+
+  test("todo papel, e todo avulso que alguém abriu, que trabalha ou espera está em um só lugar", () => {
+    const tiposVistos = new Set<string>();
+    for (let semente = 1; semente <= 60; semente++) {
+      const cena = cenaDe(semente), dados = entrada(cena), m = mapa({ ...dados, papeis: cena.papeis! });
+      const lugares: [string, Linha][] = [
+        ...m.faixas.flatMap((f) => [
+          ...f.etapas.flatMap((e) => e.papeis.flatMap((p) => p.linhas.map((l): [string, Linha] => [`${f.chave} > ${p.role}`, l]))),
+          ...f.avulsos.map((l): [string, Linha] => [`${f.chave} > avulsos`, l]),
+        ]),
+        ...m.semTime.map((l): [string, Linha] => ["time não identificado", l]),
+      ];
+      lugares.forEach(([onde]) => tiposVistos.add(onde.replace(/.*> (?!avulsos).*/, "papel").replace(/.*> /, "")));
+      for (const t of cena.all) {
+        const estado = estadoVivo(t, dados.ctx.esperando);
+        if (t.state !== "live" || isCto(t) || estado === "parado" || !(t.parent || roleName(t.name))) continue;
+        const dele = lugares.filter(([, l]) => l.terminal?.address === t.address);
+        expect(dele.map(([onde, l]) => `${onde}: ${l.estado}`), `semente ${semente}: ${t.name} (${t.address}) em ${dele.map(([onde]) => onde).join(" e ") || "lugar nenhum"}`)
+          .toEqual([expect.stringMatching(new RegExp(`: ${estado}$`))]);
+      }
+      for (const p of cena.pendentes!.filter((x) => !x.escolha)) {
+        const dela = lugares.filter(([, l]) => l.pedido === `modelo:${p.terminal}`).map(([onde]) => onde);
+        expect(dela, `semente ${semente}: a segurada ${p.terminal} em ${dela.join(" e ") || "lugar nenhum"}`).toHaveLength(1);
+      }
+      for (const f of m.faixas) {
+        const roles = papeis(f).map((p) => p.role);
+        expect(roles, `semente ${semente}: papel repetido em ${f.chave}`).toEqual([...new Set(roles)]);
+      }
+    }
+    expect([...tiposVistos].sort(), "as cenas passam por todos os lugares").toEqual(["avulsos", "papel", "time não identificado"]);
+  });
+});
