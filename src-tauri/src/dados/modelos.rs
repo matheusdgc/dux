@@ -16,7 +16,8 @@ use super::papeis::{LIMITE, campo, ler_comeco};
 use super::scripts::template_valido;
 use crate::processo::comando;
 
-const LIMITE_LOGIN: Duration = Duration::from_secs(10);
+/// Na primeira vez do dia, só abrir o `opencode` já passou de 10 s.
+const LIMITE_LOGIN: Duration = Duration::from_secs(30);
 
 #[derive(Default, Serialize)]
 pub struct Conferidos {
@@ -46,7 +47,7 @@ pub fn opencode() -> Vec<Command> {
     ]
 }
 
-/// Leva até 15 s: o disco e, só se há um provedor por conferir, o primeiro dos `programas` que existir.
+/// Leva até 35 s: o disco e, só se há um provedor por conferir, o primeiro dos `programas` que existir.
 pub async fn conferir(
     templates: Vec<String>,
     core: PathBuf,
@@ -348,7 +349,7 @@ mod tests {
 
     /// Com o relógio do tokio parado, o tempo passa na hora; o processo é de verdade.
     #[tokio::test(start_paused = true)]
-    async fn opencode_que_nao_volta_para_em_10_s() {
+    async fn opencode_que_nao_volta_para_em_30_s() {
         let pasta = Pasta::nova();
         let opencode = opencode_falso(&pasta, "time.sleep(60)");
         let inicio = tokio::time::Instant::now();
@@ -357,13 +358,13 @@ mod tests {
             while chamadas(&opencode).is_empty() {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            tokio::time::advance(Duration::from_secs(9)).await;
+            tokio::time::advance(Duration::from_secs(29)).await;
             tokio::time::advance(Duration::from_secs(2)).await;
         };
         let leitura = async { (com_login(rodar(&opencode)).await, inicio.elapsed()) };
         let ((lidos, passou), ()) = tokio::join!(leitura, espera);
         assert_eq!(lidos, None);
-        assert_eq!(passou, Duration::from_secs(11));
+        assert_eq!(passou, Duration::from_secs(31));
     }
 
     #[tokio::test]

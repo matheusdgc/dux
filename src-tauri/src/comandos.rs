@@ -585,7 +585,7 @@ pub async fn mudar_fila(
     fila::mudar(mudanca, globais, core).await
 }
 
-/// O que o Herdr confere em cada modelo antes de abri-lo, além da cota. Leva até 15 s se o disco ou o `opencode`
+/// O que o Herdr confere em cada modelo antes de abri-lo, além da cota. Leva até 35 s se o disco ou o `opencode`
 /// não respondem.
 #[tauri::command]
 pub async fn conferir_modelos(templates: Vec<String>) -> Conferidos {

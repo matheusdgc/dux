@@ -97,6 +97,7 @@ export function depoisDaTroca(fila: ModeloNaFila[]): string {
     const pausado = fila.find((m) => m.tipo === "pausado");
     return pausado ? `${ficou}. O Herdr pergunta antes de começar, porque o ${pausado.nome} está pausado.` : `${ficou}.`;
   }
+  if (segundo.tipo === "pausado") return `${ficou}. O Herdr pergunta antes de começar, porque ${primeiro.tipo === "pausado" ? `o ${primeiro.nome} e ele estão pausados` : "ele está pausado"}.`;
   const motivo = segundo.tipo === "sem saber" ? segundo.texto : `está ${segundo.tipo}`;
   const quem = fila.find((m) => m.assume);
   return `${ficou}${motivo && `, mas ${motivo}`}.${quem ? ` Quem assume agora é o ${quem.nome}.` : ""}`;

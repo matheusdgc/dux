@@ -212,7 +212,13 @@ describe("o que dizer depois da troca", () => {
   });
   test("o 2º não assume: o motivo, e quem assume", () => {
     expect(dizer([SEM_COTA, semana("claude", 85)])).toBe("Claude ficou em 2º, mas está perto do limite. Quem assume agora é o Antigravity.");
-    expect(dizer([SEM_COTA, semana("claude", 96)])).toBe("Claude ficou em 2º, mas está pausado.");
+  });
+  test("o 2º pausado: o Herdr pergunta por ele, e pelo 1º, se também está", () => {
+    const porEle = "Claude ficou em 2º. O Herdr pergunta antes de começar, porque ele está pausado.";
+    expect(dizer([SEM_COTA, semana("claude", 96)])).toBe(porEle);
+    // Mesmo com o 1º livre, ele confere a fila inteira antes.
+    expect(dizer([semana("claude", 96)])).toBe(porEle);
+    expect(dizer([semana("codex", 96), semana("claude", 96)])).toBe("Claude ficou em 2º. O Herdr pergunta antes de começar, porque o Codex e ele estão pausados.");
   });
   test("sem saber, nenhuma promessa", () => {
     expect(dizer([SEM_COTA], so("claude-dev", SEM_SABER))).toBe("Claude ficou em 2º, mas não deu para conferir o login.");

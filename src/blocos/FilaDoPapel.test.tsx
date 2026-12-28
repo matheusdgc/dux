@@ -106,6 +106,13 @@ describe("a fila aberta", () => {
     expect(secao().closest("section.time")).toBe(within(painel()).getByRole("region", { name: "loja (CTO)" }));
   });
 
+  test("o alcance vem logo abaixo do título, antes de qualquer botão que grava", async () => {
+    await montar();
+    await abrir();
+    expect([...secao().children].slice(0, 2).map((e) => e.textContent)).toEqual(["Modelos de FrontFechar", "Vale para todos os times, a partir da próxima tarefa."]);
+    expect(secao().lastElementChild!.textContent).toBe("Quem já está trabalhando ou esperando segue como está.");
+  });
+
   test("num papel do projeto, o alcance é só ele", async () => {
     await montar({ proprios: ["front"] });
     await abrir();
@@ -414,6 +421,17 @@ describe("Fazer o mesmo", () => {
     expect(fila().queryByText(/^Em arte/i)).toBeNull();
   });
 
+  test("só se o escolhido está livre, mesmo que outro pausado faça o Herdr perguntar", async () => {
+    const { limites } = await montar({ ...COM, usos: [...uso().filter((m) => m.nome !== "claude"), usoDe("claude", "Claude", 100)] });
+    await abrir();
+    await apertar(usar("Claude"));
+    expect(resultado()).toMatch(/^Claude ficou em 2º, mas está sem cota\./);
+    expect(soltos()).toEqual(["Fechar", "Desfazer"]);
+    await limites([...uso().filter((m) => m.nome !== "antigravity"), usoDe("antigravity", "Antigravity", 96)]);
+    expect(resultado()).toBe("Claude ficou em 2º. O Herdr pergunta antes de começar, porque o Antigravity está pausado.");
+    expect(oMesmo()).toBeTruthy();
+  });
+
   test("não aparece depois de Subir, nem se o 1º voltou", async () => {
     const { limites } = await montar(COM);
     await abrir();
@@ -496,11 +514,32 @@ describe("abrir, fechar e o foco", () => {
 });
 
 describe("o que não deu para saber", () => {
-  test("sem os limites, avisa, e só Subir e Acrescentar continuam", async () => {
+  const LENDO_LIMITES = "Lendo os limites…", SEM_LIMITES = "Não deu para ler os limites";
+  test("se a leitura dos limites falhou, avisa com Tentar de novo, e só Subir e Acrescentar continuam", async () => {
+    const { emitir, limites, de } = await montar({ usos: null });
+    await abrir();
+    // A primeira leitura ainda não chegou: não é uma falha.
+    expect(fila().getByText(LENDO_LIMITES)).toBeTruthy();
+    expect(fila().queryByRole("alert")).toBeNull();
+    await emitir("limites", { uso: null, pendentes: [], erro: "O herdr-uso não respondeu." });
+    expect(fila().queryByText(LENDO_LIMITES)).toBeNull();
+    expect(fila().getByRole("alert").textContent).toBe(`${SEM_LIMITES}O herdr-uso não respondeu.Tentar de novo`);
+    expect(listas()).toEqual([["1º Codex", "2º Antigravity Subir", "3º DeepSeek Subir", "4º Claude Subir"], ["Qwen3 Coder Acrescentar"]]);
+    const pedidos = de("tentar_de_novo").length;
+    await apertar(fila().getByRole("button", { name: `Tentar de novo: ${SEM_LIMITES}` }));
+    expect(de("tentar_de_novo").slice(pedidos)).toEqual([{ qual: "limites" }]);
+    await limites(uso());
+    expect(fila().queryByRole("alert")).toBeNull();
+    expect(secao().contains(document.activeElement)).toBe(true);
+    // Com uma leitura anterior, vale ela.
+    await emitir("limites", { uso: uso(), pendentes: [], erro: "O herdr-uso não respondeu." });
+    expect(fila().queryByRole("alert")).toBeNull();
+  });
+
+  test("um uso que não dá para entender não fica como se ainda lesse", async () => {
     await montar({ usos: {} });
     await abrir();
-    expect(fila().getByText("Não deu para saber os limites.")).toBeTruthy();
-    expect(listas()).toEqual([["1º Codex", "2º Antigravity Subir", "3º DeepSeek Subir", "4º Claude Subir"], ["Qwen3 Coder Acrescentar"]]);
+    expect(fila().getByRole("alert").textContent).toBe(`${SEM_LIMITES}Tentar de novo`);
   });
 
   test("sem os limites e com o 1º sem login, Usar no lugar aparece", async () => {

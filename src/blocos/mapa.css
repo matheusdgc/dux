@@ -118,6 +118,13 @@
   max-width: calc(100% + var(--e1) / 2 + var(--traco));
   min-height: 24px;
   padding: 0 calc(var(--e1) / 2);
+  /* Sem ele, o botão parece só um texto. */
+  text-decoration: underline var(--contorno);
+  text-underline-offset: 3px;
+}
+
+.bloco .elenco button[data-tipo][aria-expanded="true"] {
+  background: var(--sobre);
 }
 
 .bloco .elenco > .caixa > button[data-tipo] {
@@ -242,8 +249,8 @@
   margin-top: var(--e1);
 }
 
-/* O segundo é o alcance, que vale para tudo o que está em cima. */
-.fila > :is(h4, p:nth-last-child(2)) {
+/* O último vale para tudo o que está em cima. */
+.fila > :is(h4, p:last-child) {
   margin-top: var(--e2);
 }
 

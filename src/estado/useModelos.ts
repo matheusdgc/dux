@@ -29,7 +29,7 @@ export function useModelos(aVista: boolean, templates: string[]): Sabido & {
   const pedidos = useRef<string[] | null>(null);
   const usados = [...templates].sort().join(" ");
 
-  /** Pode levar 15 s: o que muda enquanto uma roda vai numa só, depois dela. */
+  /** Pode levar 35 s: o que muda enquanto uma roda vai numa só, depois dela. */
   const conferir = useCallback(async () => {
     const { aVista, templates } = atual.current;
     const quais = [...new Set([...templates, ...outros.current])];

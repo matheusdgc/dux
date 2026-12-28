@@ -130,8 +130,12 @@ fn conferir(para: &[String]) -> Result<(), String> {
     if para.is_empty() {
         return Err("A fila precisa de ao menos um modelo.".into());
     }
-    if !para.iter().all(|m| template_valido(m)) {
-        return Err("O nome do modelo não é válido.".into());
+    if let Some(torto) = para.iter().find(|m| !template_valido(m)) {
+        // O arquivo pode vir de um repositório baixado, com qualquer coisa no nome.
+        let nome: String = torto.chars().filter(|c| !c.is_control()).take(61).collect();
+        return Err(format!(
+            "O nome \"{nome}\" na fila não é válido. Corrija no arquivo do papel."
+        ));
     }
     if (1..para.len()).any(|i| para[..i].contains(&para[i])) {
         return Err("A fila tem um modelo repetido.".into());
@@ -455,10 +459,20 @@ mod tests {
             let motivo = format!("O modelo {novo} não existe mais.");
             recusou(&raiz, &troca, &motivo);
         }
-        for torto in ["../core/x", "Codex-dev", "a\nmodels:"] {
+        let comprido = "é".repeat(200);
+        for (torto, dito) in [
+            ("claude-dev,", "claude-dev,"),
+            ("../core/x", "../core/x"),
+            ("Codex-dev", "Codex-dev"),
+            // O que um terminal ou um leitor de tela obedeceria não volta.
+            ("a\n\u{1b}[31mmodels:", "a[31mmodels:"),
+            (&comprido, &"é".repeat(61)),
+        ] {
             let mut troca = mudanca(&raiz, de, "");
-            troca.para = Some(vec![torto.into()]);
-            recusou(&raiz, &troca, "O nome do modelo não é válido.");
+            troca.para = Some(vec!["codex-dev".into(), torto.into()]);
+            let motivo =
+                format!("O nome \"{dito}\" na fila não é válido. Corrija no arquivo do papel.");
+            recusou(&raiz, &troca, &motivo);
         }
     }
 

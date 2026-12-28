@@ -119,7 +119,7 @@ As seis formas de um papel:
 - Dentro da caixa, o anel de foco fica por dentro do botão, para não cobrir o texto de baixo.
 - "Mostrar modelos" e "Mostrar parados" ficam no alto, ligados de início. Quem está com a fila aberta fica à vista mesmo com os dois desligados.
 
-O modelo por onde a próxima tarefa do papel começa é um botão quieto embaixo do nome, em `--t-detalhe`, com 24 px de altura mínima e o texto alinhado ao do nome. Se o Herdr não começaria por ele agora, o motivo vem escrito: "Codex, sem cota". Com "Mostrar modelos" desligado, só aparecem os que têm motivo.
+O modelo por onde a próxima tarefa do papel começa é um botão quieto embaixo do nome, em `--t-detalhe`, com 24 px de altura mínima e o texto alinhado ao do nome. O sublinhado, em `--contorno` e a 3 px do texto, diz que ele abre; com a fila dele aberta, o fundo é `--sobre`. Se o Herdr não começaria por ele agora, o motivo vem escrito: "Codex, sem cota". Com "Mostrar modelos" desligado, só aparecem os que têm motivo.
 
 | Situação | No botão | Na fila aberta | Cor |
 |---|---|---|---|
@@ -130,12 +130,13 @@ O modelo por onde a próxima tarefa do papel começa é um botão quieto embaixo
 | Perto do limite | "perto do limite" | "perto do limite: fica por último" | `--tinta` |
 | Livre | só o nome | nada, ou "assume agora" | `--tinta-2` no botão, `--tinta` na fila |
 
-O que não deu para saber fica só com o nome no botão, e a fila aberta diz o que faltou, uma frase só, embaixo do título: "Conferindo os modelos…", "Não deu para conferir os modelos." com "Tentar de novo" ou, com todos conferidos, "Não deu para saber os limites.". É "sem cota", nunca "sem limite", que se lê também como ilimitado.
+O que não deu para saber fica só com o nome no botão, e a fila aberta diz o que faltou, uma coisa só, embaixo do alcance: "Conferindo os modelos…", "Não deu para conferir os modelos." com "Tentar de novo" ou, com todos conferidos, a leitura dos limites: "Lendo os limites…" até chegar a primeira e, se ela falhou, o mesmo aviso dos outros blocos, "Não deu para ler os limites", com "Tentar de novo". É "sem cota", nunca "sem limite", que se lê também como ilimitado.
 
 A fila aberta:
 
 - Uma por vez no Mapa, dentro da faixa, embaixo das etapas e na largura toda: `--cartao`, contorno `--borda` de `--traco`, canto `--canto-menor`, a `--e2` das etapas. Abre, fecha e muda na hora, sem animação.
+- O alcance ("Vale para todos os times, a partir da próxima tarefa.") vem logo abaixo do título, antes de qualquer botão que grava: numa janela baixa, os dois ficam à vista juntos.
 - Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 40 em na faixa, a situação e os botões descem para baixo do nome.
-- O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e "Fazer o mesmo em…". Depois vêm "Outros modelos" e, sempre por último, o alcance. As frases do resultado somem se a fila de que falam muda em outro lugar.
+- O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e, se o escolhido está livre, "Fazer o mesmo em…". Depois vêm "Outros modelos" e, por último, "Quem já está trabalhando ou esperando segue como está." As frases do resultado somem se a fila de que falam muda em outro lugar.
 - Os botões que gravam têm a trava de clique de Central e Times: o segundo de um clique duplo não vale, porque outra linha pode ter tomado o lugar. O teclado segue o foco e não espera.
 - O foco abre no título, segue a linha que mudou de lugar e volta ao botão do papel com "Fechar" ou Esc. O anel de uma linha cabe na folga entre ela e a vizinha.

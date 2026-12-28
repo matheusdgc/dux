@@ -1,10 +1,11 @@
 /** A fila de modelos de um papel, aberta dentro da faixa do time no Mapa. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { aGravar, depoisDaTroca, filaDe, mesmos, noLugar, semRepetir, subir, temMotivo, type ModeloNaFila } from "../regras/modelos";
+import { useDux } from "../estado/useDux";
 import type { useModelos } from "../estado/useModelos";
 import { iguais } from "../estado/usePapeisDosTimes";
 import type { Modelo, PapelDoTime } from "../tipos";
-import { Aviso, Botao } from "./comum";
+import { Aviso, Botao, lerDeNovo } from "./comum";
 
 /** Os cadastrados que não estão na fila. */
 const foraDela = (papel: PapelDoTime, modelos: Modelo[] | null) => (modelos ?? []).filter((m) => !m.removed && !semRepetir(papel.fila).includes(m.template)).map((m) => m.template);
@@ -47,6 +48,7 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
   mudar(papel: PapelDoTime, para: string[] | null): Promise<boolean>;
   fechar(): void;
 }) {
+  const { limites, erro } = useDux();
   const id = useId();
   const titulo = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -63,7 +65,8 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
   const outros = foraDela(papel, saber.modelos);
   const trocada = troca && filaDe(troca.fila, saber);
   const nomeDoEscolhido = trocada?.find((m) => m.template === troca!.escolhido)?.nome;
-  const irmaos = trocada && temMotivo(trocada[0]) ? mesmos(daFaixa, { ...papel, fila: troca!.fila }, troca!.escolhido) : [];
+  // Com o escolhido parado, a mesma troca não adiantaria nos outros.
+  const irmaos = trocada && temMotivo(trocada[0]) && trocada[1].tipo === "livre" ? mesmos(daFaixa, { ...papel, fila: troca!.fila }, troca!.escolhido) : [];
   const tambem = trocada ? desfazer.map((d) => d.papel).filter((p) => p.role !== papel.role && daFaixa.some((x) => x.role === p.role && iguais(x.fila, p.fila))) : [];
   const deOutroAlcance = irmaos.filter((p) => p.comum !== papel.comum);
 
@@ -119,9 +122,12 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
         <h3 id={id} ref={titulo} tabIndex={-1}>Modelos de {papel.label}</h3>
         <Botao nome="Fechar" de={`Modelos de ${papel.label}`} quieto aoClicar={fechar} />
       </div>
+      <p>Vale {alcance(papel)}, a partir da próxima tarefa.</p>
       {naoConferiu ? <Aviso titulo="Não deu para conferir os modelos." erro={null} tentar={saber.reler} />
         : semConferir.length > 0 ? <p>Conferindo os modelos…</p>
-        : !Array.isArray(saber.uso) && <p>Não deu para saber os limites.</p>}
+        : !Array.isArray(saber.uso) && (limites?.erro || saber.uso !== null
+          ? <Aviso titulo="Não deu para ler os limites" erro={limites?.erro ?? null} tentar={lerDeNovo.limites} />
+          : !erro && <p>Lendo os limites…</p>)}
       {!papel.fila && <p>Ainda usa a ordem padrão</p>}
       <ol>
         {fila.map((m, i) => (
@@ -156,7 +162,6 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
       {!saber.modelos && (saber.erroModelos !== null
         ? <Aviso titulo="Não deu para ler a lista de modelos" erro={saber.erroModelos} tentar={saber.reler} />
         : <p>Lendo os outros modelos…</p>)}
-      <p>Vale {alcance(papel)}, a partir da próxima tarefa.</p>
       <p>Quem já está trabalhando ou esperando segue como está.</p>
     </section>
   );
