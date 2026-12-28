@@ -2,6 +2,7 @@
 
 pub mod estado;
 pub mod observador;
+pub mod papeis;
 pub mod pedidos;
 pub mod projetos;
 pub mod scripts;

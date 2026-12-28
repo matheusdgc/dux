@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 use tokio::time::sleep;
 
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
+use crate::dados::papeis::{self, PapeisLidos, TimePedido};
 use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
 use crate::dados::projetos::devolver;
 use crate::dados::scripts::{self, Escolha};
@@ -549,6 +550,14 @@ fn relatorio(pastas: &[String], caminho: &Path) -> Result<String, String> {
         return Err("Este relatório tem mais de 2 MiB, e o Dux não abre um tão grande.".into());
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Os papéis do time de cada líder, e o projeto a que pertence cada uma das `pastas`. Leva até 5 s se um
+/// disco não responde.
+#[tauri::command]
+pub async fn papeis_dos_times(times: Vec<TimePedido>, pastas: Vec<String>) -> PapeisLidos {
+    let globais = papeis::pasta_dos_globais(|v| std::env::var_os(v));
+    papeis::ler(times, pastas, globais).await
 }
 
 /// "Marcar como visto": a tela só chama a partir de um clique. `ate` é o `lido_em` das tarefas à

@@ -174,6 +174,39 @@ export interface Run {
   fora_do_limite?: boolean;
 }
 
+/** Um time de que a tela quer os papéis. */
+export interface TimePedido {
+  /** A do líder. */
+  pasta: string;
+  tipo: "cto" | "cmo" | "lider";
+}
+
+/** Um papel do time, trabalhando ou não. */
+export interface PapelDoTime {
+  role: string;
+  label: string;
+  phase: string;
+}
+
+export interface PapeisDoTime extends TimePedido {
+  /** Em ordem de nome de arquivo, os do projeto primeiro. */
+  papeis: PapelDoTime[];
+  /** A ordem das etapas de uma frente livre; `null` nos outros times. */
+  fases: string[] | null;
+  /** Por que não deu para ler os papéis deste time. */
+  erro: string | null;
+}
+
+/** A resposta de `papeis_dos_times`. */
+export interface PapeisLidos {
+  /** Na ordem dos pedidos. */
+  times: PapeisDoTime[];
+  /** A pasta do projeto de cada pasta pedida. Falta a que não respondeu a tempo. */
+  principais: Record<string, string>;
+  /** Os papéis globais não foram lidos; os do projeto vêm assim mesmo. */
+  erro_globais: string | null;
+}
+
 /** Uma tarefa segurada antes do limite do modelo, como o `herdr-uso pendentes` devolve. */
 export interface Pendente {
   /** `<run>-<papel>`: o terminal ainda não existe. */

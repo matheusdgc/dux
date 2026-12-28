@@ -86,6 +86,7 @@ pub fn run() {
             comandos::responder_depois,
             comandos::trazer_de_volta,
             comandos::ler_relatorio,
+            comandos::papeis_dos_times,
             comandos::marcar_visto,
             comandos::times_na_tela,
             comandos::tirar_projeto,
