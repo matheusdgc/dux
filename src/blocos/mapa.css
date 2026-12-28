@@ -1,0 +1,180 @@
+/* O que só leitores de tela usam é posicionado: fora daqui, ele esticaria a área. */
+.mapa {
+  position: relative;
+}
+
+.mapa > .cabecalho {
+  justify-content: end;
+}
+
+.mapa > p {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  margin-bottom: var(--e2);
+}
+
+.mapa h2 small {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  font-weight: 400;
+}
+
+/* A cor da linha de uma etapa, da caixa e do ícone de um papel: `--borda` para quem aguarda, entregou ou está parado. */
+.mapa [data-estado] {
+  --cor: var(--borda);
+}
+
+.mapa [data-estado="esperando você"] {
+  --cor: var(--destaque);
+}
+
+.mapa [data-estado="trabalhando"] {
+  --cor: var(--roda);
+}
+
+.mapa [data-estado="falhou"] {
+  --cor: var(--ruim);
+}
+
+.mapa .time > p {
+  margin-bottom: var(--e1);
+}
+
+/*
+ * Todas as etapas lado a lado e da mesma largura; se cada uma teria menos de 130 px, uma por linha. A conta é aqui, e
+ * não num `@container`, porque ela depende de quantas são.
+ */
+.etapas {
+  --vaos: calc((var(--etapas) - 1) * var(--e2));
+  --coluna: calc((100% - var(--vaos)) / var(--etapas) - 1px);
+  --falta: calc(var(--etapas) * 130px * var(--tamanho) + var(--vaos) - 100%);
+  display: grid;
+  gap: var(--e2);
+  grid-template-columns: repeat(auto-fill, minmax(clamp(var(--coluna), var(--falta) * 999, 100%), 1fr));
+}
+
+.mapa > .time,
+.etapas > li {
+  container: etapa / inline-size;
+}
+
+.etapas > li {
+  border-top: var(--anel) solid var(--cor);
+  padding-top: calc(var(--e1) / 2);
+  transition: border-color var(--fase);
+}
+
+.etapas h3 {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.etapas > li:is([data-estado="esperando você"], [data-estado="trabalhando"]) > h3 {
+  color: var(--tinta);
+}
+
+.elenco {
+  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--e1) / 2) var(--e2);
+}
+
+/* Parado e entregue: só o nome, pequeno. */
+.elenco > li {
+  align-items: center;
+  border: var(--traco) solid transparent;
+  border-radius: var(--canto-menor);
+  color: var(--tinta-2);
+  display: flex;
+  font-size: var(--t-detalhe);
+  gap: calc(var(--e1) / 2);
+  margin-inline: calc(-1 * var(--traco));
+  min-width: 0;
+  transition: background-color var(--fase), border-color var(--fase);
+}
+
+.elenco > [data-estado="entregou"] {
+  color: var(--ok);
+}
+
+.elenco > .caixa {
+  align-items: stretch;
+  background: var(--cartao);
+  border-color: var(--cor);
+  color: var(--tinta);
+  flex: 1 1 calc(10rem * var(--tamanho));
+  flex-direction: column;
+  gap: 0;
+  margin-inline: 0;
+  max-width: calc(16rem * var(--tamanho));
+  padding: calc(var(--e1) / 2);
+}
+
+/* Numa coluna em que não cabem duas, a caixa é da largura dela. */
+@container etapa (width < 23em) {
+  .elenco > .caixa {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+.bloco .caixa button[data-quieto],
+.caixa p {
+  border: var(--traco) solid transparent;
+  font-size: var(--t-detalhe);
+  padding-inline: calc(var(--e1) / 2);
+}
+
+.bloco .caixa > :is(button:first-child, .nome) {
+  align-items: center;
+  color: var(--tinta);
+  display: flex;
+  font-size: var(--t-menu);
+  font-weight: var(--peso-forte);
+  gap: calc(var(--e1) / 2);
+}
+
+.bloco .caixa li > button {
+  color: var(--tinta);
+  width: 100%;
+}
+
+/* Por fora, o anel cobriria o texto de baixo. */
+.caixa button {
+  outline-offset: calc(-1 * var(--anel));
+}
+
+/* Cada tarefa junto do estado dela, e longe da próxima. */
+.caixa li > button + p {
+  margin-top: calc(var(--e1) / -2);
+}
+
+.caixa li + li {
+  margin-top: calc(var(--e1) / 2);
+}
+
+.caixa > :is(button, .nome) > .icone {
+  color: var(--cor);
+}
+
+.mapa .cortado {
+  -webkit-line-clamp: 2;
+}
+
+.caixa [data-estado="esperando você"] > .menor {
+  color: var(--destaque-texto);
+}
+
+.caixa [data-estado="trabalhando"] > .menor {
+  color: var(--roda);
+}
+
+.caixa [data-estado="falhou"] > .menor {
+  color: var(--ruim);
+}
+
+.mapa > .fechados {
+  margin-top: var(--e3);
+}

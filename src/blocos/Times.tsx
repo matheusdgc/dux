@@ -116,7 +116,7 @@ function Cartao({ chave, runs, situacao, liderFechado, retornos, time, lider }: 
   const papeis = papeisDe(runs, terminais ?? []);
   const mudou = (run: Run) => ha(agora - run.mtime * 1000);
   return (
-    <li className="tarefa">
+    <li className="tarefa" data-cartao={chave} tabIndex={-1}>
       <div className="linha">
         <div className="alto">
           <h3><button type="button" aria-expanded={aberto} onClick={() => abrirCartao(chave, !aberto)}>{nomeDoRun(runs[0])}</button></h3>

@@ -12,7 +12,7 @@ import { abrir, alargar, arranjoInicial, mover } from "./registro";
 
 /** Os do arranjo guardado que a maioria dos testes abre. */
 const TRES = ["Esperando você", "Limites", "Times"];
-const INICIO = ["Central", "Times"];
+const INICIO = ["Central", "Times", "Mapa"];
 
 const abas = () => screen.queryAllByRole("tab").map((aba) => aba.getAttribute("aria-label"));
 // O jsdom não abre um `popover`: para ele, os itens do menu estão sempre escondidos.
@@ -30,7 +30,7 @@ function montar(salvo: unknown = tresBlocos(), estado: unknown = new Promise(() 
 afterEach(() => vi.restoreAllMocks());
 
 describe("Arranjo", () => {
-  test("começa com Central e Times na mesma área, e a Central na frente; Times traz no alto quem espera", () => {
+  test("começa com Central, Times e Mapa na mesma área, e a Central na frente; Times traz no alto quem espera", () => {
     montar(null);
     expect(abas()).toEqual(INICIO);
     expect(screen.getAllByRole("tabpanel").map((p) => p.textContent)).toEqual(["Lendo os pedidos…"]);
@@ -69,7 +69,7 @@ describe("Arranjo", () => {
     }
   });
 
-  test("Voltar ao arranjo inicial deixa só Central e Times", () => {
+  test("Voltar ao arranjo inicial deixa só Central, Times e Mapa", () => {
     montar();
     TRES.forEach(fechar);
     expect(abas()).toEqual([]);
@@ -367,6 +367,25 @@ describe("abrir", () => {
     abrir(api, "terminal", alvo);
     abrir(api, "central");
     expect(colunasDe(api).slice(-2)).toEqual(["central", `terminal:t1:1`]);
+  });
+
+  test("o Mapa só entra num arranjo de antes quando a pessoa o abre, na área de Central e Times", () => {
+    const api = dock();
+    api.layout(1300, 800);
+    expect(api.getPanel("mapa")).toBeUndefined();
+    const juntos = () => api.getPanel("mapa")!.group.panels.map((p) => p.id);
+    abrir(api, "mapa");
+    expect([juntos(), api.activePanel?.id, lugar(api, "mapa").width]).toEqual([["times", "mapa"], "mapa", 800]);
+    // E segura o lugar para os outros dois.
+    api.removePanel(api.getPanel("times")!);
+    abrir(api, "central");
+    abrir(api, "times");
+    expect([juntos(), lugar(api, "times").width]).toEqual([["mapa", "central", "times"], 800]);
+    // Sem nenhum dos dois, o lugar deles.
+    for (const id of ["central", "times", "mapa"]) api.removePanel(api.getPanel(id)!);
+    abrir(api, "terminal", alvo);
+    abrir(api, "mapa");
+    expect(colunasDe(api).slice(-2)).toEqual(["mapa", "terminal:t1:1"]);
   });
 
   test("num arranjo antigo, empilhado, Esperando você volta acima de Times", () => {

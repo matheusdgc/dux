@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
 import { destino, entregou, mensagem, papel, pedido, run, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import * as regras from "../regras/times";
 import type { PedidoDaCentral, Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
@@ -33,7 +35,7 @@ const pronta = run({ run: "vitrine", grupo: "vitrine", objetivo: "Trocar a vitri
 interface Inicio { terminais?: Terminal[]; runs?: Run[]; lista?: PedidoDaCentral[]; limites?: unknown; salvo?: unknown }
 async function montar({ terminais = [cto], runs = [], lista = [], limites = semLimites, salvo = null }: Inicio = {}) {
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG }, pedidos: { lista, rascunho: { texto: "", para: [] }, erro: null }, limites } });
-  await act(async () => { render(<DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider>); });
+  await act(async () => { render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   return nucleo;
 }
 const menu = () => within(screen.getByRole("navigation", { name: "Menu" }));
@@ -89,9 +91,9 @@ test("um time leva a rolagem e o foco para ele, também com o bloco Times fechad
   expect(document.activeElement).toBe(secao());
   expect(rolou.mock.lastCall![0]).toBe(secao());
   fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
-  expect(abas()).toEqual(["Central"]);
+  expect(abas()).toEqual(["Central", "Mapa"]);
   await clicar(/^padaria/);
-  expect(abas()).toEqual(["Central", "Times"]);
+  expect(abas()).toEqual(["Central", "Mapa", "Times"]);
   expect(document.activeElement).toBe(secao());
 });
 
@@ -107,7 +109,7 @@ test("Esperando você abre Times no alto, com o foco no pedido, e nunca num bot�
   await clicar("Central");
   await clicar(/^Esperando você/);
   expect(document.activeElement?.matches("li[data-pedido]")).toBe(true);
-  expect(abas()).toEqual(["Central", "Times"]);
+  expect(abas()).toEqual(["Central", "Times", "Mapa"]);
 });
 
 test("com o bloco separado aberto, Esperando você mostra ele", async () => {
@@ -122,6 +124,14 @@ test("sem ninguém esperando, o foco vai para o bloco Times", async () => {
   expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Times" }));
 });
 
+test("Mapa vem depois de Times, sem contagem, e abre o bloco", async () => {
+  await montar({ terminais: [cto, front()], runs: [pronta] });
+  expect(menu().getAllByRole("button").slice(0, 4).map((b) => b.title)).toEqual(["Central", "Esperando você", "Times", "Mapa"]);
+  await clicar("Mapa");
+  expect(marcados()).toEqual(["Mapa"]);
+  expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Mapa" }));
+});
+
 test("os blocos à vista ficam marcados", async () => {
   await montar();
   expect(marcados()).toEqual(["Central"]);
@@ -129,8 +139,10 @@ test("os blocos à vista ficam marcados", async () => {
   expect(marcados()).toEqual(["Central", "Aparência"]);
   await clicar("Limites");
   expect(marcados()).toEqual(["Central", "Limites", "Aparência"]);
-  // Atrás dela estava Times.
+  // Atrás dela estavam o Mapa e Times.
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Central" })); });
+  expect(marcados()).toEqual(["Mapa", "Limites", "Aparência"]);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Mapa" })); });
   expect(marcados()).toEqual(["Times", "Limites", "Aparência"]);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Times" })); });
   expect(marcados()).toEqual(["Limites", "Aparência"]);

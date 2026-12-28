@@ -93,3 +93,24 @@ Do `ui-ux-pro-max` ficou só "sem emoji como ícone". Saíram a letra enorme, a 
 - No menu, o estado de cada time está escrito embaixo do nome dele.
 - "Novo" fica só ao lado do retorno que é novo.
 - Dentro do time, primeiro quem espera a pessoa, depois o que tem retorno novo. Entre os times, a mesma regra.
+
+## Mapa
+
+Uma faixa por líder aberto, com o time inteiro dele por etapa. Quem está parado fica quieto; o que o olho acha primeiro é quem espera, trabalha ou falhou.
+
+As seis formas de um papel:
+
+| Estado | Forma | Ícone | Escrito |
+|---|---|---|---|
+| Esperando você | caixa, contorno `--destaque` | exclamação | "espera você" |
+| Trabalhando | caixa, contorno `--roda` | seta | há quanto tempo |
+| Falhou | caixa, contorno `--ruim` | X | o motivo |
+| Aguardando | caixa, contorno `--borda` | nenhum | o motivo |
+| Entregou | só o nome, em `--ok` | certo | para leitores de tela |
+| Parado | só o nome, em `--tinta-2` | nenhum | para leitores de tela |
+
+- Linha da etapa: a borda de cima dela, de 2 px (`--anel`), com a cor do papel mais urgente; `--borda` com todos parados, aguardando ou entregues. Ela, o contorno e o fundo da caixa são só o que muda, em `--fase`.
+- Etapas lado a lado, da mesma largura, a `--e2` uma da outra. Com menos de 130 px vezes `--tamanho` para cada uma, uma por linha. Os avulsos são a última coluna.
+- Caixa: `--cartao`, canto `--canto-menor`, de 10 a 16 rem vezes `--tamanho`; numa coluna em que não cabem duas, a largura dela. O nome em `--t-menu` com `--peso-forte`, o resto em `--t-detalhe`.
+- O nome da tarefa vai até duas linhas, e inteiro com o mouse em cima. Três tarefas por papel e, acima disso, "e mais 2".
+- Dentro da caixa, o anel de foco fica por dentro do botão, para não cobrir o texto de baixo.

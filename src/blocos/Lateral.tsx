@@ -71,6 +71,7 @@ function Itens() {
         <li><Item bloco="central"><Contagem n={respondidos} um="pedido com resposta nova" varios="pedidos com resposta nova" /></Item></li>
         <li><Item bloco="esperando" aoClicar={() => irAosPedidos()}><Contagem n={itens.length} um="pedido" varios="pedidos" espera /></Item></li>
         <li><Item bloco="times"><Contagem n={times.reduce((n, t) => n + novos(t), 0)} um="retorno novo" varios="retornos novos" /></Item></li>
+        <li><Item bloco="mapa" /></li>
       </ul>
       {times.length > 0 && (
         <section className="lista-times">

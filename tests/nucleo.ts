@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act } from "@testing-library/react";
+import { papeisLidos } from "./exemplos";
 
 type Dados = Record<string, unknown>;
 
@@ -10,13 +11,16 @@ export const semLimites = { uso: {}, pendentes: [], erro: null };
 /** O `estado_atual` de um Dux que já leu tudo e não achou nada. */
 export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites };
 
+/** O Mapa lê os papéis assim que aparece. */
+const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos() };
+
 /** O Tauri falso: `respostas` por comando (valor ou função, que pode mudar no meio do teste), e tudo o que foi chamado. */
 export function nucleoFalso(respostas: Record<string, unknown> = {}) {
   const chamadas: [string, Dados][] = [];
   let assinaturas = 0;
   mockIPC((comando, dados) => {
     chamadas.push([comando, dados as Dados]);
-    const resposta = respostas[comando];
+    const resposta = respostas[comando] ?? PADRAO[comando];
     return typeof resposta === "function" ? resposta(dados) : (resposta ?? null);
   }, { shouldMockEvents: true });
   const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, d?: Dados): Promise<unknown> } }).__TAURI_INTERNALS__;

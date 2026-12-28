@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
-import { citar, INICIAL, normalizar, type Aparencia } from "./aparencia";
+import { citar, INICIAL, normalizar, TODOS, type Aparencia } from "./aparencia";
 
 const escolhida: Aparencia = {
   tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", forma: "linhas", cantos: "redondos", movimento: "reduzido",
-  cor: "#12ab9f", nomeDaLetra: "Georgia",
+  cor: "#12ab9f", nomeDaLetra: "Georgia", mapaParados: false,
 };
 
 test("o que foi guardado volta igual, também depois de ir e vir do arquivo", () => {
@@ -23,6 +23,11 @@ test.each(Object.keys(INICIAL) as (keyof Aparencia)[])("um valor desconhecido em
     if (campo === "nomeDaLetra") esperado.letra = INICIAL.letra;
     expect(normalizar({ ...escolhida, [campo]: estranho }), String(estranho)).toEqual(esperado);
   }
+});
+
+test("mostrar os parados do Mapa vem ligado, e não é um ajuste do bloco Aparência", () => {
+  expect(INICIAL.mapaParados).toBe(true);
+  expect(TODOS).not.toContain("mapaParados");
 });
 
 test("um campo que esta versão não conhece é ignorado", () => {

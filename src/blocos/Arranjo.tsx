@@ -21,6 +21,7 @@ import { EsperandoVoce } from "./EsperandoVoce";
 import { Icone } from "./Icone";
 import { Lateral } from "./Lateral";
 import { Limites } from "./Limites";
+import { Mapa } from "./Mapa";
 import { Relatorio } from "./Relatorio";
 import { BlocoTerminal } from "./Terminal";
 import { Times } from "./Times";
@@ -83,6 +84,7 @@ const COMPONENTES: Record<TipoBloco, FunctionComponent<IDockviewPanelProps>> = {
   central: amparado(Central),
   esperando: amparado(EsperandoVoce),
   times: BlocoTimes,
+  mapa: amparado(Mapa),
   limites: amparado(Limites),
   aparencia: deLado(BlocoAparencia),
   relatorio: deLado(Relatorio),
