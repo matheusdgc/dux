@@ -145,7 +145,7 @@ async fn ler_com(
     });
     let dos_projetos: Vec<_> = dos_projetos.collect();
 
-    let presos = || Err("O disco dos papéis globais do Herdr não respondeu.".into());
+    let presos = || Err("O disco desses papéis não respondeu.".into());
     let (globais, erro_globais) = match dos_globais.await.unwrap_or_else(presos) {
         Ok(globais) => (globais, None),
         Err(erro) => (Vec::new(), Some(erro)),
@@ -218,8 +218,8 @@ fn existe(pasta: &Path) -> bool {
 fn ler_globais(pastas: &[PathBuf]) -> Lido<Vec<Arquivo>> {
     let existe = pastas.iter().find(|p| p.is_dir());
     listar(existe.unwrap_or(&pastas[0])).map_err(|e| match e.kind() {
-        ErrorKind::NotFound => "Não achei a pasta dos papéis globais do Herdr.".into(),
-        _ => format!("Não deu para ler os papéis globais do Herdr: {e}."),
+        ErrorKind::NotFound => "Não achei a pasta desses papéis no Herdr.".into(),
+        _ => format!("O Windows não deixou ler a pasta desses papéis: {e}."),
     })
 }
 

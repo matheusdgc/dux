@@ -338,9 +338,9 @@ describe("os avisos", () => {
   });
 
   test("sem os papéis globais, um aviso no alto, e os do projeto continuam", async () => {
-    await montar({ papeis: { ...papeisLidos([TIME]), erro_globais: "Não achei a pasta dos papéis globais do Herdr." } });
+    await montar({ papeis: { ...papeisLidos([TIME]), erro_globais: "Não achei a pasta desses papéis no Herdr." } });
     expect(within(mapa().getByRole("alert")).getByText("Não deu para ler os papéis que valem para vários times")).toBeTruthy();
-    expect(within(mapa().getByRole("alert")).getByText("Não achei a pasta dos papéis globais do Herdr.")).toBeTruthy();
+    expect(within(mapa().getByRole("alert")).getByText("Não achei a pasta desses papéis no Herdr.")).toBeTruthy();
     expect(faixa("loja (CTO)").queryByRole("alert")).toBeNull();
     expect(etapas()).toHaveLength(3);
   });

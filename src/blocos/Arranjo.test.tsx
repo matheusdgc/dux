@@ -47,6 +47,8 @@ describe("Arranjo", () => {
     escolher(nome === "Mapa" ? "Times" : "Mapa");
     // O navegador a perde quando o dockview tira o bloco da página; o jsdom não.
     area.scrollTop = 0;
+    // Este chega depois de o bloco sair.
+    fireEvent.scroll(area);
     escolher(nome);
     expect(screen.getByRole("tabpanel", { name: nome }).contains(area)).toBe(true);
     expect(area.scrollTop).toBe(600);

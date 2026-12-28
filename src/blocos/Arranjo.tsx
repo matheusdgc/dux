@@ -202,7 +202,7 @@ function lembrarRolagem({ api, view }: IDockviewPanel) {
   let rolado: { area: Element; ate: number } | undefined;
   view.content.element.addEventListener("scroll", ({ target }) => {
     const area = target as Element;
-    if (area.matches(".bloco, .composto")) rolado = { area, ate: area.scrollTop };
+    if (area.isConnected && area.matches(".bloco, .composto, .tela")) rolado = { area, ate: area.scrollTop };
   }, true);
   api.onDidVisibilityChange(({ isVisible }) => {
     if (isVisible && rolado) rolado.area.scrollTop = rolado.ate;
