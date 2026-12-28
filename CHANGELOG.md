@@ -2,6 +2,25 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.4.0
+
+O Mapa do time: veja de uma vez quem faz o quê em todos os times.
+
+- **Uma faixa por time,** com todos os papéis dele, separados por etapa. Dá para ver quem trabalha e há quanto tempo, quem espera você, quem falhou e quem está livre.
+- **Cada clique leva ao lugar certo:** a tarefa abre o cartão dela em Times, o papel abre o terminal, e "espera você" tem o botão que leva à pergunta. Passe o mouse para ler o que vai abrir.
+- **As faixas não mudam de lugar** quando alguém começa ou termina.
+- **"Mostrar parados"** esconde quem está livre, e a escolha fica guardada.
+- **Sem palpite:** se não dá para saber de que time um papel é, ele aparece em "Time não identificado", no fim.
+
+Também corrigido, em Times e na Central:
+
+- Dois projetos com uma tarefa de mesmo nome não acendem mais o papel um do outro, e "Ver o que ele espera" abre a pergunta do projeto certo.
+- Um papel que ainda trabalha na parte antiga de uma tarefa continuada não some mais.
+- Um líder aberto numa worktree tem o mesmo nome em todas as telas.
+- Ao trocar de aba e voltar, cada bloco continua no ponto em que você parou.
+
+**Se você já usava o Dux:** o seu arranjo de blocos não muda. Abra o **Mapa** pelo menu à esquerda.
+
 ## 0.3.0
 
 A Central: escreva um pedido e receba cada resposta no cartão dele.

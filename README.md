@@ -1,10 +1,10 @@
 # Dux
 
-O app para acompanhar os seus times de agentes: você escreve um pedido, vê quem espera você, o que cada time entregou e quanto falta dos limites dos modelos.
+O app para acompanhar os seus times de agentes: você escreve um pedido, vê quem faz o quê em cada time, quem espera você, o que cada um entregou e quanto falta dos limites dos modelos.
 
-![O Dux no tema escuro, com times de exemplo](docs/dux.png)
+![O Mapa do Dux no tema escuro, com times de exemplo](docs/dux.png)
 
-**Versão atual:** 0.3.0. Veja [o que mudou em cada versão](CHANGELOG.md).
+**Versão atual:** 0.4.0. Veja [o que mudou em cada versão](CHANGELOG.md).
 
 ## Instalar
 
@@ -21,6 +21,7 @@ O app para acompanhar os seus times de agentes: você escreve um pedido, vê que
 - **"Não enviado"** diz o motivo e tem **Tentar de novo**. **"Não sei se chegou"** pede para você olhar o terminal: o Dux nunca manda de novo sozinho.
 - **Quem espera você** aparece no alto de Times: perguntas, permissões, escolhas de modelo e erros. Uma pergunta com opções se responde com um clique. Permissões e logins se respondem no terminal, de propósito.
 - **Um cartão por tarefa,** com o estado, as fases e o último retorno. **Terminal** leva a quem espera você ou a quem está trabalhando, e **Relatório** abre o texto ao lado. Um clique no cartão mostra o resumo do líder, o plano, e o que foi pedido e o que voltou de cada papel.
+- **Mapa:** uma faixa para cada time, com todos os papéis por etapa: quem trabalha, quem espera você, quem falhou e quem está livre. Um clique na tarefa abre o cartão dela em Times, e um clique no papel abre o terminal. **Mostrar parados** esconde quem está livre.
 - **O menu à esquerda** tem um atalho para cada time e o uso de cada modelo. Numa janela estreita, vira uma faixa de ícones.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
 - **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com algum cartão à vista, ou clicar em **Marcar como visto**, conta como visita. O que você já viu continua em **Mostrar**, embaixo de cada time.
@@ -34,7 +35,7 @@ O app para acompanhar os seus times de agentes: você escreve um pedido, vê que
 
 Não abre líderes nem times, não muda modelos nem limites, não arquiva tarefas e não manda notificações: isso continua no Herdr. A lista tem no máximo 8 tarefas ativas, somando todos os projetos. As outras [limitações conhecidas](docs/limitacoes.md) têm página própria.
 
-**A seguir:** o mapa do time, com quem faz o quê em cada tarefa.
+**A seguir:** mudar os papéis e os modelos de um time pelo Mapa.
 
 ## O que ele guarda
 

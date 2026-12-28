@@ -10,6 +10,15 @@
 - Se a pasta de uma tarefa refeita for apagada, o cartão pode continuar mostrando a falha da primeira tentativa.
 - Se o Herdr reiniciar com um texto por enviar, as caixas dos líderes voltam desmarcadas, para nada ir ao líder errado. Marque de novo.
 
+## No Mapa
+
+- Um papel novo em `.herdr/roles` demora até 30 segundos para aparecer.
+- Se dois projetos têm uma tarefa de mesmo nome, e o Herdr reiniciou ou o líder fechou, Times pode acender o papel nos dois. O Mapa olha também a pasta, e na dúvida o põe em "Time não identificado".
+- Um agente avulso, sem papel, só aparece se foi um líder que o abriu. Depois de reiniciar o Herdr, ele some do Mapa e continua nos terminais.
+- Num líder aberto numa worktree, um papel que roda numa subpasta dela, sem registro de quem o abriu, aparece no time do projeto principal.
+- As faixas ficam na ordem do nome. Com muitos times, uma falha pode estar fora da tela: role para ver.
+- Aberto pelo Mapa, o último cartão de Times pode ficar com a base um pouco cortada. Role para ver o resto.
+
 ## No resto do app
 
 - Com o Dux aberto, o Windows não deixa renomear nem mover a pasta de um projeto observado. Feche o Dux, ou tire o projeto da lista (só sai um projeto sem líder aberto nem tarefa por terminar).

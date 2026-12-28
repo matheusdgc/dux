@@ -1,6 +1,19 @@
 # O que foi conferido no Dux
 
-22 a 24/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+22 a 28/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+
+## Na 0.4.0
+
+Com projetos inventados, terminais de mentira e um Herdr separado, antes da última leva de ajustes na tela:
+
+- No Mapa, alguém começa, pergunta, entrega e fecha; um líder abre e fecha; um líder fecha com gente trabalhando.
+- Um papel novo apareceu em 27 segundos. Um arquivo de papel estragado, a pasta de papéis ilegível e os papéis globais sumidos: aviso, com os últimos papéis mantidos.
+- Dois projetos com uma tarefa de mesmo nome, um papel numa worktree, e "Time não identificado" sem prova.
+- Os cliques na tarefa, no papel, na pergunta e no terminal do líder. "Mostrar parados" continua como ficou ao fechar e abrir.
+- O núcleo do Herdr reiniciado com gente trabalhando: voltou sozinho em 6 segundos.
+- A leitura dos papéis levou 16 milésimos de segundo, e a conta das faixas, menos de 2.
+
+Com 5 times de verdade, só olhando: os papéis de cada um iguais aos do `herdr-role --list`, e quem trabalhava no time certo.
 
 ## Na 0.3.0
 
@@ -40,7 +53,8 @@ Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr se
 
 ## Não conferido
 
-- Atualizar para a 0.2.0 e para a 0.3.0 pelo botão.
+- Atualizar para a 0.2.0, para a 0.3.0 e para a 0.4.0 pelo botão.
+- O Mapa com um leitor de tela de verdade, com uma pasta de rede parada de verdade, e com mais de 5 times.
 - Um pedido a dois líderes de verdade ao mesmo tempo (só nos testes).
 - A Central com líderes CMO ou de frente livre de verdade, e com outro modelo além do Opus 5.6.
 - A Central com um leitor de tela de verdade, e com uma pasta de rede.
