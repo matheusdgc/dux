@@ -107,7 +107,12 @@ pub fn trocar(caminho: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     let tmp = vizinho(caminho, ".tmp");
     let gravar = || {
-        let mut arquivo = File::create(&tmp)?;
+        // Num repositório baixado, o `.tmp` pode ser um atalho para outro arquivo da pessoa: abri-lo gravaria lá.
+        match fs::remove_file(&tmp) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut arquivo = File::options().write(true).create_new(true).open(&tmp)?;
         arquivo.write_all(bytes)?;
         arquivo.sync_all()?;
         drop(arquivo);
@@ -243,6 +248,23 @@ mod tests {
         assert!(trocar(&caminho, b"depois").is_err());
         assert_eq!(fs::read(&caminho).unwrap(), b"antes");
         assert_eq!(fs::read_dir(&*pasta).unwrap().count(), 1, "sobrou o .tmp");
+    }
+
+    #[test]
+    fn um_tmp_que_ja_estava_la_nao_leva_a_outro_arquivo() {
+        let pasta = Pasta::nova();
+        let (caminho, outro) = (pasta.join("front.md"), pasta.join("outro.txt"));
+        let tmp = pasta.join("front.md.tmp");
+        fs::write(&outro, "da pessoa").unwrap();
+        fs::hard_link(&outro, &tmp).unwrap();
+        trocar(&caminho, b"novo").unwrap();
+        assert_eq!(fs::read(&outro).unwrap(), b"da pessoa");
+        assert_eq!(fs::read(&caminho).unwrap(), b"novo");
+        // O que sobrou de uma queda no meio de outra gravação.
+        fs::write(&tmp, "pela metade, e mais comprido").unwrap();
+        trocar(&caminho, b"depois").unwrap();
+        assert_eq!(fs::read(&caminho).unwrap(), b"depois");
+        assert_eq!(fs::read_dir(&*pasta).unwrap().count(), 2, "sobrou o .tmp");
     }
 
     #[test]
