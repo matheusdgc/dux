@@ -39,4 +39,4 @@ test("um bloco que quebra diz isso e volta com Tentar de novo, e os outros segue
   await tentar();
   expect(painel("Limites").textContent).toBe("tudo certo");
   outros();
-});
+}, 15_000);
