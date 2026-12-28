@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { aGravar, depoisDaTroca, filaDe, mesmos, noLugar, semRepetir, subir, temMotivo, type ModeloNaFila } from "../regras/modelos";
 import type { useModelos } from "../estado/useModelos";
+import { iguais } from "../estado/usePapeisDosTimes";
 import type { Modelo, PapelDoTime } from "../tipos";
 import { Aviso, Botao } from "./comum";
 
@@ -15,6 +16,8 @@ const juntos = (papeis: PapelDoTime[]) => new Intl.ListFormat("pt-BR").format(pa
 const alcance = ({ comum }: PapelDoTime) => (comum ? "para todos os times" : "só para este projeto");
 
 interface Resultado {
+  /** A do papel aberto que esta mudança gravou: as frases e "Fazer o mesmo" só valem enquanto ela é a dele. */
+  gravada?: string[] | null;
   /** De "Usar no lugar". A frase dela muda se um limite acaba ou volta. */
   troca?: { fila: string[]; escolhido: string };
   frases: string[];
@@ -52,13 +55,20 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
     titulo.current?.closest("section")?.scrollIntoView({ block: "nearest" });
   }, []);
   const [resultado, setResultado] = useState<Resultado>({ frases: [], falhas: [], desfazer: [] });
-  const { troca, frases, falhas, desfazer } = resultado;
+  const { gravada, falhas, desfazer } = resultado;
+  const vale = gravada === undefined || iguais(gravada, papel.fila);
+  const troca = vale ? resultado.troca : undefined, frases = vale ? resultado.frases : [];
 
   const templates = semRepetir(papel.fila), fila = filaDe(papel.fila, saber), [primeiro] = fila;
   const outros = foraDela(papel, saber.modelos);
   const trocada = troca && filaDe(troca.fila, saber);
+  const nomeDoEscolhido = trocada?.find((m) => m.template === troca!.escolhido)?.nome;
   const irmaos = trocada && temMotivo(trocada[0]) ? mesmos(daFaixa, { ...papel, fila: troca!.fila }, troca!.escolhido) : [];
+  const tambem = trocada ? desfazer.map((d) => d.papel).filter((p) => p.role !== papel.role && daFaixa.some((x) => x.role === p.role && iguais(x.fila, p.fila))) : [];
   const deOutroAlcance = irmaos.filter((p) => p.comum !== papel.comum);
+
+  const semConferir = [...templates, ...outros].filter((t) => !saber.conferidos?.modelos[t]);
+  const naoConferiu = !saber.conferindo && semConferir.some((t) => saber.semResposta.includes(t));
 
   /** Um depois do outro. O que falha não impede os seguintes. */
   async function gravar(mudancas: { papel: PapelDoTime; para: string[] | null }[]) {
@@ -71,11 +81,11 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
         falhas.push({ papel: p, motivo: String(e) });
       }
     }
-    return { feitas, falhas, mudaram };
+    return { feitas, falhas, mudaram, gravada: feitas.find((f) => f.papel.role === papel.role)?.papel.fila };
   }
   const trocarPor = (nova: string[], deu: Pick<Resultado, "troca" | "frases">) => umaPorVez(async () => {
-    const { feitas, falhas, mudaram } = await gravar([{ papel, para: aGravar(papel.fila, nova, saber.conferidos) }]);
-    setResultado({ ...(feitas.length ? deu : { frases: mudaram }), falhas, desfazer: feitas });
+    const { feitas, falhas, mudaram, gravada } = await gravar([{ papel, para: aGravar(papel.fila, nova, saber.conferidos) }]);
+    setResultado({ gravada, ...(feitas.length ? deu : { frases: mudaram }), falhas, desfazer: feitas });
   });
   const usarNoLugar = (escolhido: string) => {
     const nova = noLugar(templates, escolhido);
@@ -84,18 +94,17 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
   const fazerOMesmo = () => umaPorVez(async () => {
     const { escolhido } = troca!;
     const { feitas, falhas, mudaram } = await gravar(irmaos.map((p) => ({ papel: p, para: aGravar(p.fila, noLugar(semRepetir(p.fila), escolhido), saber.conferidos) })));
-    const deu = feitas.length ? [`Em ${juntos(feitas.map((f) => f.papel))}, ${trocada!.find((m) => m.template === escolhido)!.nome} também ficou em 2º.`] : [];
-    setResultado({ troca, frases: [...frases, ...deu, ...mudaram], falhas, desfazer: [...desfazer, ...feitas] });
+    setResultado({ gravada, troca, frases: [...frases, ...mudaram], falhas, desfazer: [...desfazer, ...feitas] });
   });
   const voltar = () => umaPorVez(async () => {
-    const { feitas, falhas, mudaram } = await gravar(desfazer.map(({ papel: p, antes }) => ({ papel: p, para: antes })));
+    const { feitas, falhas, mudaram, gravada } = await gravar(desfazer.map(({ papel: p, antes }) => ({ papel: p, para: antes })));
     const quais = juntos(feitas.map((f) => f.papel));
     const deu = feitas.length ? [feitas.length > 1 ? `As filas de ${quais} voltaram a ser as de antes.` : `A fila de ${quais} voltou a ser a de antes.`] : [];
     // O que não gravou ainda pode ser desfeito.
-    setResultado({ frases: [...deu, ...mudaram], falhas, desfazer: desfazer.filter((d) => falhas.some((f) => f.papel.role === d.papel.role)) });
+    setResultado({ gravada, frases: [...deu, ...mudaram], falhas, desfazer: desfazer.filter((d) => falhas.some((f) => f.papel.role === d.papel.role)) });
   });
 
-  const usar = ({ template, nome }: ModeloNaFila) => temMotivo(primeiro) && <Botao nome={`Usar no lugar do ${primeiro.nome}`} de={nome} preso={preso} aoClicar={() => usarNoLugar(template)} />;
+  const usar = ({ template, nome }: ModeloNaFila) => temMotivo(primeiro) && <Botao nome={`Usar no lugar do ${primeiro.nome}`} de={nome} escreve preso={preso} aoClicar={() => usarNoLugar(template)} />;
   return (
     <section
       className="fila"
@@ -110,23 +119,25 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
         <h3 id={id} ref={titulo} tabIndex={-1}>Modelos de {papel.label}</h3>
         <Botao nome="Fechar" de={`Modelos de ${papel.label}`} quieto aoClicar={fechar} />
       </div>
-      {!Array.isArray(saber.uso) && <p>Não deu para saber os limites.</p>}
+      {naoConferiu ? <Aviso titulo="Não deu para conferir os modelos." erro={null} tentar={saber.reler} />
+        : semConferir.length > 0 ? <p>Conferindo os modelos…</p>
+        : !Array.isArray(saber.uso) && <p>Não deu para saber os limites.</p>}
       {!papel.fila && <p>Ainda usa a ordem padrão</p>}
       <ol>
         {fila.map((m, i) => (
           <Linha key={m.template} modelo={m} posicao={i + 1}>
             {i > 1 && usar(m)}
-            {i > 0 && <Botao nome="Subir" de={m.nome} preso={preso} aoClicar={() => trocarPor(subir(templates, m.template), { frases: [`${m.nome} subiu para ${i}º.`] })} />}
+            {i > 0 && <Botao nome="Subir" de={m.nome} escreve preso={preso} aoClicar={() => trocarPor(subir(templates, m.template), { frases: [`${m.nome} subiu para ${i}º.`] })} />}
           </Linha>
         ))}
       </ol>
       {/* Sempre aqui: uma região que nasce junto com o texto não é lida. */}
-      <p role="status">{[trocada && depoisDaTroca(trocada), ...frases].filter(Boolean).join(" ")}</p>
+      <p role="status">{[trocada && depoisDaTroca(trocada), tambem.length > 0 && `Em ${juntos(tambem)}, ${nomeDoEscolhido} também ficou em 2º.`, ...frases].filter(Boolean).join(" ")}</p>
       {falhas.map((f) => <Aviso key={f.papel.role} titulo={`Não deu para mudar os modelos de ${f.papel.label}`} erro={f.motivo} />)}
       {desfazer.length > 0 && (
         <div className="botoes">
-          <Botao nome="Desfazer" de={`Modelos de ${juntos(desfazer.map((d) => d.papel))}`} preso={preso} aoClicar={voltar} />
-          {irmaos.length > 0 && <Botao nome={`Fazer o mesmo em ${juntos(irmaos)}`} de={`${trocada!.find((m) => m.template === troca!.escolhido)!.nome} em 2º`} preso={preso} aoClicar={fazerOMesmo} />}
+          <Botao nome="Desfazer" de={`Modelos de ${juntos(desfazer.map((d) => d.papel))}`} escreve preso={preso} aoClicar={voltar} />
+          {irmaos.length > 0 && <Botao nome={`Fazer o mesmo em ${juntos(irmaos)}`} de={`${nomeDoEscolhido} em 2º`} escreve preso={preso} aoClicar={fazerOMesmo} />}
         </div>
       )}
       {deOutroAlcance.length > 0 && <p>Em {juntos(deOutroAlcance)}, vale {alcance(deOutroAlcance[0])}.</p>}
@@ -137,7 +148,7 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
             // Sozinho na conta, ele sempre assumiria.
             <Linha key={m.template} modelo={{ ...m, assume: false }}>
               {usar(m)}
-              <Botao nome="Acrescentar" de={m.nome} preso={preso} aoClicar={() => trocarPor([...templates, m.template], { frases: [`${m.nome} entrou no fim da fila.`] })} />
+              <Botao nome="Acrescentar" de={m.nome} escreve preso={preso} aoClicar={() => trocarPor([...templates, m.template], { frases: [`${m.nome} entrou no fim da fila.`] })} />
             </Linha>
           ))}
         </ul>

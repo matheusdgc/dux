@@ -19,7 +19,7 @@ interface Gravada {
   releu?: boolean;
 }
 
-const iguais = (a: Fila, b: Fila) => JSON.stringify(a) === JSON.stringify(b);
+export const iguais = (a: Fila, b: Fila) => JSON.stringify(a) === JSON.stringify(b);
 /** O arquivo de um papel comum é o mesmo em todos os times. */
 const arquivoDe = (pasta: string, { role, comum }: PapelDoTime) => (comum ? role : `${pasta}|${role}`);
 /** `undefined`: esta leitura não o trouxe. */

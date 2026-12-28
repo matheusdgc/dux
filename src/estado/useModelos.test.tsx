@@ -64,6 +64,47 @@ test("ao reler, confere também os cadastrados que não estão numa fila", async
   expect(Object.keys(modelos.conferidos!.modelos)).toEqual(["codex-dev", "qwen-dev"]);
 });
 
+test("o cadastrado que só a releitura traz também é conferido, e uma vez só se a resposta nunca vem", async () => {
+  const { pedidos, respostas, emitir } = await montar(["codex-dev"], { conferir_modelos: conferidos(["codex-dev"]) });
+  respostas.modelos = [modelo("qwen"), modelo("novo"), modelo("velho", true)];
+  const antes = pedidos().length;
+  await act(async () => modelos.reler());
+  expect(pedidos().slice(antes)).toEqual([["codex-dev", "qwen-dev"], ["codex-dev", "novo-dev"]]);
+  expect(modelos).toMatchObject({ conferindo: false, semResposta: ["qwen-dev", "novo-dev"] });
+  await passar(60_000);
+  expect(pedidos()).toHaveLength(antes + 2);
+  await emitir("limites", { ...semLimites });
+  expect(pedidos().slice(antes + 2)).toEqual([["codex-dev"]]);
+});
+
+test("um removido que volta a ser cadastrado é conferido", async () => {
+  const { respostas } = await montar(["codex-dev"]);
+  respostas.modelos = [modelo("qwen"), modelo("velho")];
+  await act(async () => modelos.reler());
+  expect(Object.keys(modelos.conferidos!.modelos)).toContain("velho-dev");
+});
+
+test("se só a primeira lista chega, e depois de abrir, os dela são conferidos", async () => {
+  const listas: { chegar(m: unknown): void; falhar(e: unknown): void }[] = [];
+  const { pedidos } = await montar(["codex-dev"], { modelos: () => new Promise((chegar, falhar) => { listas.push({ chegar, falhar }); }) });
+  await act(async () => modelos.reler());
+  await act(async () => listas[0].chegar([modelo("qwen")]));
+  await act(async () => listas[1].falhar("O herdr-models não respondeu."));
+  expect(pedidos().slice(-1)[0]).toEqual(["codex-dev", "qwen-dev"]);
+});
+
+test("escondido antes de conferir os outros, confere quando volta", async () => {
+  const listas: ((m: unknown) => void)[] = [];
+  const { pedidos, mostrar } = await montar(["codex-dev"], { modelos: () => new Promise((r) => { listas.push(r); }) });
+  await act(async () => modelos.reler());
+  await mostrar(false);
+  const antes = pedidos().length;
+  await act(async () => listas[1]([modelo("qwen")]));
+  expect(pedidos()).toHaveLength(antes);
+  await mostrar(true);
+  expect(pedidos().slice(antes)).toEqual([["codex-dev", "qwen-dev"]]);
+});
+
 test("uma conferência por vez: o que muda no meio vai junto na seguinte", async () => {
   const chegam: ((c: Conferidos) => void)[] = [];
   const { pedidos, emitir, mostrar } = await montar(["codex-dev"], { conferir_modelos: () => new Promise((r) => { chegam.push(r); }) });

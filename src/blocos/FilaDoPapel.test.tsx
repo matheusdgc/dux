@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { conferidos, papeisDoTime, papeisLidos, terminal, usoDe } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
@@ -77,6 +77,15 @@ const linha = (modelo: string, nome?: string) => fila(nome).getAllByRole("listit
 const botao = (nome: string | RegExp, doModelo: string) => within(linha(doModelo)).getByRole("button", { name: nome });
 const usar = (doModelo: string, primeiro = "Codex") => botao(`Usar no lugar do ${primeiro}: ${doModelo}`, doModelo);
 const apertar = async (el: HTMLElement) => { el.focus(); await clicar(el); };
+/** Um clique do mouse; `clicar` é o do teclado, que segue o foco. */
+const apontar = (el: HTMLElement, detail = 1) => act(async () => {
+  const clique = createEvent.click(el, { detail });
+  // No jsdom a hora de um evento conta de outra origem; no WebView2, da mesma de `performance.now()`.
+  Object.defineProperty(clique, "timeStamp", { value: performance.now() });
+  fireEvent(el, clique);
+});
+const passar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const recusa = () => within(painel()).queryByText("Espere um instante e clique de novo.");
 const resultado = (nome?: string) => fila(nome).getByRole("status").textContent;
 const soltos = (nome?: string) => fila(nome).queryAllByRole("button").filter((b) => !b.closest("li")).map((b) => b.textContent);
 
@@ -200,6 +209,38 @@ describe("depois do clique", () => {
     if (segunda) expect(segunda.de).toEqual(primeira.para);
   });
 
+  test("o segundo de um clique duplo cai na linha que tomou o lugar, e não grava", async () => {
+    const { gravadas } = await montar();
+    await abrir();
+    await passar(1_000);
+    const quarta = () => fila().getAllByRole("list")[0].children[3] as HTMLElement;
+    const daQuarta = () => within(quarta()).getByRole("button", { name: /^Usar no lugar/ });
+    expect(quarta().textContent).toContain("Claude");
+    await apontar(daQuarta());
+    expect(quarta().textContent).toContain("DeepSeek");
+    await apontar(daQuarta(), 2);
+    expect(gravadas()).toHaveLength(1);
+    expect(recusa()).toBeTruthy();
+    expect(resultado()).toMatch(/^Claude assume/);
+    await passar(1_000);
+    await apontar(daQuarta());
+    expect(gravadas()).toHaveLength(2);
+    expect(recusa()).toBeNull();
+  });
+
+  test("nenhum botão que grava vale no segundo de um clique duplo; pelo teclado, Subir repetido vale", async () => {
+    const { gravadas } = await montar({ filas: { arte: ["codex-dev", "antigravity-dev"] } });
+    await abrir();
+    await apertar(botao("Subir: Claude", "Claude"));
+    await clicar(document.activeElement as HTMLElement);
+    expect(gravadas()).toHaveLength(2);
+    await apertar(usar("DeepSeek"));
+    await passar(1_000);
+    const solto = (nome: RegExp) => fila().getByRole("button", { name: nome });
+    for (const b of [usar("Claude"), botao("Subir: Claude", "Claude"), botao("Acrescentar: Qwen3 Coder", "Qwen3 Coder"), solto(/^Desfazer/), solto(/^Fazer o mesmo/)]) await apontar(b, 2);
+    expect(gravadas()).toHaveLength(3);
+  });
+
   test("enquanto grava, nenhum botão da fila grava outra, nem depois de fechar e abrir", async () => {
     let gravou!: (x: boolean) => void;
     const { gravadas } = await montar({ respostas: { mudar_fila: () => new Promise((r) => { gravou = r; }) } });
@@ -243,12 +284,29 @@ describe("depois do clique", () => {
     await apertar(usar("Claude"));
     filas.front = ["deepseek-dev", "codex-dev"];
     // A releitura já mostra a do arquivo.
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await passar(30_000);
     expect(listas()[0][0]).toContain("DeepSeek");
+    // Nem promete o Claude, nem oferece o mesmo aos outros.
+    expect(resultado()).toBe("");
+    expect(soltos()).toEqual(["Fechar", "Desfazer"]);
     await clicar(fila().getByRole("button", { name: /^Desfazer/ }));
     expect(filas.front).toEqual(["deepseek-dev", "codex-dev"]);
     expect(resultado()).toBe("A fila de Front mudou enquanto isso. Esta é a de agora.");
     expect(soltos()).toEqual(["Fechar"]);
+  });
+
+  test.each([
+    ["Subir", () => botao("Subir: Claude", "Claude"), "Claude subiu para 3º."],
+    ["Acrescentar", () => botao("Acrescentar: Qwen3 Coder", "Qwen3 Coder"), "Qwen3 Coder entrou no fim da fila."],
+  ])("a frase de %s some se a fila muda em outro lugar", async (_, qual, frase) => {
+    const { filas } = await montar();
+    await abrir();
+    await apertar(qual());
+    await passar(30_000);
+    expect(resultado()).toBe(frase);
+    filas.front = ["codex-dev", "claude-dev"];
+    await passar(30_000);
+    expect(resultado()).toBe("");
   });
 
   test("a fila mudou em outro lugar: nada é gravado, e a tela mostra a de agora", async () => {
@@ -305,6 +363,19 @@ describe("Fazer o mesmo", () => {
     await clicar(fila().getByRole("button", { name: /^Desfazer/ }));
     expect([filas.front, filas.uiux, filas.arte]).toEqual([FRONT, UIUX, ["codex-dev", "antigravity-dev"]]);
     expect(resultado()).toMatch(/^As filas de Front, UI\/UX e arte voltaram a ser as de antes\.$/i);
+  });
+
+  test("se a de um dos outros muda em outro lugar, a frase deixa de falar dele", async () => {
+    const { filas } = await montar(COM);
+    await abrir();
+    await apertar(usar("Claude"));
+    await apertar(oMesmo());
+    filas.uiux = ["codex-dev", "qwen-dev"];
+    await passar(30_000);
+    expect(resultado()).toMatch(/^Claude assume no lugar do Codex\. O Codex volta sozinho\. Em arte, Claude também ficou em 2º\.$/i);
+    filas.front = FRONT;
+    await passar(30_000);
+    expect(resultado()).toBe("");
   });
 
   test("um papel que não tinha fila volta a não ter", async () => {
@@ -449,6 +520,53 @@ describe("o que não deu para saber", () => {
     await clicar(fila().getByRole("button", { name: /^Tentar de novo/ }));
     expect(fila().queryByRole("alert")).toBeNull();
     expect(linha("Qwen3 Coder")).toBeTruthy();
+  });
+
+  const CONFERINDO = "Conferindo os modelos…", SEM_CONFERIR = "Não deu para conferir os modelos.";
+  const tentar = () => fila().getByRole("button", { name: /^Tentar de novo/ });
+
+  test("enquanto confere, diz; se acaba sem algum, diz com Tentar de novo, que limpa", async () => {
+    const chegam: ((c: Conferidos) => void)[] = [];
+    const { respostas, de } = await montar({ respostas: { conferir_modelos: () => new Promise((r) => { chegam.push(r); }) } });
+    await abrir();
+    expect(fila().getByText(CONFERINDO)).toBeTruthy();
+    expect(fila().queryByRole("alert")).toBeNull();
+    respostas.conferir_modelos = conferidos([]);
+    await act(async () => chegam[0](conferidos([])));
+    expect(fila().queryByText(CONFERINDO)).toBeNull();
+    expect(fila().getByRole("alert").textContent).toBe(`${SEM_CONFERIR}Tentar de novo`);
+    // O botão do papel não muda.
+    expect(doPapel().textContent).toBe("Codex, sem cota");
+    // Sem resposta, não insiste sozinho.
+    const pedidas = de("conferir_modelos").length;
+    await passar(60_000);
+    expect(de("conferir_modelos")).toHaveLength(pedidas);
+    respostas.conferir_modelos = ({ templates }: { templates: string[] }) => conferidos(templates);
+    await apertar(tentar());
+    expect(fila().queryByRole("alert")).toBeNull();
+    expect(fila().queryByText(CONFERINDO)).toBeNull();
+    expect(secao().contains(document.activeElement)).toBe(true);
+  });
+
+  test("a conferência que falha, e a que nunca traz um dos outros, também avisam", async () => {
+    const { respostas } = await montar({ respostas: { conferir_modelos: () => { throw "Sem resposta."; } } });
+    await abrir();
+    expect(fila().getByRole("alert").textContent).toBe(`${SEM_CONFERIR}Tentar de novo`);
+    respostas.conferir_modelos = ({ templates }: { templates: string[] }) => conferidos(templates.filter((t) => t !== "qwen-dev"));
+    await apertar(tentar());
+    expect(fila().getByRole("alert").textContent).toBe(`${SEM_CONFERIR}Tentar de novo`);
+  });
+
+  test("um modelo que só aparece depois de Tentar de novo acaba conferido", async () => {
+    const { respostas } = await montar({ respostas: {
+      modelos: () => { throw "O herdr-models não respondeu."; },
+      conferir_modelos: ({ templates }: { templates: string[] }) => conferidos([], { modelos: Object.fromEntries(templates.map((t) => [t, { existe: true, login: t !== "qwen-dev" }])) }),
+    } });
+    await abrir();
+    respostas.modelos = MODELOS;
+    await apertar(tentar());
+    expect(listas()[1]).toEqual(["Qwen3 Coder sem login Usar no lugar do Codex Acrescentar"]);
+    expect(fila().queryByRole("alert")).toBeNull();
   });
 
   test("o login por conferir está escrito, e ninguém depois dele promete assumir", async () => {

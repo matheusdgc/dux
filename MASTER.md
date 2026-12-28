@@ -130,11 +130,12 @@ O modelo por onde a próxima tarefa do papel começa é um botão quieto embaixo
 | Perto do limite | "perto do limite" | "perto do limite: fica por último" | `--tinta` |
 | Livre | só o nome | nada, ou "assume agora" | `--tinta-2` no botão, `--tinta` na fila |
 
-O que não deu para saber fica só com o nome no botão, e a fila aberta diz o que faltou. É "sem cota", nunca "sem limite", que se lê também como ilimitado.
+O que não deu para saber fica só com o nome no botão, e a fila aberta diz o que faltou, uma frase só, embaixo do título: "Conferindo os modelos…", "Não deu para conferir os modelos." com "Tentar de novo" ou, com todos conferidos, "Não deu para saber os limites.". É "sem cota", nunca "sem limite", que se lê também como ilimitado.
 
 A fila aberta:
 
 - Uma por vez no Mapa, dentro da faixa, embaixo das etapas e na largura toda: `--cartao`, contorno `--borda` de `--traco`, canto `--canto-menor`, a `--e2` das etapas. Abre, fecha e muda na hora, sem animação.
 - Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 40 em na faixa, a situação e os botões descem para baixo do nome.
-- O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e "Fazer o mesmo em…". Depois vêm "Outros modelos" e, sempre por último, o alcance.
+- O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e "Fazer o mesmo em…". Depois vêm "Outros modelos" e, sempre por último, o alcance. As frases do resultado somem se a fila de que falam muda em outro lugar.
+- Os botões que gravam têm a trava de clique de Central e Times: o segundo de um clique duplo não vale, porque outra linha pode ter tomado o lugar. O teclado segue o foco e não espera.
 - O foco abre no título, segue a linha que mudou de lugar e volta ao botão do papel com "Fechar" ou Esc. O anel de uma linha cabe na folga entre ela e a vizinha.

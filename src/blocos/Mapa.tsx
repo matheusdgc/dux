@@ -12,7 +12,7 @@ import { leaderType } from "../regras/painel";
 import type { PapelDoTime } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, lerDeNovo, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
-import { useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
+import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { chavesDaFila, FilaDoPapel } from "./FilaDoPapel";
 import { Icone, type NomeDoIcone } from "./Icone";
 import "./mapa.css";
@@ -236,6 +236,7 @@ export function Mapa({ api }: IDockviewPanelProps) {
     }),
     ...(semTime.length ? [SEM_TIME] : []),
   ]);
+  const { aoClicar, recusa } = useCliqueCerto(foco.ref);
 
   /** Um líder que acabou de abrir ainda não está em `lidos`. */
   function leituraDe({ lider, erro }: Faixa) {
@@ -247,36 +248,39 @@ export function Mapa({ api }: IDockviewPanelProps) {
   }
 
   return (
-    <div className="bloco mapa" {...foco}>
-      <div className="cabecalho opcoes">
-        <label><input type="checkbox" checked={atual.mapaModelos} onChange={(e) => mudar({ mapaModelos: e.target.checked })} />Mostrar modelos</label>
-        <label><input type="checkbox" checked={atual.mapaParados} onChange={(e) => mudar({ mapaParados: e.target.checked })} />Mostrar parados</label>
+    <>
+      <div className="bloco mapa" {...foco} onClickCapture={aoClicar}>
+        <div className="cabecalho opcoes">
+          <label><input type="checkbox" checked={atual.mapaModelos} onChange={(e) => mudar({ mapaModelos: e.target.checked })} />Mostrar modelos</label>
+          <label><input type="checkbox" checked={atual.mapaParados} onChange={(e) => mudar({ mapaParados: e.target.checked })} />Mostrar parados</label>
+        </div>
+        {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
+        {semConexao && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
+        {semTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
+        {erroPapeis && <Aviso titulo="Não deu para ler os papéis dos times" erro={erroPapeis} tentar={reler} />}
+        {lidos?.erro_globais && <Aviso titulo="Não deu para ler os papéis que valem para vários times" erro={lidos.erro_globais} tentar={reler} />}
+        {semConexao && <p>{PERGUNTAS_VOLTAM}</p>}
+        {semConexao && desenho && <p>O estado dos agentes é o último que se sabia.</p>}
+        {!desenho && !erro && !semConexao && <p>Lendo os times…</p>}
+        {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr.</p>}
+        {faixas.map((f) => <FaixaDoTime key={f.chave} {...f} leitura={leituraDe(f)} reler={reler} modelos={{ saber, aberto: abertoEm(f)?.role, botao: botaoDaAberta, alternar: (role) => alternar(f.chave, role) }} fila={filaAberta(f)} />)}
+        {semTime.length > 0 && (
+          <section className="time" data-chave={SEM_TIME} tabIndex={-1} aria-labelledby="sem-time">
+            <div className="cabecalho"><h2 id="sem-time">{SEM_TIME}</h2></div>
+            <p className="menor">O Dux não conseguiu saber de que time eles são.</p>
+            <ul className="elenco" aria-label="Papéis">
+              {semTime.map(({ papel, ...l }) => <Papel key={l.terminal?.address ?? `${papel} ${l.texto}`} nome={papel ?? l.texto} estado={l.estado} linhas={[l]} time={SEM_TIME} />)}
+            </ul>
+          </section>
+        )}
+        {fechados > 0 && (
+          <p className="fechados">
+            {fechados === 1 ? "1 time com o líder fechado está em Times." : `${fechados} times com o líder fechado estão em Times.`}{" "}
+            <Botao nome="Ver em Times" de="times com o líder fechado" quieto aoClicar={() => abrirBloco("times")} />
+          </p>
+        )}
       </div>
-      {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
-      {semConexao && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
-      {semTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
-      {erroPapeis && <Aviso titulo="Não deu para ler os papéis dos times" erro={erroPapeis} tentar={reler} />}
-      {lidos?.erro_globais && <Aviso titulo="Não deu para ler os papéis que valem para vários times" erro={lidos.erro_globais} tentar={reler} />}
-      {semConexao && <p>{PERGUNTAS_VOLTAM}</p>}
-      {semConexao && desenho && <p>O estado dos agentes é o último que se sabia.</p>}
-      {!desenho && !erro && !semConexao && <p>Lendo os times…</p>}
-      {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr.</p>}
-      {faixas.map((f) => <FaixaDoTime key={f.chave} {...f} leitura={leituraDe(f)} reler={reler} modelos={{ saber, aberto: abertoEm(f)?.role, botao: botaoDaAberta, alternar: (role) => alternar(f.chave, role) }} fila={filaAberta(f)} />)}
-      {semTime.length > 0 && (
-        <section className="time" data-chave={SEM_TIME} tabIndex={-1} aria-labelledby="sem-time">
-          <div className="cabecalho"><h2 id="sem-time">{SEM_TIME}</h2></div>
-          <p className="menor">O Dux não conseguiu saber de que time eles são.</p>
-          <ul className="elenco" aria-label="Papéis">
-            {semTime.map(({ papel, ...l }) => <Papel key={l.terminal?.address ?? `${papel} ${l.texto}`} nome={papel ?? l.texto} estado={l.estado} linhas={[l]} time={SEM_TIME} />)}
-          </ul>
-        </section>
-      )}
-      {fechados > 0 && (
-        <p className="fechados">
-          {fechados === 1 ? "1 time com o líder fechado está em Times." : `${fechados} times com o líder fechado estão em Times.`}{" "}
-          <Botao nome="Ver em Times" de="times com o líder fechado" quieto aoClicar={() => abrirBloco("times")} />
-        </p>
-      )}
-    </div>
+      <Recusa recusa={recusa} />
+    </>
   );
 }
