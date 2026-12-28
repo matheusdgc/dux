@@ -40,10 +40,7 @@
   margin-bottom: var(--e1);
 }
 
-/*
- * Todas as etapas lado a lado e da mesma largura; se cada uma teria menos de 130 px, uma por linha. A conta é aqui, e
- * não num `@container`, porque ela depende de quantas são.
- */
+/* Uma conta, e não um `@container`, porque o limite depende de quantas etapas são. */
 .etapas {
   --vaos: calc((var(--etapas) - 1) * var(--e2));
   --coluna: calc((100% - var(--vaos)) / var(--etapas) - 1px);

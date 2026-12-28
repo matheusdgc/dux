@@ -160,8 +160,10 @@ export function Mapa({ api }: IDockviewPanelProps) {
   /** Um líder que acabou de abrir ainda não está em `lidos`. */
   function leituraDe({ lider, erro }: Faixa) {
     const chegou = lidos && (!lider || lidos.times.some((t) => t.pasta === pastaDe(lider) && t.tipo === leaderType(lider)));
-    if (erro || lidos?.erro_globais) return "falhou";
-    return chegou ? "lida" : erroPapeis ? "falhou" : "lendo";
+    if (!chegou) return erroPapeis ? "falhou" : "lendo";
+    // Uma frente livre não usa os papéis globais.
+    const semGlobais = lidos.erro_globais && !(lider && leaderType(lider) === "lider");
+    return erro || semGlobais ? "falhou" : "lida";
   }
 
   return (

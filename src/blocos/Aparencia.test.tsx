@@ -241,6 +241,47 @@ describe("Voltar ao inicial", () => {
     expect(raiz.dataset.tema).toBe("claro");
   });
 
+  describe("e o Mostrar parados, que é do Mapa", () => {
+    const minha: Aparencia = { ...INICIAL, tema: "escuro", destaque: "outra", cor: "#12ab9f", letra: "outra", nomeDaLetra: "Georgia" };
+    const trocar = async () => {
+      await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Mapa" })[0]); });
+      await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar parados" })); });
+    };
+
+    test("voltar ao inicial não mexe nele", async () => {
+      const { salvas } = await montar({ ...minha, mapaParados: false });
+      await abrir();
+      await clicar(/^Voltar ao inicial/);
+      expect(salvas()).toEqual([{ ...INICIAL, mapaParados: false }]);
+    });
+
+    test("trocar não apaga o Desfazer", async () => {
+      await montar(minha);
+      await abrir();
+      await clicar(/^Voltar ao inicial/);
+      await trocar();
+      expect(bloco().getByRole("button", { name: /^Desfazer/ })).toBeTruthy();
+    });
+
+    test("Desfazer traz de volta a cor, a letra e o tema, e deixa a caixa como a pessoa a deixou", async () => {
+      const { salvas } = await montar(minha);
+      await abrir();
+      await clicar(/^Voltar ao inicial/);
+      await trocar();
+      await clicar(/^Desfazer/);
+      expect(salvas().slice(-1)[0]).toEqual({ ...minha, mapaParados: false });
+      expect(raiz.dataset.tema).toBe("escuro");
+      expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Mostrar parados" }).checked).toBe(false);
+    });
+
+    test("sem nada para desfazer, trocar não cria um Desfazer", async () => {
+      await montar(minha);
+      await abrir();
+      await trocar();
+      expect(bloco().queryByRole("button", { name: /^Desfazer/ })).toBeNull();
+    });
+  });
+
   test("não há o que desfazer na inicial", async () => {
     const { salvas } = await montar();
     await abrir();

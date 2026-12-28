@@ -250,6 +250,21 @@ describe("os avisos", () => {
     expect(etapas()).toHaveLength(3);
   });
 
+  test("com os globais falhando, um líder que acabou de abrir ainda está sendo lido", async () => {
+    const { emitir, respostas } = await montar({ papeis: { ...papeisLidos([TIME]), erro_globais: "Não achei a pasta." } });
+    respostas.papeis_dos_times = () => new Promise(() => {});
+    await emitir("terminais", [cto(), daPadaria]);
+    expect(faixa("padaria (CTO)").getByText(LENDO)).toBeTruthy();
+  });
+
+  test("com os globais falhando, uma frente livre sem papéis diz que não tem, e um CTO não", async () => {
+    const livre = cto({ address: "t5", name: "lider-entregas", template: "lider", labels: { "herdr.frente": "Entregas" } });
+    const papeis = { ...papeisLidos([{ ...TIME, papeis: [] }, { ...TIME, tipo: "lider", papeis: [] }]), erro_globais: "Não achei a pasta." };
+    await montar({ terminais: [cto(), livre], papeis });
+    expect(faixa("loja (Entregas)").getByText(SEM_PAPEIS)).toBeTruthy();
+    expect(faixa("loja (CTO)").queryByText(SEM_PAPEIS)).toBeNull();
+  });
+
   test("os papéis de um time que não deu para ler, com Tentar de novo", async () => {
     const { de, respostas } = await montar({ ...cena, papeis: papeisLidos([{ ...TIME, papeis: [], erro: "O disco deste time não respondeu." }]) });
     const aviso = within(faixa("loja (CTO)").getByRole("alert"));
