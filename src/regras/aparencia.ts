@@ -20,13 +20,14 @@ export type Aparencia = { [A in Ajuste]: keyof (typeof AJUSTES)[A]["opcoes"] } &
   cor: string;
   /** A de "Outra letra", como a pessoa escreveu. */
   nomeDaLetra: string;
-  /** Escolhido no próprio Mapa, e não no bloco Aparência. */
+  /** Os dois se escolhem no próprio Mapa, e não no bloco Aparência. */
   mapaParados: boolean;
+  mapaModelos: boolean;
 };
 
 export const INICIAL: Aparencia = {
   tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", forma: "cartoes", cantos: "suaves", movimento: "sistema",
-  cor: "#fd5d01", nomeDaLetra: "", mapaParados: true,
+  cor: "#fd5d01", nomeDaLetra: "", mapaParados: true, mapaModelos: true,
 };
 
 export const MAXIMO_DO_NOME = 100;
@@ -44,6 +45,7 @@ export function normalizar(salvo: unknown): Aparencia {
   if (typeof lido.nomeDaLetra === "string" && lido.nomeDaLetra.trim()) a.nomeDaLetra = lido.nomeDaLetra.trim().slice(0, MAXIMO_DO_NOME);
   else if (a.letra === "outra") a.letra = INICIAL.letra;
   if (typeof lido.mapaParados === "boolean") a.mapaParados = lido.mapaParados;
+  if (typeof lido.mapaModelos === "boolean") a.mapaModelos = lido.mapaModelos;
   return a;
 }
 

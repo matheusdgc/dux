@@ -3,7 +3,7 @@ import { citar, INICIAL, normalizar, TODOS, type Aparencia } from "./aparencia";
 
 const escolhida: Aparencia = {
   tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", forma: "linhas", cantos: "redondos", movimento: "reduzido",
-  cor: "#12ab9f", nomeDaLetra: "Georgia", mapaParados: false,
+  cor: "#12ab9f", nomeDaLetra: "Georgia", mapaParados: false, mapaModelos: false,
 };
 
 test("o que foi guardado volta igual, também depois de ir e vir do arquivo", () => {
@@ -25,9 +25,9 @@ test.each(Object.keys(INICIAL) as (keyof Aparencia)[])("um valor desconhecido em
   }
 });
 
-test("mostrar os parados do Mapa vem ligado, e não é um ajuste do bloco Aparência", () => {
-  expect(INICIAL.mapaParados).toBe(true);
-  expect(TODOS).not.toContain("mapaParados");
+test.each(["mapaParados", "mapaModelos"] as const)("%s, do Mapa, vem ligado, e não é um ajuste do bloco Aparência", (campo) => {
+  expect(INICIAL[campo]).toBe(true);
+  expect(TODOS).not.toContain(campo);
 });
 
 test("um campo que esta versão não conhece é ignorado", () => {

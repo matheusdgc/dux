@@ -1,5 +1,5 @@
 /** Quem fica em cada faixa do Mapa, e em que estado. */
-import type { Papel, PapeisDoTime, PapeisLidos, Pendente, Run, Terminal } from "../tipos";
+import type { Papel, PapeisDoTime, PapeisLidos, PapelDoTime, Pendente, Run, Terminal } from "../tipos";
 import { lideresVivos, nomeDaTarefa, nomeDoTime, pastaDe, semEscolha, type ItemEspera } from "./espera";
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
@@ -21,11 +21,19 @@ export interface Linha {
   /** A do `ItemEspera`, só em "esperando você". Falta se a pessoa o deixou para depois. */
   pedido?: string;
 }
-export interface PapelNoMapa { role: string; nome: string; estado: EstadoNoMapa; linhas: Linha[] }
+export interface PapelNoMapa {
+  role: string;
+  nome: string;
+  estado: EstadoNoMapa;
+  linhas: Linha[];
+  /** Falta num papel que só as tarefas trazem. */
+  doTime?: PapelDoTime;
+}
 export interface Etapa { nome: string; estado: EstadoNoMapa; papeis: PapelNoMapa[] }
 export interface Faixa {
   chave: string;
   nome: string;
+  pasta: string;
   /** Só quando outra faixa tem o mesmo nome. */
   terminal?: string;
   lider?: Terminal;
@@ -243,7 +251,7 @@ function etapasDe({ cartoes, linhas, entregaram, emTarefa }: Equipe, lido: Papei
   return phases(todos, [], lido?.fases ?? []).map(([nome, da]) => {
     const papeis = da.map(({ role, label }): PapelNoMapa => {
       const dele = ordenar(linhas.filter((l) => l.role === role).map((l) => l.linha));
-      return { role, nome: label, estado: maisUrgente(dele) ?? (entregaram.has(role) ? "entregou" : "parado"), linhas: dele };
+      return { role, nome: label, estado: maisUrgente(dele) ?? (entregaram.has(role) ? "entregou" : "parado"), linhas: dele, doTime: lista.find((x) => x.role === role) };
     });
     return { nome, estado: maisUrgente(papeis)!, papeis };
   });
@@ -275,7 +283,7 @@ export function mapa(d: Dados): Mapa {
     const etapas = etapasDe(e, lido);
     const repetido = visiveis.some((x) => x !== e && x.nome === nome);
     return {
-      chave, nome, lider, etapas,
+      chave, nome, lider, etapas, pasta: e.pedido.pasta,
       terminal: repetido ? lider && (lider.name ?? lider.address) : undefined,
       estado: lider ? estadoVivo(lider, ctx.esperando) : "líder fechado",
       pedido: pedidoEm(itens, lider?.address),

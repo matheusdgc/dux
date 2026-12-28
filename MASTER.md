@@ -117,3 +117,24 @@ As seis formas de um papel:
 - Caixa: `--cartao`, canto `--canto-menor`, de 10 a 16 rem vezes `--tamanho`; numa coluna em que não cabem duas, a largura dela. O nome em `--t-menu` com `--peso-forte`, o resto em `--t-detalhe`.
 - O nome da tarefa vai até duas linhas, e inteiro com o mouse em cima, depois de "Ver em Times" quando é botão. Três tarefas por papel e, acima disso, "e mais 2".
 - Dentro da caixa, o anel de foco fica por dentro do botão, para não cobrir o texto de baixo.
+- "Mostrar modelos" e "Mostrar parados" ficam no alto, ligados de início. Quem está com a fila aberta fica à vista mesmo com os dois desligados.
+
+O modelo por onde a próxima tarefa do papel começa é um botão quieto embaixo do nome, em `--t-detalhe`, com 24 px de altura mínima e o texto alinhado ao do nome. Se o Herdr não começaria por ele agora, o motivo vem escrito: "Codex, sem cota". Com "Mostrar modelos" desligado, só aparecem os que têm motivo.
+
+| Situação | No botão | Na fila aberta | Cor |
+|---|---|---|---|
+| Removido | "removido" | "removido" | `--ruim` |
+| Sem login | "sem login" | "sem login" | `--ruim` |
+| Sem cota | "sem cota" | "sem cota", e quando volta | `--ruim` |
+| Pausado | "pausado" | "pausado em 95%: o Herdr pergunta antes" | `--tinta` |
+| Perto do limite | "perto do limite" | "perto do limite: fica por último" | `--tinta` |
+| Livre | só o nome | nada, ou "assume agora" | `--tinta-2` no botão, `--tinta` na fila |
+
+O que não deu para saber fica só com o nome no botão, e a fila aberta diz o que faltou. É "sem cota", nunca "sem limite", que se lê também como ilimitado.
+
+A fila aberta:
+
+- Uma por vez no Mapa, dentro da faixa, embaixo das etapas e na largura toda: `--cartao`, contorno `--borda` de `--traco`, canto `--canto-menor`, a `--e2` das etapas. Abre, fecha e muda na hora, sem animação.
+- Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 40 em na faixa, a situação e os botões descem para baixo do nome.
+- O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e "Fazer o mesmo em…". Depois vêm "Outros modelos" e, sempre por último, o alcance.
+- O foco abre no título, segue a linha que mudou de lugar e volta ao botão do papel com "Fechar" ou Esc. O anel de uma linha cabe na folga entre ela e a vizinha.

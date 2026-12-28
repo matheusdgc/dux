@@ -50,6 +50,11 @@ export const papeisDoTime = (etapas: Record<string, string[]>, p: Partial<Papeis
 
 export const papeisLidos = (times: PapeisDoTime[] = [], principais: Record<string, string> = {}): PapeisLidos => ({ times, principais, erro_globais: null });
 
+/** Um modelo do `herdr-uso`, com a semana neste uso; sem ele, nenhuma janela. */
+export const usoDe = (nome: string, rotulo: string, usado?: number, volta: number | null = null) => ({
+  nome, rotulo, pausa: { on: true, semana: 95 }, limites: { em: 1, janelas: usado === undefined ? [] : [{ nome: "semana", usado, volta }] },
+});
+
 /** Estes modelos, prontos para abrir. */
 export const conferidos = (templates: string[], c: Partial<Conferidos> = {}): Conferidos => ({
   continuar: {}, reservas: {}, ...c, modelos: { ...Object.fromEntries(templates.map((t) => [t, { existe: true, login: true }])), ...c.modelos },

@@ -241,18 +241,18 @@ describe("Voltar ao inicial", () => {
     expect(raiz.dataset.tema).toBe("claro");
   });
 
-  describe("e o Mostrar parados, que é do Mapa", () => {
+  describe.each([["Mostrar parados", "mapaParados"], ["Mostrar modelos", "mapaModelos"]] as const)("e o %s, que é do Mapa", (nome, campo) => {
     const minha: Aparencia = { ...INICIAL, tema: "escuro", destaque: "outra", cor: "#12ab9f", letra: "outra", nomeDaLetra: "Georgia" };
     const trocar = async () => {
       await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Mapa" })[0]); });
-      await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar parados" })); });
+      await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: nome })); });
     };
 
     test("voltar ao inicial não mexe nele", async () => {
-      const { salvas } = await montar({ ...minha, mapaParados: false });
+      const { salvas } = await montar({ ...minha, [campo]: false });
       await abrir();
       await clicar(/^Voltar ao inicial/);
-      expect(salvas()).toEqual([{ ...INICIAL, mapaParados: false }]);
+      expect(salvas()).toEqual([{ ...INICIAL, [campo]: false }]);
     });
 
     test("trocar não apaga o Desfazer", async () => {
@@ -269,9 +269,9 @@ describe("Voltar ao inicial", () => {
       await clicar(/^Voltar ao inicial/);
       await trocar();
       await clicar(/^Desfazer/);
-      expect(salvas().slice(-1)[0]).toEqual({ ...minha, mapaParados: false });
+      expect(salvas().slice(-1)[0]).toEqual({ ...minha, [campo]: false });
       expect(raiz.dataset.tema).toBe("escuro");
-      expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Mostrar parados" }).checked).toBe(false);
+      expect(screen.getByRole<HTMLInputElement>("checkbox", { name: nome }).checked).toBe(false);
     });
 
     test("sem nada para desfazer, trocar não cria um Desfazer", async () => {

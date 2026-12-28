@@ -131,7 +131,7 @@ describe("o estado de um papel", () => {
     expect(front([entregou("front")])).toMatchObject({ estado: "parado", linhas: [] });
   });
   test("parado: sem nenhuma tarefa", () => {
-    expect(front([papel("back")])).toEqual({ role: "front", nome: "Front", estado: "parado", linhas: [] });
+    expect(front([papel("back")])).toEqual({ role: "front", nome: "Front", estado: "parado", linhas: [], doTime: expect.anything() });
   });
 });
 
@@ -243,6 +243,13 @@ describe("as faixas", () => {
     const runs = [tarefa("login", [papel("front"), papel("back")]), tarefa("busca", [papel("qa"), papel("po"), papel("uiux")])];
     expect(ver({ runs, all: [cto(), vivo("busca-qa-claude"), vivo("ajuda-claude-2")] }).faixas[0].resumo).toBe("2 trabalhando, 2 falharam, 2 na fila");
   });
+});
+
+test("a faixa diz a pasta do time, e só o papel da lista dele traz a fila", () => {
+  const arvore = "C:/worktrees/loja-nova", lido = papeisLidos([papeisDoTime({ Construção: ["back"] }, { pasta: arvore })]);
+  const [f] = ver({ all: [cto({ cwd: arvore })], runs: [tarefa("vitrine", [papel("front")])], papeis: lido }).faixas;
+  expect(f.pasta).toBe(arvore);
+  expect(papeis(f).map((p) => [p.role, p.doTime])).toEqual([["back", lido.times[0].papeis[0]], ["front", undefined]]);
 });
 
 describe("quem não está na lista do time", () => {

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { entregou, papeisDoTime, papeisLidos, papel, run, terminal } from "../../tests/exemplos";
-import { nucleoFalso, tudoLido } from "../../tests/nucleo";
+import { conferidos, entregou, papeisDoTime, papeisLidos, papel, run, terminal, usoDe } from "../../tests/exemplos";
+import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
 import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
@@ -36,11 +36,13 @@ const vitrine = tarefa("vitrine", [entregou("back"), papel("front")], { objetivo
 const busca = tarefa("busca", [papel("qa", { label: "QA", phase: "Revisão" })], { objetivo: "Busca de produtos" });
 const cena = { terminais: [cto(), front, qa], runs: [vitrine, busca] };
 
+/** `INICIAL`, sem os modelos: só os testes deles os ligam. */
+const SEM_MODELOS = { ...INICIAL, mapaModelos: false };
 interface Inicio { terminais?: Terminal[] | null; runs?: Run[]; papeis?: unknown; aparencia?: object; estado?: object }
 async function montar({ terminais = [cto()], runs = [], papeis = papeisLidos([TIME]), aparencia = {}, estado = {} }: Inicio = {}) {
-  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG }, ...estado }, papeis_dos_times: papeis, ler_relatorio: "" });
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG }, ...estado }, papeis_dos_times: papeis, ler_relatorio: "", conferir_modelos: ({ templates }: { templates: string[] }) => conferidos(templates) });
   await act(async () => {
-    render(<AparenciaProvider salva={{ ...INICIAL, ...aparencia }}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
+    render(<AparenciaProvider salva={{ ...SEM_MODELOS, ...aparencia }}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
   });
   await noMenu("Mapa");
   return nucleo;
@@ -267,7 +269,7 @@ describe("Mostrar parados", () => {
       "Construção: Back, entregou / FrontTrocar a vitrinetrabalhando, há 12 min",
       "Revisão: QABusca de produtosespera você",
     ]);
-    expect(de("salvar_aparencia")).toEqual([{ aparencia: { ...INICIAL, mapaParados: false } }]);
+    expect(de("salvar_aparencia")).toEqual([{ aparencia: { ...SEM_MODELOS, mapaParados: false } }]);
   });
 
   test("a escolha guardada vale ao abrir", async () => {
@@ -416,5 +418,73 @@ describe("o foco", () => {
     await emitir("tarefas", { runs: [busca], lido_em: SEG });
     await emitir("terminais", [cto(), qa]);
     expect(document.activeElement).toBe(mapa().getByRole("region", { name: "loja (CTO)" }));
+  });
+});
+
+describe("o modelo de cada papel", () => {
+  const FILAS: Record<string, string[] | null> = { po: null, back: ["claude-dev"], front: ["codex-dev", "claude-dev"], qa: ["antigravity-dev"], security: ["qwen-dev"] };
+  const comFilas = { ...TIME, papeis: TIME.papeis.map((p) => ({ ...p, fila: FILAS[p.role] })) };
+  const uso = [
+    usoDe("codex", "Codex", 100), usoDe("claude", "Claude", 20), usoDe("deepseek", "DeepSeek"),
+    usoDe("antigravity", "Antigravity", 97), { ...usoDe("qwen", "Qwen3 Coder", 100), pausa: { on: false } },
+  ];
+  const comModelos = (i: Inicio & { limites?: unknown } = {}) => montar({
+    papeis: papeisLidos([comFilas]), ...i, aparencia: { mapaModelos: true, ...i.aparencia }, estado: { limites: { ...semLimites, uso: "limites" in i ? i.limites : uso } },
+  });
+  const modelos = () => mapa().queryAllByRole("button", { name: /^Modelos de / });
+  const marcar = (nome: string) => act(async () => { fireEvent.click(mapa().getByRole("checkbox", { name: nome })); });
+
+  test("o 1º da fila embaixo do nome, e por que ele não começaria agora", async () => {
+    await comModelos({ ...cena });
+    expect(modelos().map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Modelos de PO, loja (CTO): começa por DeepSeek",
+      "Modelos de Back, loja (CTO): começa por Claude",
+      "Modelos de Front, loja (CTO): começa por Codex, sem cota",
+      "Modelos de QA, loja (CTO): começa por Antigravity, pausado",
+      "Modelos de Segurança, loja (CTO): começa por Qwen3 Coder, sem cota",
+    ]);
+    expect(modelos().map((b) => b.textContent)).toEqual(["DeepSeek", "Claude", "Codex, sem cota", "Antigravity, pausado", "Qwen3 Coder, sem cota"]);
+    // Em caixa e parado.
+    expect(modelos().map((b) => !!b.closest(".caixa"))).toEqual([false, false, true, true, false]);
+    for (const b of modelos()) expect(b.title).toBe(b.getAttribute("aria-label"));
+  });
+
+  test("aria-expanded diz se a fila dele está aberta", async () => {
+    await comModelos();
+    expect(modelos().map((b) => b.getAttribute("aria-expanded"))).toEqual(Array(5).fill("false"));
+    await clicar(/^Modelos de Front/);
+    expect(modelos().map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false", "true", "false", "false"]);
+  });
+
+  test("só na lista do time: um papel só de tarefa, um avulso e o Time não identificado não têm", async () => {
+    await comModelos({
+      papeis: papeisLidos([{ ...comFilas, papeis: comFilas.papeis.filter((p) => p.role === "back") }]),
+      terminais: [cto(), front, vivo("ajudante"), vivo("sopa-qa-claude", "working", { parent: null, cwd: JARDIM })], runs: [vitrine],
+    });
+    expect(texto()).toContain("ajudante");
+    expect(faixa("Time não identificado")).toBeTruthy();
+    expect(modelos().map((b) => b.textContent)).toEqual(["Claude"]);
+  });
+
+  test("Mostrar modelos desligado deixa só os que têm um motivo, e é guardado", async () => {
+    const { de } = await comModelos();
+    await marcar("Mostrar modelos");
+    expect(modelos().map((b) => b.textContent)).toEqual(["Codex, sem cota", "Antigravity, pausado", "Qwen3 Coder, sem cota"]);
+    expect(de("salvar_aparencia")).toEqual([{ aparencia: { ...INICIAL, mapaModelos: false } }]);
+    await marcar("Mostrar modelos");
+    expect(modelos()).toHaveLength(5);
+  });
+
+  test("sem os limites lidos, só o nome", async () => {
+    await comModelos({ limites: null });
+    expect(modelos().map((b) => b.textContent)).toEqual(["Deepseek", "Claude", "Codex", "Antigravity", "Qwen"]);
+  });
+
+  test("com o Mapa escondido, nada é conferido", async () => {
+    const { de, emitir } = await comModelos();
+    await noMenu(/^Times/);
+    const antes = de("conferir_modelos").length;
+    await emitir("limites", { ...semLimites, uso });
+    expect(de("conferir_modelos")).toHaveLength(antes);
   });
 });

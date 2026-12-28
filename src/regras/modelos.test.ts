@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { conferidos } from "../../tests/exemplos";
 import type { Conferido, Conferidos, PapelDoTime } from "../tipos";
-import { depoisDaTroca, filaDe, mesmos, noLugar, PADRAO, subir, type Sabido } from "./modelos";
+import { aGravar, depoisDaTroca, filaDe, mesmos, noLugar, PADRAO, semRepetir, subir, temMotivo, type Sabido } from "./modelos";
 
 const AGORA = new Date(2026, 11, 21, 10).getTime() / 1000;
 const SEXTA = new Date(2026, 11, 25, 11, 17).getTime() / 1000;
@@ -107,6 +107,29 @@ test("o nome: o de Limites, o do cadastro ou o do template", () => {
 
 test("um papel sem fila usa a ordem do Herdr", () => {
   expect(fila([], {}, null).map((m) => m.template)).toEqual(PADRAO);
+});
+
+test("um modelo repetido à mão conta só na primeira vez", () => {
+  const repetida = ["codex-dev", "claude-dev", "codex-dev"];
+  expect(semRepetir(repetida)).toEqual(["codex-dev", "claude-dev"]);
+  expect(semRepetir(null)).toEqual(PADRAO);
+  expect(fila([], {}, repetida).map((m) => m.template)).toEqual(["codex-dev", "claude-dev"]);
+  const papel = (role: string, fila: string[]): PapelDoTime => ({ role, label: role, phase: "x", fila, comum: true });
+  expect(mesmos([papel("arte", ["codex-dev", "codex-dev", "claude-dev"])], papel("front", repetida), "claude-dev")).toEqual([]);
+});
+
+test("a primeira fila de um papel não leva um modelo removido; as outras ficam com o que tinham", () => {
+  const c = conferidos(PADRAO, so("deepseek-dev", REMOVIDO)), nova = noLugar(PADRAO, "antigravity-dev");
+  expect(aGravar(null, nova, c)).toEqual(["antigravity-dev", "claude-dev"]);
+  expect(aGravar(PADRAO, nova, c)).toEqual(nova);
+  // Sem ter conferido, quem recusa é o núcleo.
+  expect(aGravar(null, nova, null)).toEqual(nova);
+});
+
+test("só as cinco situações em que o Herdr não começaria por ele são um motivo", () => {
+  const motivo = (...caso: Parameters<typeof fila>) => temMotivo(fila(...caso)[0]);
+  expect([motivo([semana("codex", 100)]), motivo([semana("codex", 96)]), motivo([semana("codex", 85)], { reservas: { codex: 80 } }), motivo(null, so("codex-dev", REMOVIDO)), motivo([], so("codex-dev", SEM_LOGIN))]).toEqual(Array(5).fill(true));
+  expect([motivo([]), motivo(null), motivo([], so("codex-dev", SEM_SABER))]).toEqual([false, false, false]);
 });
 
 describe("quem assume", () => {

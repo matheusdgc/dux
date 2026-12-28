@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act } from "@testing-library/react";
-import { papeisLidos } from "./exemplos";
+import { conferidos, papeisLidos } from "./exemplos";
 
 type Dados = Record<string, unknown>;
 
@@ -11,8 +11,8 @@ export const semLimites = { uso: {}, pendentes: [], erro: null };
 /** O `estado_atual` de um Dux que já leu tudo e não achou nada. */
 export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites };
 
-/** O Mapa lê os papéis assim que aparece. */
-const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos() };
+/** O Mapa lê os papéis e os modelos assim que aparece. */
+const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos(), modelos: [], conferir_modelos: conferidos([]) };
 
 /** O Tauri falso: `respostas` por comando (valor ou função, que pode mudar no meio do teste), e tudo o que foi chamado. */
 export function nucleoFalso(respostas: Record<string, unknown> = {}) {

@@ -1,5 +1,5 @@
 import { act, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AGORA, cto, front, passar } from "../../tests/dux";
 import { papeisDoTime, papeisLidos } from "../../tests/exemplos";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
@@ -114,4 +114,114 @@ test("a pasta principal que não respondeu desta vez é a de antes", async () =>
   respostas.papeis_dos_times = papeisLidos();
   await act(async () => papeis.reler());
   expect(papeis.lidos!.principais).toEqual({ "C:/projetos/loja-wt": LOJA });
+});
+
+describe("mudar a fila de um papel", () => {
+  const A = ["codex-dev", "claude-dev"], B = ["claude-dev", "codex-dev"], C = ["codex-dev", "deepseek-dev"];
+  const JARDIM = "C:/projetos/jardim";
+  /** O Front comum na loja e na padaria, com esta fila, e o do próprio jardim. */
+  const lido = (fila: string[] | null, p: Partial<PapeisLidos> = {}): PapeisLidos => {
+    const time = (pasta: string, comum = true, dele = fila) => {
+      const t = daLoja(["front"], { pasta });
+      return { ...t, papeis: t.papeis.map((x) => ({ ...x, fila: dele, comum })) };
+    };
+    return { ...papeisLidos([time(LOJA), time("C:/projetos/padaria"), time(JARDIM, false, A)]), ...p };
+  };
+  const filas = () => papeis.lidos!.times.map((t) => t.papeis[0].fila);
+  const oFront = () => papeis.lidos!.times[0].papeis[0];
+  /** Cada leitura fica à espera; `chegar(i, fila)` responde a de número `i`. */
+  async function lendo() {
+    const chegam: ((lido: PapeisLidos) => void)[] = [];
+    const nucleo = await montar(lido(A));
+    nucleo.respostas.papeis_dos_times = () => new Promise((chegar) => { chegam.push(chegar); });
+    nucleo.respostas.mudar_fila = true;
+    const mudar = (para: string[] | null) => act(async () => { await papeis.mudar(LOJA, oFront(), para); });
+    return { ...nucleo, chegam, mudar, chegar: (i: number, l: PapeisLidos) => act(async () => chegam[i](l)) };
+  }
+
+  test("a confirmada aparece na hora em todos os times com o papel comum, e o próximo parte dela", async () => {
+    const { de, mudar, chegam } = await lendo();
+    await mudar(B);
+    expect(de("mudar_fila")).toEqual([{ pasta: LOJA, papel: "front", comum: true, de: A, para: B }]);
+    expect(filas()).toEqual([B, B, A]);
+    expect(chegam).toHaveLength(1);
+    await mudar(C);
+    expect(de("mudar_fila")[1]).toMatchObject({ de: B, para: C });
+    expect(filas()).toEqual([C, C, A]);
+  });
+
+  test("a leitura que começou antes da gravação não traz a fila velha de volta", async () => {
+    const { mudar, chegar, chegam } = await lendo();
+    await act(async () => void papeis.reler());
+    await mudar(B);
+    await chegar(0, lido(A));
+    expect(filas()).toEqual([B, B, A]);
+    // A pedida depois se juntou a uma de antes: relê uma vez, e acredita na segunda.
+    await chegar(1, lido(A));
+    expect(filas()).toEqual([B, B, A]);
+    expect(chegam).toHaveLength(3);
+    await chegar(2, lido(A));
+    expect(filas()).toEqual([A, A, A]);
+    expect(chegam).toHaveLength(3);
+  });
+
+  test("a leitura pedida depois que traz outra fila vale na hora", async () => {
+    const { mudar, chegar, chegam } = await lendo();
+    await mudar(B);
+    await chegar(0, lido(C));
+    expect(filas()).toEqual([C, C, A]);
+    expect(chegam).toHaveLength(1);
+  });
+
+  test("depois de duas mudanças, a fila de antes da primeira também é velha", async () => {
+    const { mudar, chegar } = await lendo();
+    await mudar(B);
+    await mudar(C);
+    await chegar(1, lido(A));
+    expect(filas()[0]).toEqual(C);
+    await chegar(2, lido(C));
+    expect(filas()[0]).toEqual(C);
+  });
+
+  test("um time que não deu para ler não conta como leitura, e fica com a confirmada", async () => {
+    const { mudar, chegar, chegam } = await lendo();
+    await mudar(B);
+    const semDisco = lido(A);
+    await chegar(0, { ...semDisco, times: semDisco.times.map((t) => ({ ...t, papeis: [], erro: "O disco deste time não respondeu." })) });
+    expect(filas()).toEqual([B, B, A]);
+    expect(chegam).toHaveLength(1);
+  });
+
+  test("recusada porque mudou: só responde depois de ler a de agora", async () => {
+    const { respostas, chegam, chegar } = await lendo();
+    respostas.mudar_fila = false;
+    let gravou: boolean | undefined;
+    await act(async () => void papeis.mudar(LOJA, oFront(), B).then((x) => { gravou = x; }));
+    expect(chegam).toHaveLength(1);
+    // A mesma que o núcleo acabou de dizer que não é mais: relê.
+    await chegar(0, lido(A));
+    expect(gravou).toBeUndefined();
+    await chegar(1, lido(C));
+    expect([gravou, filas()[0]]).toEqual([false, C]);
+  });
+
+  test("a gravação que falhou rejeita com o motivo, e relê", async () => {
+    const { respostas, chegam } = await lendo();
+    respostas.mudar_fila = () => { throw "O arquivo deste papel é só de leitura."; };
+    let motivo: unknown;
+    await act(async () => void papeis.mudar(LOJA, oFront(), B).catch((e) => { motivo = e; }));
+    expect(motivo).toBe("O arquivo deste papel é só de leitura.");
+    expect(chegam).toHaveLength(1);
+    expect(filas()[0]).toEqual(A);
+  });
+
+  test("o papel do projeto muda só nele", async () => {
+    const { mudar, respostas, de } = await lendo();
+    expect(respostas.mudar_fila).toBe(true);
+    await act(async () => { await papeis.mudar(JARDIM, papeis.lidos!.times[2].papeis[0], null); });
+    expect(filas()).toEqual([A, A, null]);
+    expect(de("mudar_fila")[0]).toMatchObject({ pasta: JARDIM, comum: false, para: null });
+    await mudar(B);
+    expect(filas()).toEqual([B, B, null]);
+  });
 });

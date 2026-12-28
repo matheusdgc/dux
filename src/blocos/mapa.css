@@ -86,22 +86,54 @@
   gap: calc(var(--e1) / 2) var(--e2);
 }
 
-/* Parado e entregue: só o nome, pequeno. */
+/* Parado e entregue: só o nome, pequeno, e o modelo. */
 .elenco > li {
-  align-items: center;
   border: var(--traco) solid transparent;
   border-radius: var(--canto-menor);
   color: var(--tinta-2);
   display: flex;
+  flex-direction: column;
   font-size: var(--t-detalhe);
-  gap: calc(var(--e1) / 2);
   margin-inline: calc(-1 * var(--traco));
   min-width: 0;
   transition: background-color var(--fase), border-color var(--fase);
 }
 
+.elenco > li:not(.caixa) > p {
+  align-items: center;
+  display: flex;
+  gap: calc(var(--e1) / 2);
+}
+
 .elenco > [data-estado="entregou"] {
   color: var(--ok);
+}
+
+/* O modelo do papel: o texto alinha com o nome, e o fundo do mouse passa para fora. */
+.bloco .elenco button[data-tipo] {
+  align-self: start;
+  font-size: var(--t-detalhe);
+  margin-inline-start: calc(var(--e1) / -2 - var(--traco));
+  /* A parte que passa para fora não conta na largura do papel. */
+  max-width: calc(100% + var(--e1) / 2 + var(--traco));
+  min-height: 24px;
+  padding: 0 calc(var(--e1) / 2);
+}
+
+.bloco .elenco > .caixa > button[data-tipo] {
+  margin-inline-start: 0;
+}
+
+/* O Herdr perguntaria, ou o deixaria para o fim. */
+.bloco .elenco button:is([data-tipo="pausado"], [data-tipo="perto do limite"]),
+.fila [data-tipo] > .do-modelo {
+  color: var(--tinta);
+}
+
+/* O Herdr passaria por ele sem abrir. */
+.bloco .elenco button:is([data-tipo="removido"], [data-tipo="sem login"], [data-tipo="sem cota"]),
+.fila :is([data-tipo="removido"], [data-tipo="sem login"], [data-tipo="sem cota"]) > .do-modelo {
+  color: var(--ruim);
 }
 
 .elenco > .caixa {
@@ -183,6 +215,109 @@
 
 .caixa [data-estado="falhou"] > .menor {
   color: var(--ruim);
+}
+
+.bloco .fila {
+  background: var(--cartao);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto-menor);
+  margin-top: var(--e2);
+  padding: var(--e1) var(--e2) var(--e2);
+}
+
+.fila > .cabecalho {
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.fila h3 {
+  font-weight: var(--peso-forte);
+}
+
+.fila > :is(h4, p) {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+}
+
+.fila > :is([role="status"]:not(:empty), .botoes, .botoes + p, [role="alert"]) {
+  margin-top: var(--e1);
+}
+
+/* O segundo é o alcance, que vale para tudo o que está em cima. */
+.fila > :is(h4, p:nth-last-child(2)) {
+  margin-top: var(--e2);
+}
+
+.fila > [role="status"] {
+  color: var(--tinta);
+  font-size: var(--t-menu);
+}
+
+/* Mais larga que isso, o botão ficaria longe demais do nome dele. */
+.fila > :is(ol, ul) {
+  display: grid;
+  grid-template-columns: auto fit-content(14rem) 1fr auto;
+  margin-inline: calc(var(--e1) / -2);
+  max-width: calc(50rem * var(--tamanho));
+}
+
+.fila > ul {
+  grid-template-columns: fit-content(14rem) 1fr auto;
+}
+
+.fila li {
+  align-items: center;
+  column-gap: var(--e2);
+  display: grid;
+  font-size: var(--t-menu);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  min-height: calc(var(--controle) + var(--e1) / 2);
+  /* O anel cabe na folga entre uma linha e outra. */
+  outline-offset: 0;
+  padding-inline: calc(var(--e1) / 2);
+}
+
+.fila li + li {
+  border-top: var(--traco) solid var(--linha);
+}
+
+.posicao {
+  color: var(--tinta-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.do-modelo {
+  font-size: var(--t-detalhe);
+  grid-column: -3;
+}
+
+.fila li > .botoes {
+  grid-column: -2;
+  justify-content: end;
+}
+
+/* Não cabe a linha inteira: a situação e os botões descem para baixo do nome. */
+@container etapa (width < 40em) {
+  .fila > :is(ol, ul) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .fila > ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fila li {
+    padding-block: calc(var(--e1) / 2);
+  }
+
+  .fila li > :is(.do-modelo, .botoes) {
+    grid-column: -2;
+    justify-content: start;
+  }
+
+  .fila li > :empty {
+    display: none;
+  }
 }
 
 .mapa > .fechados {

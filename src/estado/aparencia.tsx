@@ -81,9 +81,9 @@ export function AparenciaProvider({ salva, children }: { salva: Aparencia; child
   return (
     <Contexto value={{
       atual, lado, erro,
-      // `mapaParados` é do Mapa: o bloco Aparência não o mostra, então nem volta com ele nem deixa de desfazer por causa dele.
-      mudar: (parte) => por({ ...atual, ...parte }, parte.mapaParados === undefined ? undefined : antes && { ...antes, mapaParados: parte.mapaParados }),
-      voltarAoInicial: () => por({ ...INICIAL, mapaParados: atual.mapaParados }, atual),
+      // As do Mapa: o bloco Aparência não as mostra, então nem voltam com ele nem deixam de desfazer por causa delas.
+      mudar: (parte) => por({ ...atual, ...parte }, "mapaParados" in parte || "mapaModelos" in parte ? antes && { ...antes, ...parte } : undefined),
+      voltarAoInicial: () => por({ ...INICIAL, mapaParados: atual.mapaParados, mapaModelos: atual.mapaModelos }, atual),
       desfazer: antes && (() => por(antes)),
       salvarDeNovo: () => salvar(atual),
     }}>

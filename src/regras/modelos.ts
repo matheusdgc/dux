@@ -8,6 +8,9 @@ export const PADRAO = ["deepseek-dev", "claude-dev", "antigravity-dev"];
 /** O `RESERVA` do `herdr-uso`; os outros, 100. */
 const RESERVA: Record<string, number> = { claude: 80, antigravity: 90 };
 
+/** A que vale para o Herdr: a padrão se o papel não tem uma, e um repetido à mão só na primeira vez. */
+export const semRepetir = (fila: string[] | null): string[] => [...new Set(fila ?? PADRAO)];
+
 export type Tipo = "removido" | "sem login" | "sem cota" | "pausado" | "perto do limite" | "livre" | "sem saber";
 /** O Herdr passa por eles sem abrir. */
 const PULADOS: Tipo[] = ["removido", "sem login", "sem cota"];
@@ -51,7 +54,7 @@ function situacao(template: string, { uso, conferidos, agora }: Sabido): { tipo:
 }
 
 export function filaDe(templates: string[] | null, s: Sabido): ModeloNaFila[] {
-  const fila = (templates ?? PADRAO).map((template) => {
+  const fila = semRepetir(templates).map((template) => {
     const nome = template.replace(/-dev$/, "");
     const rotulo = rotuloDoModelo(nome, s.uso) ?? s.modelos?.find((m) => m.template === template)?.label;
     return { template, nome: rotulo ?? nomeDoModelo(nome, null), ...situacao(template, s) };
@@ -68,6 +71,9 @@ export function filaDe(templates: string[] | null, s: Sabido): ModeloNaFila[] {
   });
 }
 
+/** Se há um motivo para o Herdr não começar por ele agora. */
+export const temMotivo = ({ tipo }: ModeloNaFila) => tipo !== "livre" && tipo !== "sem saber";
+
 /** `escolhido` em 2º, atrás do 1º. */
 export const noLugar = ([primeiro, ...resto]: string[], escolhido: string): string[] => [primeiro, escolhido, ...resto.filter((t) => t !== escolhido)];
 
@@ -76,6 +82,10 @@ export function subir(fila: string[], template: string): string[] {
   const i = fila.indexOf(template);
   return i < 1 ? fila : [...fila.slice(0, i - 1), template, fila[i - 1], ...fila.slice(i + 1)];
 }
+
+/** O que mandar gravar no lugar de `de`. O núcleo não aceita como novo um modelo removido, e a ordem padrão pode ter um. */
+export const aGravar = (de: string[] | null, fila: string[], conferidos: Conferidos | null): string[] =>
+  de ? fila : fila.filter((t) => conferidos?.modelos[t]?.existe !== false);
 
 /** O que dizer depois de "Usar no lugar". `fila`: a já trocada. */
 export function depoisDaTroca(fila: ModeloNaFila[]): string {
@@ -94,6 +104,6 @@ export function depoisDaTroca(fila: ModeloNaFila[]): string {
 
 /** Os outros papéis da faixa a que a mesma troca serve. */
 export function mesmos(papeis: PapelDoTime[], aberto: PapelDoTime, escolhido: string): PapelDoTime[] {
-  const fila = (p: PapelDoTime) => p.fila ?? PADRAO;
+  const fila = (p: PapelDoTime) => semRepetir(p.fila);
   return papeis.filter((p) => p.role !== aberto.role && fila(p)[0] === fila(aberto)[0] && fila(p)[1] !== escolhido);
 }

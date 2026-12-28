@@ -1,0 +1,152 @@
+/** A fila de modelos de um papel, aberta dentro da faixa do time no Mapa. */
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { aGravar, depoisDaTroca, filaDe, mesmos, noLugar, semRepetir, subir, temMotivo, type ModeloNaFila } from "../regras/modelos";
+import type { useModelos } from "../estado/useModelos";
+import type { Modelo, PapelDoTime } from "../tipos";
+import { Aviso, Botao } from "./comum";
+
+/** Os cadastrados que não estão na fila. */
+const foraDela = (papel: PapelDoTime, modelos: Modelo[] | null) => (modelos ?? []).filter((m) => !m.removed && !semRepetir(papel.fila).includes(m.template)).map((m) => m.template);
+const chaveDe = (template: string) => `fila ${template}`;
+/** Para o `useFocoQueFica`: os modelos e, depois, a própria fila. */
+export const chavesDaFila = (papel: PapelDoTime, modelos: Modelo[] | null) => [...[...semRepetir(papel.fila), ...foraDela(papel, modelos)].map(chaveDe), "fila"];
+
+const juntos = (papeis: PapelDoTime[]) => new Intl.ListFormat("pt-BR").format(papeis.map((p) => p.label));
+const alcance = ({ comum }: PapelDoTime) => (comum ? "para todos os times" : "só para este projeto");
+
+interface Resultado {
+  /** De "Usar no lugar". A frase dela muda se um limite acaba ou volta. */
+  troca?: { fila: string[]; escolhido: string };
+  frases: string[];
+  falhas: { papel: PapelDoTime; motivo: string }[];
+  /** Cada `papel` com a fila que ficou, e a de antes. */
+  desfazer: { papel: PapelDoTime; antes: string[] | null }[];
+}
+
+function Linha({ modelo: { template, nome, tipo, texto, assume }, posicao, children }: { modelo: ModeloNaFila; posicao?: number; children: ReactNode }) {
+  return (
+    <li data-chave={chaveDe(template)} data-tipo={tipo} tabIndex={-1}>
+      {posicao && <><span className="posicao">{posicao}º</span>{" "}</>}
+      <span className="de-quem">{nome}</span>{" "}
+      <span className="do-modelo">{[texto, assume && "assume agora"].filter(Boolean).join(", ")}</span>
+      <span className="botoes">{children}</span>
+    </li>
+  );
+}
+
+export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fechar }: {
+  papel: PapelDoTime;
+  /** Todos os papéis da lista do time. */
+  daFaixa: PapelDoTime[];
+  saber: ReturnType<typeof useModelos>;
+  preso: boolean;
+  umaPorVez(gravar: () => Promise<void>): void;
+  mudar(papel: PapelDoTime, para: string[] | null): Promise<boolean>;
+  fechar(): void;
+}) {
+  const id = useId();
+  const titulo = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    titulo.current?.focus({ preventScroll: true });
+    // Só o foco traria o título, e a fila ficaria abaixo da borda.
+    titulo.current?.closest("section")?.scrollIntoView({ block: "nearest" });
+  }, []);
+  const [resultado, setResultado] = useState<Resultado>({ frases: [], falhas: [], desfazer: [] });
+  const { troca, frases, falhas, desfazer } = resultado;
+
+  const templates = semRepetir(papel.fila), fila = filaDe(papel.fila, saber), [primeiro] = fila;
+  const outros = foraDela(papel, saber.modelos);
+  const trocada = troca && filaDe(troca.fila, saber);
+  const irmaos = trocada && temMotivo(trocada[0]) ? mesmos(daFaixa, { ...papel, fila: troca!.fila }, troca!.escolhido) : [];
+  const deOutroAlcance = irmaos.filter((p) => p.comum !== papel.comum);
+
+  /** Um depois do outro. O que falha não impede os seguintes. */
+  async function gravar(mudancas: { papel: PapelDoTime; para: string[] | null }[]) {
+    const feitas: Resultado["desfazer"] = [], falhas: Resultado["falhas"] = [], mudaram: string[] = [];
+    for (const { papel: p, para } of mudancas) {
+      try {
+        if (await mudar(p, para)) feitas.push({ papel: { ...p, fila: para }, antes: p.fila && semRepetir(p.fila) });
+        else mudaram.push(`A fila de ${p.label} mudou enquanto isso${p.role === papel.role ? ". Esta é a de agora." : ", e ficou como está."}`);
+      } catch (e) {
+        falhas.push({ papel: p, motivo: String(e) });
+      }
+    }
+    return { feitas, falhas, mudaram };
+  }
+  const trocarPor = (nova: string[], deu: Pick<Resultado, "troca" | "frases">) => umaPorVez(async () => {
+    const { feitas, falhas, mudaram } = await gravar([{ papel, para: aGravar(papel.fila, nova, saber.conferidos) }]);
+    setResultado({ ...(feitas.length ? deu : { frases: mudaram }), falhas, desfazer: feitas });
+  });
+  const usarNoLugar = (escolhido: string) => {
+    const nova = noLugar(templates, escolhido);
+    trocarPor(nova, { troca: { fila: nova, escolhido }, frases: [] });
+  };
+  const fazerOMesmo = () => umaPorVez(async () => {
+    const { escolhido } = troca!;
+    const { feitas, falhas, mudaram } = await gravar(irmaos.map((p) => ({ papel: p, para: aGravar(p.fila, noLugar(semRepetir(p.fila), escolhido), saber.conferidos) })));
+    const deu = feitas.length ? [`Em ${juntos(feitas.map((f) => f.papel))}, ${trocada!.find((m) => m.template === escolhido)!.nome} também ficou em 2º.`] : [];
+    setResultado({ troca, frases: [...frases, ...deu, ...mudaram], falhas, desfazer: [...desfazer, ...feitas] });
+  });
+  const voltar = () => umaPorVez(async () => {
+    const { feitas, falhas, mudaram } = await gravar(desfazer.map(({ papel: p, antes }) => ({ papel: p, para: antes })));
+    const quais = juntos(feitas.map((f) => f.papel));
+    const deu = feitas.length ? [feitas.length > 1 ? `As filas de ${quais} voltaram a ser as de antes.` : `A fila de ${quais} voltou a ser a de antes.`] : [];
+    // O que não gravou ainda pode ser desfeito.
+    setResultado({ frases: [...deu, ...mudaram], falhas, desfazer: desfazer.filter((d) => falhas.some((f) => f.papel.role === d.papel.role)) });
+  });
+
+  const usar = ({ template, nome }: ModeloNaFila) => temMotivo(primeiro) && <Botao nome={`Usar no lugar do ${primeiro.nome}`} de={nome} preso={preso} aoClicar={() => usarNoLugar(template)} />;
+  return (
+    <section
+      className="fila"
+      data-chave="fila"
+      tabIndex={-1}
+      aria-labelledby={id}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") fechar();
+      }}
+    >
+      <div className="cabecalho">
+        <h3 id={id} ref={titulo} tabIndex={-1}>Modelos de {papel.label}</h3>
+        <Botao nome="Fechar" de={`Modelos de ${papel.label}`} quieto aoClicar={fechar} />
+      </div>
+      {!Array.isArray(saber.uso) && <p>Não deu para saber os limites.</p>}
+      {!papel.fila && <p>Ainda usa a ordem padrão</p>}
+      <ol>
+        {fila.map((m, i) => (
+          <Linha key={m.template} modelo={m} posicao={i + 1}>
+            {i > 1 && usar(m)}
+            {i > 0 && <Botao nome="Subir" de={m.nome} preso={preso} aoClicar={() => trocarPor(subir(templates, m.template), { frases: [`${m.nome} subiu para ${i}º.`] })} />}
+          </Linha>
+        ))}
+      </ol>
+      {/* Sempre aqui: uma região que nasce junto com o texto não é lida. */}
+      <p role="status">{[trocada && depoisDaTroca(trocada), ...frases].filter(Boolean).join(" ")}</p>
+      {falhas.map((f) => <Aviso key={f.papel.role} titulo={`Não deu para mudar os modelos de ${f.papel.label}`} erro={f.motivo} />)}
+      {desfazer.length > 0 && (
+        <div className="botoes">
+          <Botao nome="Desfazer" de={`Modelos de ${juntos(desfazer.map((d) => d.papel))}`} preso={preso} aoClicar={voltar} />
+          {irmaos.length > 0 && <Botao nome={`Fazer o mesmo em ${juntos(irmaos)}`} de={`${trocada!.find((m) => m.template === troca!.escolhido)!.nome} em 2º`} preso={preso} aoClicar={fazerOMesmo} />}
+        </div>
+      )}
+      {deOutroAlcance.length > 0 && <p>Em {juntos(deOutroAlcance)}, vale {alcance(deOutroAlcance[0])}.</p>}
+      {outros.length > 0 && <>
+        <h4>Outros modelos</h4>
+        <ul>
+          {outros.map((t) => filaDe([t], saber)[0]).map((m) => (
+            // Sozinho na conta, ele sempre assumiria.
+            <Linha key={m.template} modelo={{ ...m, assume: false }}>
+              {usar(m)}
+              <Botao nome="Acrescentar" de={m.nome} preso={preso} aoClicar={() => trocarPor([...templates, m.template], { frases: [`${m.nome} entrou no fim da fila.`] })} />
+            </Linha>
+          ))}
+        </ul>
+      </>}
+      {!saber.modelos && (saber.erroModelos !== null
+        ? <Aviso titulo="Não deu para ler a lista de modelos" erro={saber.erroModelos} tentar={saber.reler} />
+        : <p>Lendo os outros modelos…</p>)}
+      <p>Vale {alcance(papel)}, a partir da próxima tarefa.</p>
+      <p>Quem já está trabalhando ou esperando segue como está.</p>
+    </section>
+  );
+}
