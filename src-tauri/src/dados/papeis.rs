@@ -96,7 +96,7 @@ impl<T: Clone + Send + Sync + 'static> Leituras<T> {
             (Instant::now() + LIMITE, rx)
         };
         let mut em_curso = self.0.lock().unwrap();
-        em_curso.retain(|_, (_, rx)| !rx.is_closed());
+        em_curso.retain(|_, (_, rx)| !rx.is_closed() && rx.borrow().is_none());
         let (prazo, mut rx) = em_curso.entry(pasta.into()).or_insert_with(nova).clone();
         async move {
             let chegou = timeout_at(prazo, rx.wait_for(Option::is_some)).await;
@@ -105,17 +105,22 @@ impl<T: Clone + Send + Sync + 'static> Leituras<T> {
     }
 }
 
-pub async fn ler(times: Vec<TimePedido>, pastas: Vec<String>, globais: PathBuf) -> PapeisLidos {
+pub async fn ler(
+    times: Vec<TimePedido>,
+    pastas: Vec<String>,
+    globais: Vec<PathBuf>,
+) -> PapeisLidos {
     ler_com(times, pastas, globais, existe).await
 }
 
 async fn ler_com(
     times: Vec<TimePedido>,
     pastas: Vec<String>,
-    globais: PathBuf,
+    globais: Vec<PathBuf>,
     existe: impl Fn(&Path) -> bool + Clone + Send + 'static,
 ) -> PapeisLidos {
-    let dos_globais = GLOBAIS.comecar(&globais.to_string_lossy(), ler_globais);
+    let primeira = globais[0].to_string_lossy().into_owned();
+    let dos_globais = GLOBAIS.comecar(&primeira, move |_| ler_globais(&globais));
     let das_pastas = times.into_iter().map(|t| {
         let existe = existe.clone();
         let leitura = TIMES.comecar(&t.pasta, move |p| ler_pasta(p, existe));
@@ -190,19 +195,24 @@ fn montar(pedido: TimePedido, lido: Lido<DaPasta>, globais: &[Arquivo]) -> Papei
     }
 }
 
-/// Onde o `herdr-role` procura os papéis globais.
-pub fn pasta_dos_globais(var: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+/// Onde o `herdr-role` procura os papéis globais: vale a primeira que existe.
+pub fn pastas_dos_globais(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     let outra = var("HERDR_ROLES").filter(|r| !r.is_empty());
-    let padrao = || PathBuf::from(var("APPDATA").unwrap_or_default()).join("herdr-core/roles");
-    outra.map_or_else(padrao, PathBuf::from)
+    let padrao = PathBuf::from(var("APPDATA").unwrap_or_default()).join("herdr-core/roles");
+    outra
+        .map(PathBuf::from)
+        .into_iter()
+        .chain([padrao])
+        .collect()
 }
 
 fn existe(pasta: &Path) -> bool {
     pasta.is_absolute() && pasta.is_dir()
 }
 
-fn ler_globais(pasta: &Path) -> Lido<Vec<Arquivo>> {
-    listar(pasta).map_err(|e| match e.kind() {
+fn ler_globais(pastas: &[PathBuf]) -> Lido<Vec<Arquivo>> {
+    let existe = pastas.iter().find(|p| p.is_dir());
+    listar(existe.unwrap_or(&pastas[0])).map_err(|e| match e.kind() {
         ErrorKind::NotFound => "Não achei a pasta dos papéis globais do Herdr.".into(),
         _ => format!("Não deu para ler os papéis globais do Herdr: {e}."),
     })
@@ -251,15 +261,17 @@ fn pasta_do_projeto(pasta: &Path) -> PathBuf {
         let gitdir = texto.strip_prefix("gitdir:")?.trim();
         let (principal, _) = gitdir.split_once("/.git/worktrees/")?;
         // O caminho pode ser relativo à worktree; o `absolute` tira os `..` sem ir ao disco.
-        std::path::absolute(raiz.join(principal)).ok()
+        let principal = std::path::absolute(raiz.join(principal)).ok()?;
+        principal.is_dir().then_some(principal)
     });
     projeto.unwrap_or_else(|| pasta.to_owned())
 }
 
 /// O tipo do líder a que o `team.md` pertence. Vazio, é o de quem não tem um.
 fn tipo_do_time(team: &str) -> &'static str {
-    let area = campo(team, "area").map_or("dev", sem_aspas);
-    match (campo(team, "frente"), area) {
+    let valor = |nome| campo(team, nome).map(sem_aspas).filter(|v| !v.is_empty());
+    let area = valor("area").unwrap_or("dev").to_lowercase();
+    match (valor("frente"), &*area) {
         (None, "dev") => "cto",
         (None, "marketing") => "cmo",
         _ => "lider",
@@ -374,7 +386,12 @@ mod tests {
     }
 
     async fn ler_time(raiz: &Path, pasta: &Path, tipo: &str) -> PapeisDoTime {
-        let lidos = ler(vec![pedido(pasta, tipo)], vec![], raiz.join("globais")).await;
+        let lidos = ler(
+            vec![pedido(pasta, tipo)],
+            vec![],
+            vec![raiz.join("globais")],
+        )
+        .await;
         assert_eq!(lidos.erro_globais, None);
         lidos.times.into_iter().next().unwrap()
     }
@@ -395,7 +412,7 @@ mod tests {
             pedido(&marca, "cmo"),
             pedido(&vendas, "lider"),
         ];
-        let lidos = ler(pedidos, vec![], raiz.join("globais")).await;
+        let lidos = ler(pedidos, vec![], vec![raiz.join("globais")]).await;
         assert_eq!(lidos.erro_globais, None);
         let [cto, cmo, lider] = &lidos.times[..] else {
             panic!("são três times");
@@ -421,6 +438,9 @@ mod tests {
             ("---\narea:\n---", "cto"),
             ("---\narea: dev\n---", "cto"),
             ("---\narea: marketing\n---", "cmo"),
+            ("---\narea: Marketing\n---", "cmo"),
+            ("---\narea: \"DEV\"\n---", "cto"),
+            ("---\nfrente: \"\"\narea: \"\"\n---", "cto"),
             ("---\narea: vendas\n---", "lider"),
             ("---\nfrente: Marketing\narea: marketing\n---", "lider"),
             ("\u{feff}---\r\narea: marketing\r\n---\r\n", "cmo"),
@@ -492,10 +512,22 @@ mod tests {
         let time = ler_time(&raiz, &wt, "cto").await;
         assert_eq!(nomes(&time), ["vitrine", "back", "qa"]);
 
+        // A pasta principal foi apagada, e a worktree ficou.
+        let orfa = raiz.join("wt/orfa");
+        gravar(
+            orfa.join(".git"),
+            "gitdir: ../../apagada/.git/worktrees/orfa\n",
+        );
+        let dela = papel("Dela", "Design", "");
+        gravar(orfa.join(".herdr/roles/dela.md"), dela);
+        let time = ler_time(&raiz, &orfa, "cto").await;
+        assert_eq!(nomes(&time), ["dela", "back", "qa"]);
+
         let sumiu = loja.join("sumiu");
-        let pastas = [&loja, &sub, &wt, &relativa, &modulo, &solta, &sumiu].map(|p| texto(p));
+        let pastas = [&loja, &sub, &wt, &relativa, &modulo, &solta, &orfa, &sumiu];
+        let pastas = pastas.map(|p| texto(p));
         let pastas = [&pastas[..], &["--archive".into(), ".".into()]].concat();
-        let lidos = ler(vec![], pastas.clone(), raiz.join("globais")).await;
+        let lidos = ler(vec![], pastas.clone(), vec![raiz.join("globais")]).await;
         for (i, pasta) in pastas.iter().enumerate() {
             let espera = if i < 4 { &pastas[0] } else { pasta };
             assert_eq!(&lidos.principais[pasta], espera);
@@ -533,7 +565,7 @@ mod tests {
         let ruins = [".", "--archive", "", &texto(&raiz.join("sumiu"))].map(PathBuf::from);
         let mut pedidos: Vec<_> = ruins.iter().map(|p| pedido(p, "cto")).collect();
         pedidos.push(pedido(&raiz, "cto"));
-        let mut times = ler(pedidos, vec![], raiz.join("globais")).await.times;
+        let mut times = ler(pedidos, vec![], vec![raiz.join("globais")]).await.times;
         assert_eq!(nomes(&times.pop().unwrap()), ["back", "qa"]);
         assert_eq!(times.len(), ruins.len());
         for time in times {
@@ -548,7 +580,12 @@ mod tests {
         let raiz = Pasta::nova();
         let vitrine = papel("Vitrine", "Design", "");
         gravar(raiz.join(".herdr/roles/vitrine.md"), vitrine);
-        let lidos = ler(vec![pedido(&raiz, "cto")], vec![], raiz.join("globais")).await;
+        let lidos = ler(
+            vec![pedido(&raiz, "cto")],
+            vec![],
+            vec![raiz.join("globais")],
+        )
+        .await;
         assert_eq!(nomes(&lidos.times[0]), ["vitrine"]);
         let erro = lidos.erro_globais.unwrap();
         assert!(erro.contains("Não achei"), "{erro}");
@@ -558,13 +595,38 @@ mod tests {
     fn onde_ficam_os_globais() {
         let com = |variaveis: &[(&str, &str)]| {
             let achada = |n: &str| variaveis.iter().find(|v| v.0 == n).map(|v| v.1.into());
-            pasta_dos_globais(achada)
+            pastas_dos_globais(achada)
         };
         let (papeis, appdata) = (("HERDR_ROLES", "/papeis"), ("APPDATA", "/roaming"));
         let padrao = PathBuf::from("/roaming/herdr-core/roles");
-        assert_eq!(com(&[papeis, appdata]), PathBuf::from("/papeis"));
-        assert_eq!(com(&[("HERDR_ROLES", ""), appdata]), padrao);
-        assert_eq!(com(&[appdata]), padrao);
+        let as_duas = [PathBuf::from("/papeis"), padrao];
+        assert_eq!(com(&[papeis, appdata]), as_duas);
+        assert_eq!(com(&[("HERDR_ROLES", ""), appdata]), as_duas[1..]);
+        assert_eq!(com(&[appdata]), as_duas[1..]);
+    }
+
+    #[tokio::test]
+    async fn sem_a_pasta_do_herdr_roles_valem_os_do_appdata() {
+        let raiz = Pasta::nova();
+        let ler_de = |papeis: &str| {
+            let papeis = raiz.join(papeis).into_os_string();
+            let appdata = raiz.join("roaming").into_os_string();
+            let globais = pastas_dos_globais(|v| match v {
+                "HERDR_ROLES" => Some(papeis.clone()),
+                _ => Some(appdata.clone()),
+            });
+            ler(vec![pedido(&raiz, "cto")], vec![], globais)
+        };
+        let nenhuma = ler_de("sumiu").await;
+        assert!(nenhuma.erro_globais.is_some());
+        let padrao = raiz.join("roaming/herdr-core/roles");
+        gravar(padrao.join("back.md"), papel("Back", "Construção", ""));
+        gravar(raiz.join("outra/qa.md"), papel("QA", "Revisão", ""));
+        for (papeis, espera) in [("sumiu", "back"), ("outra", "qa")] {
+            let lidos = ler_de(papeis).await;
+            assert_eq!(lidos.erro_globais, None, "{papeis}");
+            assert_eq!(nomes(&lidos.times[0]), [espera], "{papeis}");
+        }
     }
 
     /// Dois discos que nunca respondem: juntos levam um prazo só, e não prendem mais threads depois.
@@ -595,7 +657,7 @@ mod tests {
             ler_com(
                 times.into(),
                 pastas.into(),
-                raiz.join("globais"),
+                vec![raiz.join("globais")],
                 existe.clone(),
             )
         };
@@ -676,6 +738,10 @@ mod tests {
         ])
         .await;
         fs::create_dir(pasta("loja/src")).unwrap();
+        let principal = pasta("apagada/.git/worktrees/orfa");
+        let ponteiro = format!("gitdir: {}\n", principal.display()).replace('\\', "/");
+        gravar(pasta("orfa/.git"), ponteiro);
+        proprio("orfa", "dela");
 
         // O `bash` do PATH pode ser o do WSL: vale o que veio com o git.
         let do_git = git(&["--exec-path"]).await;
@@ -688,6 +754,7 @@ mod tests {
             ("loja", "cto", &["back", "vitrine", "qa"]),
             ("loja/src", "cto", &["back", "vitrine", "qa"]),
             ("wt", "cto", &["back", "vitrine", "qa"]),
+            ("orfa", "cto", &["dela", "back", "qa"]),
             ("loja/marketing", "cmo", &["designer", "redator"]),
             ("marca", "cmo", &["video", "redator"]),
             ("vendas", "lider", &["prospector"]),

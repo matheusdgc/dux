@@ -556,7 +556,7 @@ fn relatorio(pastas: &[String], caminho: &Path) -> Result<String, String> {
 /// disco não responde.
 #[tauri::command]
 pub async fn papeis_dos_times(times: Vec<TimePedido>, pastas: Vec<String>) -> PapeisLidos {
-    let globais = papeis::pasta_dos_globais(|v| std::env::var_os(v));
+    let globais = papeis::pastas_dos_globais(|v| std::env::var_os(v));
     papeis::ler(times, pastas, globais).await
 }
 
