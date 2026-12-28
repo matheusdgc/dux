@@ -95,13 +95,15 @@ function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[
   ];
 }
 
+/** Se `pasta`, em que `cwd` fica, pode ser do projeto dele: um submódulo ou uma worktree pode ficar dentro da pasta de outro. */
+const doProjeto = (pasta: string, cwd: string, principal: string | undefined) => !principal || norm(pasta) === norm(cwd) || dentro(pasta, principal);
+
 /** A única da pasta mais funda em que ele roda ou, sem nenhuma, a do projeto a que essa pasta pertence. */
 function daPasta(cwd: string | null, equipes: Equipe[], principais: Record<string, string> = {}): Equipe | undefined {
-  const principal = cwd ? principais[cwd] : undefined;
-  // Outro projeto dentro da pasta de um time, como um submódulo, não é desse time.
-  const deOutro = (de: string) => !!principal && dentro(principal, de) && norm(principal) !== norm(de);
+  if (!cwd) return undefined;
+  const principal = principais[cwd];
   for (const pasta of [cwd, principal]) {
-    const times = equipes.flatMap((equipe) => equipe.pastas.filter((de) => pasta && de && dentro(pasta, de) && !deOutro(de)).map((de) => ({ equipe, de: norm(de) })));
+    const times = equipes.flatMap((equipe) => equipe.pastas.filter((de) => pasta && de && dentro(pasta, de) && doProjeto(de, cwd, principal)).map((de) => ({ equipe, de: norm(de) })));
     if (!times.length) continue;
     const maior = Math.max(...times.map(({ de }) => de.length));
     const donas = new Set(times.filter(({ de }) => de.length === maior).map(({ equipe }) => equipe));
@@ -134,7 +136,7 @@ function tarefasDo(t: Terminal, comONome: Parte[], lider: Terminal | undefined, 
     // Uma frente numa subpasta do projeto, e a tarefa fora dela.
     if (times.some(({ equipe, de }) => equipe !== p.cartao.equipe && pastas.some((x) => dentro(de, x)) && !pastas.some((x) => dentro(x, de)))) return false;
     return pastas.some((x) => (principal && dentro(principal, x))
-      || (cwd && dentro(cwd, x) && (!principal || norm(x) === norm(cwd) || dentro(x, principal))));
+      || (cwd && dentro(cwd, x) && doProjeto(x, cwd, principal)));
   }
   // O líder que delegou a tarefa e fechou também não aponta para outro lugar.
   const semPista = (p: Parte) => !principal && !times.length && (!lider || lider.address === p.run.cto?.address);

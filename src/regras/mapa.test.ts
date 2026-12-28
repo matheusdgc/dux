@@ -401,6 +401,22 @@ describe("sem uma tarefa que o prove, vale o time da pasta mais funda", () => {
     expect(ocupados(deFora(`${LOJA}/src`).faixas[0])).toEqual(["Front: antiga, trabalhando"]);
     expect(deFora(VITRINE).semTime).toMatchObject([{ papel: "Front", texto: "antiga" }]);
   });
+  test("numa worktree da padaria dentro da pasta da loja, é da padaria; sem time dela, de nenhum", () => {
+    const ARVORE = `${LOJA}/arvores/padaria-1`, daArvore = papeisLidos(TIME.times, { [ARVORE]: PADARIA });
+    const m = (...lideres: Terminal[]) => ver({ all: [cto(), ...lideres, { ...solto(ARVORE), name: "antiga-front-claude" }], papeis: daArvore });
+    expect(m(daPadaria()).faixas.map((f) => [f.nome, ocupados(f)])).toEqual([["loja (CTO)", []], ["padaria (CTO)", ["Front: antiga, trabalhando"]]]);
+    expect(m().semTime).toMatchObject([{ papel: "Front", texto: "antiga" }]);
+  });
+  test("na worktree em que um líder roda, é desse líder", () => {
+    const ARVORE = "C:/worktrees/loja-1", outro = cto({ address: "t3", name: "cto-loja-2", cwd: ARVORE });
+    const m = ver({ all: [cto(), outro, { ...solto(ARVORE), name: "antiga-front-claude" }], papeis: papeisLidos(TIME.times, { [ARVORE]: LOJA }) });
+    expect(ocupados(m.faixas.find((f) => f.lider?.address === "t3")!)).toEqual(["Front: antiga, trabalhando"]);
+  });
+  test("noutro projeto dentro de marketing, a tarefa da loja com o mesmo nome não o reclama", () => {
+    const vitrine = `${MARKETING}/vitrine`;
+    const m = ver({ runs: [tarefa("login", [papel("front")])], all: [cto(), cmo, solto(vitrine)], papeis: papeisLidos(TIME.times, { [vitrine]: vitrine }) });
+    expect(m.semTime).toMatchObject([{ papel: "Front", texto: "login" }]);
+  });
 });
 
 test("com a lista cortada, uma segurada não tem time: outra tarefa com o mesmo nome pode estar de fora", () => {
