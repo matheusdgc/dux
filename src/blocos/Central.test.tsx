@@ -506,6 +506,17 @@ describe("um cartão", () => {
     expect(document.activeElement?.matches("li.pedido[data-chave='t3']")).toBe(true);
   });
 
+  test("com duas tarefas de mesmo nome esperando, leva até o papel do projeto do pedido", async () => {
+    const PADARIA = "C:/projetos/padaria";
+    const espera = (t: Partial<Terminal>) => terminal({ name: "vitrine-back-claude", status: "blocked", status_msg: "answer: Pode?", status_ms: AGORA - 1000, ...t });
+    await montar({
+      terminais: [loja(), padaria(), espera({ address: "t3", parent: "t5", cwd: PADARIA }), espera({ address: "t4", parent: "t1" })],
+      runs: [vitrine(), vitrine({ pedidos: [], folder: PADARIA, project: PADARIA, dir: `${PADARIA}/.herdr/runs/vitrine`, cto: { address: "t5" } })], lista: [pedido()],
+    });
+    await clicar(/^Ver o que ele espera: loja \(CTO\), Mensagem/);
+    expect(document.activeElement?.matches("li.pedido[data-chave='t4']")).toBe(true);
+  });
+
   test("Falar deste pedido abre um campo no cartão, que envia uma vez aos líderes abertos e fecha", async () => {
     const { de } = await montar({ terminais: [loja()], lista: [doisLideres()] });
     await digitar(campo(), "outro pedido");

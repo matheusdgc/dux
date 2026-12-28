@@ -250,6 +250,16 @@ describe("vivosDoRun: duas tarefas de mesmo nome em projetos diferentes", () => 
     for (const cwd of ["C:/projetos/loja", "c:\\projetos\\loja\\site", "C:/worktrees/login/"]) expect(acende(r, ctoPadaria, front({ cwd })), cwd).toBe(true);
     for (const cwd of ["C:/projetos/loja-antiga", "C:/projetos"]) expect(acende(r, ctoPadaria, front({ cwd })), cwd).toBe(false);
   });
+  test("a frente de uma subpasta: o papel dela não acende na tarefa de mesmo nome do projeto, nem o contrário", () => {
+    const MARKETING = "C:/projetos/loja/marketing";
+    const cmo = terminal({ address: "t9", name: "cmo-loja", template: "cmo", cwd: MARKETING });
+    const doCmo = run({ ...daLoja, folder: MARKETING, project: MARKETING, cto: { address: "t9", name: "cmo-loja" } });
+    const ver = (t: Partial<Terminal>, r = daLoja) => acende(r, ctoLoja, cmo, front(t));
+    for (const cwd of [MARKETING, `${MARKETING}/site`]) expect([ver({ cwd }), ver({ cwd }, doCmo)], cwd).toEqual([false, true]);
+    expect([ver({ parent: "t1", cwd: "C:/projetos/loja" }), ver({ parent: "t1", cwd: "C:/projetos/loja" }, doCmo)], "o do CTO").toEqual([true, false]);
+    expect(ver({ cwd: "C:/projetos/loja" }), "aberto pelo CMO na pasta do projeto: sem prova").toBe(true);
+    expect(ver({ cwd: MARKETING }, run({ ...daLoja, folder: `${MARKETING}/site` })), "a tarefa também fica na subpasta: sem prova").toBe(true);
+  });
   test("sem prova de que é de outro, acende nas duas", () => {
     const casos: [string, Terminal[]][] = [
       ["ninguém diz quem o abriu", [ctoLoja, ctoPadaria, front({ parent: null })]],

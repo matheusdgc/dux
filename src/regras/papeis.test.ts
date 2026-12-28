@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { entregou, papel, run, terminal } from "../../tests/exemplos";
+import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import type { Run, Terminal } from "../tipos";
 import { faseDoPapel, papeisDe, umPorPapel } from "./papeis";
 import type { ContextoTarefa } from "./tarefas";
@@ -27,6 +27,13 @@ test("esperar a pessoa vem antes de trabalhar, também na parte antiga", () => {
 test("um papel por vez: os outros seguem no mais novo, e a ordem deles não muda", () => {
   const runs = [base(papel("front"), entregou("po")), nova(entregou("back"), entregou("front"))];
   expect(ver(runs, vivo("login", "front", "working"))).toEqual(["back: login-fotos", "front: login", "po: login"]);
+});
+
+test("uma tarefa guardada não tem mais ninguém: um terminal ou uma segurada com o nome dela é de outra", () => {
+  const guardada = { ...base(entregou("front")), archived: true }, all = [vivo("login", "front", "blocked")];
+  const [p] = papeisDe([guardada], all);
+  expect(faseDoPapel(p, all, ctx)).toEqual(["ok", "entregou"]);
+  expect(faseDoPapel(p, [], { ...ctx, pendentes: [pendente()] })).toEqual(["ok", "entregou"]);
 });
 
 test("a fase de um papel que roda no projeto de outro líder é a da tarefa dele", () => {

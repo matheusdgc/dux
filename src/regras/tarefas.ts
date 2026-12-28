@@ -39,15 +39,21 @@ export const faltaResumo = (run: Run, estado: EstadoTarefa, lider: Terminal | un
   // Um herdr-runs antigo não manda o campo: aí ninguém sabe se há um resumo.
   terminais !== null && estado === "Entregue" && run.resumo !== undefined && !run.resumo?.texto.trim() && (!lider || lider.status === "idle" || lider.status === "done");
 
+/** Uma pasta é a outra ou fica dentro dela. */
+const dentro = (pasta: string, de: string) => `${norm(pasta)}/`.startsWith(`${norm(de)}/`);
+
 /** `roleTerminals`, sem os que com certeza são de outro projeto: ele só olha o nome, e dois projetos podem ter uma tarefa de mesmo nome. */
 export function vivosDoRun(all: Terminal[], run: Run): Record<string, PapelVivo> {
   const pastas = [run.project, run.folder].map(norm).filter(Boolean);
   const lideres = lideresVivos(all);
   function deOutro({ parent, cwd }: Terminal) {
     const lider = lideres.find((t) => t.address === parent);
+    const dele = lider && pastaDe(lider);
     // Sem saber uma das pastas não há prova.
-    if (!lider || lider.address === run.cto?.address || !pastaDe(lider) || !cwd || !pastas.length) return false;
-    return !pastas.includes(norm(pastaDe(lider))) && !pastas.some((p) => `${norm(cwd)}/`.startsWith(`${p}/`));
+    if (!dele || lider.address === run.cto?.address || !cwd || !pastas.length || pastas.includes(norm(dele))) return false;
+    if (!pastas.some((p) => dentro(cwd, p))) return true;
+    // O líder de uma frente numa subpasta, com o papel nela e a tarefa fora dela.
+    return pastas.some((p) => dentro(dele, p)) && dentro(cwd, dele) && !!run.folder && !dentro(run.folder, dele);
   }
   return roleTerminals(all.filter((t) => !deOutro(t)), run.run, run.roles);
 }

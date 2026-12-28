@@ -8,7 +8,7 @@ import { grupoDe, semCodigo, situacaoDaTarefa, vivoDe, type CartaoPedido as Cart
 import { corrido, retornos } from "../regras/retornos";
 import { nomeDoRun } from "../regras/times";
 import type { ItemEspera } from "../regras/espera";
-import { faltaResumo } from "../regras/tarefas";
+import { faltaResumo, vivosDoRun } from "../regras/tarefas";
 import type { Copia, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
@@ -37,8 +37,13 @@ const nomeDe = ({ destino: { nome, terminal }, lider }: ParteDoLider, partes: Pa
   (partes.filter((p) => p.destino.nome === nome).length > 1 ? `${nome}, ${lider?.name ?? terminal}` : nome);
 
 /** Quem espera a pessoa por causa desta parte: a pergunta com o código dela ou, sem ela, um papel de uma tarefa. */
-const esperaDaParte = ({ destino, runs }: ParteDoLider, itens: ItemEspera[]) =>
-  itens.find((i) => i.codigos.includes(destino.codigo)) ?? itens.find((i) => i.tarefa && runs.some((r) => !r.archived && r.run === i.tarefa));
+function esperaDaParte({ destino, runs }: ParteDoLider, itens: ItemEspera[], terminais: Terminal[]) {
+  const abertas = runs.filter((r) => !r.archived);
+  const vivos = abertas.flatMap((r) => Object.values(vivosDoRun(terminais, r)).map((v) => v.address));
+  // Uma segurada só diz o nome da tarefa.
+  const dela = ({ terminal: t, tarefa }: ItemEspera) => (t ? vivos.includes(t.address) : abertas.some((r) => r.run === tarefa));
+  return itens.find((i) => i.codigos.includes(destino.codigo)) ?? itens.find(dela);
+}
 
 /** `acima` e `dito`: o estado e o motivo que já estão escritos em cima dela. `abre`: o cartão está aberto. */
 function Tarefa({ run, chave, time, lider, acima, dito, abre, sozinha }: {
@@ -125,7 +130,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   const dito = estado === "Não enviado" || daTarefa ? undefined : motivo;
 
   const todos = [...itens, ...adiados];
-  const espera = (estado === "Esperando você" ? esperaDaParte(parte, todos) : undefined)
+  const espera = (estado === "Esperando você" ? esperaDaParte(parte, todos, terminais ?? []) : undefined)
     ?? (recusadas.length ? todos.find((i) => lider && i.terminal?.address === lider.address) : undefined);
   const verPedido = espera && <Botao nome="Ver o que ele espera" de={de} aoClicar={() => irAosPedidos(espera.chave)} />;
 
