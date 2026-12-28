@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import type { Papel, Run, Terminal } from "../tipos";
-import { cartoes, type ContextoTarefa, desdeUltimaVisita, estadoCartao, estadoPapel, estadoTarefa } from "./tarefas";
+import { cartoes, type ContextoTarefa, desdeUltimaVisita, estadoCartao, estadoPapel, estadoTarefa, vivosDoRun } from "./tarefas";
 
 // `run()` tem mtime 1000: em 1030 a tarefa é recente, em 2000 está parada.
 const RECENTE = 1030, PARADA = 2000;
@@ -213,6 +213,55 @@ describe("desdeUltimaVisita", () => {
     expect(comLista([[feito("a", 100), feito("a2", 150)]], "a")).toEqual(["a"]);
     // A base falhou e a continuação já estava entregue: nada mudou desde a marca.
     expect(comLista([[parou("a", 100), feito("a2", 150)]], "a")).toEqual([]);
+  });
+});
+
+describe("vivosDoRun: duas tarefas de mesmo nome em projetos diferentes", () => {
+  const PADARIA = "C:/projetos/padaria";
+  const daLoja = run({ roles: [papel("front")], cto: { address: "t1", name: "cto-loja" } });
+  const daPadaria = run({ ...daLoja, folder: PADARIA, project: PADARIA, cto: { address: "t9", name: "cto-padaria" } });
+  const ctoLoja = terminal({ address: "t1", name: "cto-loja", template: "cto" });
+  const ctoPadaria = terminal({ address: "t9", name: "cto-padaria", template: "cto", cwd: PADARIA });
+  const front = (t: Partial<Terminal> = {}) => vivo("login-front-claude", "working", { parent: "t9", cwd: PADARIA, ...t });
+  const acende = (r: Run, ...all: Terminal[]) => "front" in vivosDoRun(all, r);
+
+  test("acende só na do líder que abriu o papel, e o estado de cada tarefa segue isso", () => {
+    const all = [ctoLoja, ctoPadaria, front()];
+    expect([acende(daLoja, ...all), acende(daPadaria, ...all)]).toEqual([false, true]);
+    expect(estadoTarefa(daLoja, all, ctx()).estado).toBe("Falhou");
+    expect(estadoTarefa(daPadaria, all, ctx()).estado).toBe("Rodando");
+  });
+  test("com um papel em cada projeto, cada tarefa fica com o seu, em qualquer ordem", () => {
+    const outro = front({ address: "f1", parent: "t1", cwd: "C:/projetos/loja" });
+    for (const all of [[ctoLoja, ctoPadaria, outro, front()], [front(), outro, ctoPadaria, ctoLoja]]) {
+      expect(vivosDoRun(all, daLoja).front.address).toBe("f1");
+      expect(vivosDoRun(all, daPadaria).front.address).toBe("login-front-claude");
+    }
+  });
+  test("o líder reabriu com outro endereço, na mesma pasta", () => {
+    const reaberto = terminal({ ...ctoLoja, address: "t5", cwd: "c:\\projetos\\Loja\\" });
+    expect(acende(daLoja, reaberto, front({ parent: "t5", cwd: "C:/worktrees/login" }))).toBe(true);
+  });
+  test("numa worktree, aberto pelo líder da tarefa, mesmo que ele agora esteja em outra pasta", () => {
+    expect(acende(daLoja, { ...ctoLoja, cwd: PADARIA }, front({ parent: "t1", cwd: "C:/worktrees/login" }))).toBe(true);
+  });
+  test("na pasta da tarefa ou dentro dela, seja quem for que o abriu; uma pasta que só começa igual não é dela", () => {
+    const r = run({ ...daLoja, folder: "C:/worktrees/login" });
+    for (const cwd of ["C:/projetos/loja", "c:\\projetos\\loja\\site", "C:/worktrees/login/"]) expect(acende(r, ctoPadaria, front({ cwd })), cwd).toBe(true);
+    for (const cwd of ["C:/projetos/loja-antiga", "C:/projetos"]) expect(acende(r, ctoPadaria, front({ cwd })), cwd).toBe(false);
+  });
+  test("sem prova de que é de outro, acende nas duas", () => {
+    const casos: [string, Terminal[]][] = [
+      ["ninguém diz quem o abriu", [ctoLoja, ctoPadaria, front({ parent: null })]],
+      ["quem o abriu fechou", [ctoLoja, { ...ctoPadaria, state: "finished" }, front()]],
+      ["quem o abriu não é um líder", [ctoLoja, terminal({ address: "t9", name: "ajudante", cwd: PADARIA }), front()]],
+      ["o líder não diz a pasta", [ctoLoja, { ...ctoPadaria, cwd: null }, front()]],
+      ["ele não diz a pasta", [ctoLoja, ctoPadaria, front({ cwd: null })]],
+    ];
+    for (const [caso, all] of casos) expect([acende(daLoja, ...all), acende(daPadaria, ...all)], caso).toEqual([true, true]);
+  });
+  test("um cto.json estragado não derruba a leitura", () => {
+    expect(acende(run({ ...daLoja, cto: null }), ctoLoja, front({ parent: "t1", cwd: "C:/worktrees/login" }))).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 /** O estado de cada tarefa de um time e os cartões que a pessoa vê. */
 import type { Papel, Pendente, Run, Terminal } from "../tipos";
-import { motivoDoPendente, motivoDoTerminal, semEscolha } from "./espera";
+import { lideresVivos, motivoDoPendente, motivoDoTerminal, pastaDe, semEscolha } from "./espera";
 import { failWord, knownAgents, norm, reworkLine, roleLabel, roleTerminals, verdictFails, type PapelVivo } from "./painel";
 
 export type EstadoTarefa = "Rodando" | "Esperando você" | "Em revisão" | "Refazendo" | "Entregue" | "Falhou";
@@ -39,9 +39,22 @@ export const faltaResumo = (run: Run, estado: EstadoTarefa, lider: Terminal | un
   // Um herdr-runs antigo não manda o campo: aí ninguém sabe se há um resumo.
   terminais !== null && estado === "Entregue" && run.resumo !== undefined && !run.resumo?.texto.trim() && (!lider || lider.status === "idle" || lider.status === "done");
 
+/** `roleTerminals`, sem os que com certeza são de outro projeto: ele só olha o nome, e dois projetos podem ter uma tarefa de mesmo nome. */
+export function vivosDoRun(all: Terminal[], run: Run): Record<string, PapelVivo> {
+  const pastas = [run.project, run.folder].map(norm).filter(Boolean);
+  const lideres = lideresVivos(all);
+  function deOutro({ parent, cwd }: Terminal) {
+    const lider = lideres.find((t) => t.address === parent);
+    // Sem saber uma das pastas não há prova.
+    if (!lider || lider.address === run.cto?.address || !pastaDe(lider) || !cwd || !pastas.length) return false;
+    return !pastas.includes(norm(pastaDe(lider))) && !pastas.some((p) => `${norm(cwd)}/`.startsWith(`${p}/`));
+  }
+  return roleTerminals(all.filter((t) => !deOutro(t)), run.run, run.roles);
+}
+
 /** A primeira regra que vale decide. */
 export function estadoTarefa(run: Run, all: Terminal[], ctx: ContextoTarefa): SituacaoTarefa {
-  const vivos = roleTerminals(all, run.run, run.roles);
+  const vivos = vivosDoRun(all, run);
   const seguradas = (x: Papel) => {
     const nome = `${run.run}-${x.role}`;
     return ctx.pendentes.filter((p) => p.terminal === nome || knownAgents().some((a) => p.terminal === `${nome}-${a}`));

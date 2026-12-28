@@ -3,6 +3,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { ha, quando } from "../regras/datas";
 import { norm, roleLabel } from "../regras/painel";
+import { papeisDe } from "../regras/papeis";
 import { grupoDe, semCodigo, situacaoDaTarefa, vivoDe, type CartaoPedido as Cartao, type ParteDoLider } from "../regras/pedidos";
 import { corrido, retornos } from "../regras/retornos";
 import { nomeDoRun } from "../regras/times";
@@ -16,7 +17,7 @@ import { useIrAosPedidos } from "./EsperandoVoce";
 import { alvoDe } from "./registro";
 import { TarefaAberta } from "./TarefaAberta";
 import { Formatado } from "./Texto";
-import { Fases, papeisDe } from "./Times";
+import { Fases } from "./Times";
 
 /** Bem mais do que cabe em 3 linhas: um texto enorme não vai inteiro para a tela só para ser cortado. */
 const COMECO = 1000;

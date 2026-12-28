@@ -3,11 +3,12 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useDux, useTimes } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
-import { failWord, norm, phases, roleLabel, roleTerminals, runOrder, verdictFails, type PapelVivo } from "../regras/painel";
+import { norm, phases, roleLabel, runOrder } from "../regras/painel";
+import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "../regras/papeis";
 import { ANTERIOR, horaDe } from "../regras/retornos";
-import { estadoPapel, estadoTarefa, estadoVivo, type ContextoTarefa, type SituacaoTarefa } from "../regras/tarefas";
+import { estadoTarefa, estadoVivo, type SituacaoTarefa } from "../regras/tarefas";
 import { listaCortada, MAXIMO_DE_TAREFAS, nomeDoRun, podeTirar, resumo, type CartaoTime, type Time } from "../regras/times";
-import type { Papel, Run, Terminal } from "../tipos";
+import type { Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, lerDeNovo, Novo, SEM_CONEXAO } from "./comum";
 import { Recusa, useCliqueCerto } from "./EsperandoVoce";
@@ -57,48 +58,17 @@ const nomeDaPasta = (pasta: string) => pasta.split(/[\\/]/).filter(Boolean).pop(
 const detalhes = (hora: string, { rodada }: SituacaoTarefa, liderFechado?: boolean) =>
   [hora, rodada && `${rodada}ª rodada`, liderFechado && "líder fechado"].filter(Boolean).join(", ");
 
-/** Um papel de uma das tarefas de um cartão. `role` e `phase` são o que `phases` lê. */
-interface PapelDoCartao {
-  role: string;
-  phase: string;
-  papel: Papel;
-  run: Run;
-  vivo?: PapelVivo;
-}
-
-/** Os de todos os runs, do run mais novo ao mais velho. */
-export const papeisDe = (runs: Run[], terminais: Terminal[]): PapelDoCartao[] =>
-  [...runs].sort((a, b) => b.mtime - a.mtime).flatMap((run) => {
-    const vivos = roleTerminals(terminais, run.run, run.roles);
-    return run.roles.map((papel) => ({ role: papel.role, phase: papel.phase, papel, run, vivo: vivos[papel.role] }));
-  });
-
-/** A cor do traço de um papel e o estado dele por escrito. */
-function fase({ papel, run, vivo }: PapelDoCartao, terminais: Terminal[], ctx: ContextoTarefa): [cor: string, estado: string] {
-  const escrito = estadoPapel(papel, vivo, ctx.esperando);
-  // As regras de uma tarefa, como se ela só tivesse ele: elas sabem também de quem está segurado, sem terminal.
-  const { estado } = estadoTarefa({ ...run, roles: [papel], refazendo: null }, terminais, ctx);
-  if (estado === "Esperando você") return ["espera", "esperando você"];
-  if (escrito === "trabalhando") return ["roda", escrito];
-  const reprovou = failWord(papel);
-  if (reprovou) return ["ruim", reprovou];
-  if (papel.fresh) return verdictFails(papel.verdict) ? ["falta", `reprovou na ${ANTERIOR}`] : ["ok", escrito];
-  // Com outro papel ainda trabalhando, a vez deste pode não ter chegado.
-  return estado === "Falhou" && estadoTarefa(run, terminais, ctx).estado === "Falhou" ? ["ruim", "parou sem entregar"] : ["falta", escrito];
-}
-
 /** Quem ainda não começou fica sem: a falta do ícone também diz. */
 const ICONES: Record<string, NomeDoIcone | undefined> = { ok: "certo", roda: "seta", espera: "atencao", ruim: "erro" };
 
-/** Um papel que está em mais de um run aparece uma vez, como está no mais novo. `atual`: o run que dá o estado do cartão. */
+/** `atual`: o run que dá o estado do cartão. */
 export function Fases({ papeis, atual }: { papeis: PapelDoCartao[]; atual: Run }) {
   const { terminais, ctx } = useDux();
   if (!papeis.length) return null;
-  const unicos = papeis.filter(({ role }, i) => papeis.findIndex((p) => p.role === role) === i);
   return (
     <ol className="fases" aria-label="Fases">
-      {phases(unicos, [], runOrder(papeis[0].run)).flatMap(([, da]) => da).map((p) => {
-        let [cor, estado] = fase(p, terminais ?? [], ctx);
+      {phases(umPorPapel(papeis, terminais ?? [], ctx), [], runOrder(papeis[0].run)).flatMap(([, da]) => da).map((p) => {
+        let [cor, estado] = faseDoPapel(p, terminais ?? [], ctx);
         // O cartão já seguiu em frente: uma falha de antes não é a de agora.
         if (cor === "ruim" && p.run.mtime < atual.mtime) [cor, estado] = ["falta", ANTERIOR];
         const icone = ICONES[cor];

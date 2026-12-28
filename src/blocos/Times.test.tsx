@@ -162,6 +162,25 @@ describe("a linha de fases", () => {
     expect(fases("Trocar a vitrine")).toEqual(["ok: PO, entregou", "roda: Front, trabalhando", "falta: QA, sem relatório"]);
   });
 
+  test("quem ainda trabalha na parte antiga aparece trabalhando, mesmo já tendo entregado na nova", async () => {
+    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [entregou("front")] });
+    await montar({ runs: [com(papel("front")), fotos], terminais: [cto, vivo("front", "working")] });
+    expect(fases("Trocar a vitrine")).toEqual(["roda: Front, trabalhando"]);
+  });
+
+  test("duas tarefas de mesmo nome em projetos diferentes: o papel acende só na do líder que o abriu, também aberta", async () => {
+    const PADARIA = "C:/projetos/padaria";
+    const daLoja = com(papel("front"));
+    const daPadaria = run({ ...daLoja, objetivo: "Trocar o balcão", folder: PADARIA, project: PADARIA, dir: `${PADARIA}/.herdr/runs/vitrine`, cto: { address: "t9", name: "cto-padaria" } });
+    const outroCto = terminal({ address: "t9", name: "cto-padaria", template: "cto", cwd: PADARIA });
+    await montar({ runs: [daLoja, daPadaria], terminais: [cto, outroCto, { ...vivo("front", "working"), parent: "t9", cwd: PADARIA }] });
+    expect(fases("Trocar o balcão")).toEqual(["roda: Front, trabalhando"]);
+    expect(fases("Trocar a vitrine")).toEqual(["ruim: Front, parou sem entregar"]);
+    await clicar("Trocar a vitrine");
+    expect(papeis()).toEqual(["Front sem relatório"]);
+    expect(acoes("Trocar a vitrine")).toEqual([]);
+  });
+
   test("quem parou numa tarefa mais velha que a do estado do cartão não aparece como falha de agora", async () => {
     const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [entregou("back")] });
     await montar({ runs: [com(entregou("back"), papel("qa", qa)), fotos] });

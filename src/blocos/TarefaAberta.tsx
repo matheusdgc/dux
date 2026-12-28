@@ -1,9 +1,9 @@
 /** Uma tarefa aberta: o resumo do líder, o plano e, por papel, o que foi pedido e o que voltou. */
 import { useEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
-import { phases, roleLabel, roleTerminals, runOrder } from "../regras/painel";
+import { phases, roleLabel, runOrder } from "../regras/painel";
 import { ANTERIOR, corrido, horaDe, retorno, retornos } from "../regras/retornos";
-import { estadoPapel, estadoTarefa, faltaResumo } from "../regras/tarefas";
+import { estadoPapel, estadoTarefa, faltaResumo, vivosDoRun } from "../regras/tarefas";
 import { soATarefa } from "../regras/textoDaTarefa";
 import { nomeDoRun } from "../regras/times";
 import type { Rodada, Run, Terminal } from "../tipos";
@@ -83,7 +83,7 @@ function Anteriores({ rodadas, quem, time }: { rodadas: Rodada[]; quem: string; 
 function Papeis({ run, time }: { run: Run; time: string }) {
   const { terminais, ctx, desde, agora } = useDux();
   const { abrirBloco } = useArranjo();
-  const vivos = roleTerminals(terminais ?? [], run.run, run.roles);
+  const vivos = vivosDoRun(terminais ?? [], run);
   const semRetorno = phases(run.roles, [], runOrder(run)).flatMap(([, papeis]) => papeis).filter((x) => !x.report);
   return (
     <ul className="papeis">
