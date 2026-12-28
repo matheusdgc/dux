@@ -4,7 +4,7 @@ import { lideresVivos, nomeDaTarefa, nomeDoTime, pastaDe, semEscolha, type ItemE
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
 import { dentro, estadoCartao, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
-import { listaCortada, nomeDoRun, type Time } from "./times";
+import { nomeDoRun, type Time } from "./times";
 
 export type EstadoNoMapa = "esperando você" | "trabalhando" | "falhou" | "aguardando" | "entregou" | "parado";
 export interface Linha {
@@ -47,10 +47,11 @@ interface Dados {
 
 /** Da mais urgente à menos. */
 const ESTADOS: EstadoNoMapa[] = ["esperando você", "trabalhando", "falhou", "aguardando", "entregou", "parado"];
-const urgencia = (a: { estado: EstadoNoMapa }, b: { estado: EstadoNoMapa }) => ESTADOS.indexOf(a.estado) - ESTADOS.indexOf(b.estado);
-const maisUrgente = (lista: { estado: EstadoNoMapa }[]) => [...lista].sort(urgencia)[0].estado;
+const maisUrgente = (lista: { estado: EstadoNoMapa }[]) => ESTADOS.find((estado) => lista.some((x) => x.estado === estado));
+/** Quem falhou vem antes de quem trabalha: não pode sumir atrás de "e mais 1". */
+const NA_CAIXA: Linha["estado"][] = ["esperando você", "falhou", "trabalhando", "aguardando"];
 const alfabetica = (a: string, b: string) => a.localeCompare(b, "pt-BR");
-const ordenar = <L extends Linha>(linhas: L[]) => linhas.sort((a, b) => urgencia(a, b) || alfabetica(a.texto, b.texto));
+const ordenar = <L extends Linha>(linhas: L[]) => linhas.sort((a, b) => NA_CAIXA.indexOf(a.estado) - NA_CAIXA.indexOf(b.estado) || alfabetica(a.texto, b.texto));
 
 /** Uma faixa enquanto se descobre quem é dela. */
 interface Equipe {
@@ -65,6 +66,8 @@ interface Equipe {
   /** Os papéis das tarefas por terminar. */
   emTarefa: Set<string>;
   avulsos: Linha[];
+  /** Um cartão dela diz "Esperando você" em Times. */
+  espera: boolean;
 }
 interface Cartao {
   equipe: Equipe;
@@ -81,7 +84,7 @@ const pedidoDoFechado = ({ pasta, projeto, nome }: Time) =>
 
 function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[]): Equipe[] {
   function nova(e: Pick<Equipe, "chave" | "nome" | "lider" | "pedido">, dela: Time[]): Equipe {
-    const equipe: Equipe = { ...e, pastas: [e.pedido.pasta, ...dela.map((t) => t.pasta)], cartoes: [], linhas: [], entregaram: new Set(), emTarefa: new Set(), avulsos: [] };
+    const equipe: Equipe = { ...e, pastas: [e.pedido.pasta, ...dela.map((t) => t.pasta)], cartoes: [], linhas: [], entregaram: new Set(), emTarefa: new Set(), avulsos: [], espera: dela.some((t) => t.cartoes.some((c) => c.situacao.estado === "Esperando você")) };
     // Os já vistos ficam escondidos em Times: não há o que abrir lá.
     const abrem = new Set(dela.flatMap((t) => t.cartoes));
     // A ordem de Times muda quando alguém passa a esperar; a do Mapa não pode.
@@ -182,9 +185,8 @@ function colocarTerminais(equipes: Equipe[], { runs, terminais, ctx, itens, pape
 }
 
 /** O mesmo para as tarefas que esperam a escolha de um modelo. */
-function colocarSeguradas(equipes: Equipe[], { runs, ctx, itens }: Dados): SemTime[] {
-  // Com a lista cortada, outra tarefa com o mesmo nome pode estar de fora.
-  const semTime: SemTime[] = [], partes = listaCortada(runs) ? [] : partesDe(equipes);
+function colocarSeguradas(equipes: Equipe[], { ctx, itens }: Dados): SemTime[] {
+  const semTime: SemTime[] = [], partes = partesDe(equipes);
   for (const p of ctx.pendentes.filter(semEscolha)) {
     const linha: Omit<Linha, "texto"> = { estado: "esperando você", pedido: pedidoEm(itens, `modelo:${p.terminal}`) };
     const dona = umaSo(partes.filter(({ run, papel }) => segura(p, run, papel.role)));
@@ -241,19 +243,19 @@ function etapasDe({ cartoes, linhas, entregaram, emTarefa }: Equipe, lido: Papei
   return phases(todos, [], lido?.fases ?? []).map(([nome, da]) => {
     const papeis = da.map(({ role, label }): PapelNoMapa => {
       const dele = ordenar(linhas.filter((l) => l.role === role).map((l) => l.linha));
-      return { role, nome: label, estado: dele[0]?.estado ?? (entregaram.has(role) ? "entregou" : "parado"), linhas: dele };
+      return { role, nome: label, estado: maisUrgente(dele) ?? (entregaram.has(role) ? "entregou" : "parado"), linhas: dele };
     });
-    return { nome, estado: maisUrgente(papeis), papeis };
+    return { nome, estado: maisUrgente(papeis)!, papeis };
   });
 }
 
-/** "1 trabalhando, 1 esperando você, 2 falharam". Vazio se não há ninguém, ou se ninguém trabalha e a lista do time não foi lida. */
-function resumir(todos: { estado: EstadoNoMapa }[], lido: PapeisDoTime | undefined): string {
+/** "1 trabalhando, 1 esperando você, 2 falharam". Vazio se não há ninguém, ou se ninguém trabalha e a lista do time não foi lida ou uma tarefa espera a pessoa. */
+function resumir(todos: { estado: EstadoNoMapa }[], lido: PapeisDoTime | undefined, espera: boolean): string {
   const partes = (["trabalhando", "esperando você", "falhou", "aguardando"] as const).flatMap((estado) => {
     const n = todos.filter((x) => x.estado === estado).length;
-    return n ? [`${n} ${estado === "falhou" && n > 1 ? "falharam" : estado}`] : [];
+    return n ? [`${n} ${estado === "aguardando" ? "na fila" : estado === "falhou" && n > 1 ? "falharam" : estado}`] : [];
   });
-  return partes.join(", ") || (todos.length && lido && !lido.erro ? "todos parados" : "");
+  return partes.join(", ") || (todos.length && lido && !lido.erro && !espera ? "todos parados" : "");
 }
 
 export function mapa(d: Dados): Mapa {
@@ -278,7 +280,7 @@ export function mapa(d: Dados): Mapa {
       estado: lider ? estadoVivo(lider, ctx.esperando) : "líder fechado",
       pedido: pedidoEm(itens, lider?.address),
       avulsos,
-      resumo: resumir([...etapas.flatMap((x) => x.papeis), ...avulsos], lido),
+      resumo: resumir([...etapas.flatMap((x) => x.papeis), ...avulsos], lido, e.espera),
       erro: lido?.erro ?? undefined,
     };
   });

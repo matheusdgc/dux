@@ -170,7 +170,15 @@ test("Front em três tarefas: uma linha por tarefa, a que espera primeiro", () =
   const runs = ["azul", "bolo", "cha"].map((n) => tarefa(n, [papel("front")]));
   const { estado, linhas } = oPapel(ver({ runs, all: [cto(), vivo("azul-front-claude"), vivo("cha-front-claude", "blocked")] }), "front")!;
   expect(estado).toBe("esperando você");
-  expect(linhas.map((l) => `${l.texto}: ${l.estado}`)).toEqual(["cha: esperando você", "azul: trabalhando", "bolo: falhou"]);
+  expect(linhas.map((l) => `${l.texto}: ${l.estado}`)).toEqual(["cha: esperando você", "bolo: falhou", "azul: trabalhando"]);
+});
+
+test("na caixa, quem falhou vem antes de quem trabalha; a cor, a etapa e o resumo são de quem trabalha", () => {
+  const nomes = ["azul", "bolo", "cha", "doce"], runs = nomes.map((n) => tarefa(n, [papel("front")]));
+  const [f] = ver({ runs, all: [cto(), ...nomes.slice(0, 3).map((n) => vivo(`${n}-front-claude`))] }).faixas;
+  const front = papeis(f).find((p) => p.role === "front")!;
+  expect(front.linhas.map((l) => `${l.texto}: ${l.estado}`)).toEqual(["doce: falhou", "azul: trabalhando", "bolo: trabalhando", "cha: trabalhando"]);
+  expect([front.estado, f.etapas[2].estado, f.resumo]).toEqual(["trabalhando", "trabalhando", "1 trabalhando"]);
 });
 
 describe("dois terminais do mesmo papel na mesma tarefa, na troca de modelo", () => {
@@ -204,7 +212,7 @@ describe("as faixas", () => {
   test("com tarefas de mesmo nome nas duas pastas, vale a da pasta onde o papel roda", () => {
     const runs = [tarefa("login", [papel("front")]), tarefa("login", [papel("front")], { ...naPadaria, objetivo: "Login do forno", cto: { address: "t1" } })];
     const m = ver({ runs, all: [cto(), vivo("login-front-claude", "working", { cwd: PADARIA })] });
-    expect(ocupados(m.faixas[0]), "a da loja não tem ninguém").toEqual(["Front: Login do forno, trabalhando; login, falhou"]);
+    expect(ocupados(m.faixas[0]), "a da loja não tem ninguém").toEqual(["Front: login, falhou; Login do forno, trabalhando"]);
   });
   test("dois CTOs no mesmo projeto: duas, com o terminal, na ordem em que abriram", () => {
     const segundo = cto({ address: "t0", name: "cto-loja-2", created_ms: 9 });
@@ -233,7 +241,7 @@ describe("as faixas", () => {
   });
   test("o resumo no plural, com as falhas", () => {
     const runs = [tarefa("login", [papel("front"), papel("back")]), tarefa("busca", [papel("qa"), papel("po"), papel("uiux")])];
-    expect(ver({ runs, all: [cto(), vivo("busca-qa-claude"), vivo("ajuda-claude-2")] }).faixas[0].resumo).toBe("2 trabalhando, 2 falharam, 2 aguardando");
+    expect(ver({ runs, all: [cto(), vivo("busca-qa-claude"), vivo("ajuda-claude-2")] }).faixas[0].resumo).toBe("2 trabalhando, 2 falharam, 2 na fila");
   });
 });
 
@@ -403,9 +411,10 @@ describe("sem uma tarefa que o prove, vale o time da pasta mais funda", () => {
   });
   test("numa worktree da padaria dentro da pasta da loja, é da padaria; sem time dela, de nenhum", () => {
     const ARVORE = `${LOJA}/arvores/padaria-1`, daArvore = papeisLidos(TIME.times, { [ARVORE]: PADARIA });
-    const m = (...lideres: Terminal[]) => ver({ all: [cto(), ...lideres, { ...solto(ARVORE), name: "antiga-front-claude" }], papeis: daArvore });
-    expect(m(daPadaria()).faixas.map((f) => [f.nome, ocupados(f)])).toEqual([["loja (CTO)", []], ["padaria (CTO)", ["Front: antiga, trabalhando"]]]);
+    const m = (...lideres: Terminal[]) => ver({ runs: [tarefa("antiga", [papel("front")])], all: [cto(), ...lideres, { ...solto(ARVORE), name: "antiga-front-claude" }], papeis: daArvore });
+    expect(m(daPadaria()).faixas.map((f) => [f.nome, ocupados(f)])).toEqual([["loja (CTO)", ["Front: antiga, falhou"]], ["padaria (CTO)", ["Front: antiga, trabalhando"]]]);
     expect(m().semTime).toMatchObject([{ papel: "Front", texto: "antiga" }]);
+    expect(ocupados(m().faixas[0])).toEqual(["Front: antiga, falhou"]);
   });
   test("na worktree em que um líder roda, é desse líder", () => {
     const ARVORE = "C:/worktrees/loja-1", outro = cto({ address: "t3", name: "cto-loja-2", cwd: ARVORE });
@@ -419,11 +428,30 @@ describe("sem uma tarefa que o prove, vale o time da pasta mais funda", () => {
   });
 });
 
-test("com a lista cortada, uma segurada não tem time: outra tarefa com o mesmo nome pode estar de fora", () => {
-  const outras = Array.from({ length: 7 }, (_, i) => tarefa(`outra${i}`, [entregou("po")]));
+/** Com mais uma, são as 8 do herdr-runs. */
+const outras = Array.from({ length: 7 }, (_, i) => tarefa(`outra${i}`, [entregou("po")]));
+
+test("uma segurada fica na faixa do único time com a tarefa, também com a lista cortada", () => {
   const m = ver({ runs: [tarefa("login", [papel("front"), papel("back")]), ...outras], all: [cto(), vivo("login-back-claude")], pendentes: [pendente()] });
-  expect(m.semTime).toMatchObject([{ papel: "Front", texto: "login", pedido: "modelo:login-front" }]);
-  expect(oPapel(m, "front")).toMatchObject({ estado: "parado", linhas: [] });
+  expect(m.semTime).toEqual([]);
+  expect(oPapel(m, "front")).toMatchObject({ estado: "esperando você", linhas: [{ texto: "login", cartao: "c:/projetos/loja|login", pedido: "modelo:login-front" }] });
+});
+
+test("com um cartão em Esperando você, a faixa nunca diz que estão todos parados", () => {
+  const login = tarefa("login", [papel("front")]);
+  const segurada = { all: [cto()], pendentes: [pendente()] };
+  const cenas: Cena[] = [
+    { ...segurada, runs: [login] },
+    { ...segurada, runs: [login, ...outras] },
+    { ...segurada, runs: [login, tarefa("login", [papel("front")], naPadaria)], all: [cto(), daPadaria()] },
+    { runs: [login], all: [cto(), vivo("login-front-claude", "blocked")] },
+    { runs: [login], all: [cto(), vivo("login-front-claude", null)], parados: ["login-front-claude"] },
+  ];
+  for (const cena of cenas) {
+    const esperam = entrada(cena).times.filter((t) => t.cartoes.some((c) => c.situacao.estado === "Esperando você")).map((t) => t.nome);
+    expect(esperam).toContain("loja (CTO)");
+    for (const f of ver(cena).faixas.filter((f) => esperam.includes(f.nome))) expect(f.resumo).not.toBe("todos parados");
+  }
 });
 
 test("uma segurada sem tarefa na lista, ou com duas, vai para o time não identificado com os dois nomes", () => {

@@ -50,7 +50,9 @@ function Papel({ nome, estado, linhas, time }: Omit<PapelNoMapa, "role"> & { tim
   const rotulo = <>{icone && <Icone nome={icone} />}{nome}</>;
   if (!linhas.length) return <li data-estado={estado}>{rotulo}<span className="so-leitor">, {estado}</span></li>;
 
-  const alvo = linhas.find((l) => l.pedido || l.terminal);
+  const abre = (l: Linha) => l.pedido || l.terminal;
+  // A primeira linha pode ser a de uma falha, e a caixa ter a cor de quem trabalha.
+  const alvo = linhas.find((l) => l.estado === estado && abre(l)) ?? linhas.find(abre);
   const de = alvo && [...new Set([nome, alvo.texto, time])].join(", ");
   const sobram = linhas.length - LINHAS;
   return (

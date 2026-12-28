@@ -172,6 +172,15 @@ describe("os cliques", () => {
     expect((document.activeElement as HTMLElement).dataset.chave).toBe("busca-qa-claude");
   });
 
+  test("com uma falha na primeira linha, o papel abre o terminal de quem trabalha", async () => {
+    const terminais = [cto(), front, vivo("busca-front-claude", "idle")];
+    const runs = [vitrine, tarefa("busca", [entregou("front", { phase: "Revisão", verdict: "REPROVADO" })])];
+    await montar({ terminais, runs });
+    expect(etapas()[1]).toContain("Frontbuscafalhou, reprovouTrocar a vitrinetrabalhando");
+    await clicar(/^Terminal: Front/);
+    expect(abertas()).toContain("Terminal: Front, Trocar a vitrine");
+  });
+
   test("com o pedido deixado para depois, o papel abre o terminal", async () => {
     await montar(cena);
     await noMenu(/^Times/);
