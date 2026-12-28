@@ -7,7 +7,7 @@
 
 **Dux** coordena times de agentes de IA no Windows. Cada projeto tem um líder, que recebe o seu pedido, divide o trabalho entre papéis (design, código, revisão...) e traz o resultado. Você vê quem faz o quê, quem espera você, o que cada time entregou e quanto falta dos limites dos modelos.
 
-![O Mapa do app Dux no tema escuro, com times de exemplo](https://raw.githubusercontent.com/matheusdgc/dux/app/docs/dux.png)
+![O Mapa do app Dux no tema escuro, com times de exemplo e a fila de modelos do Front aberta](https://raw.githubusercontent.com/matheusdgc/dux/app/docs/dux.png)
 
 ## As duas partes
 
@@ -35,11 +35,12 @@ Funciona no Windows 11.
 
 | Versão do app | O que trouxe |
 |---|---|
-| **0.4.0** (atual) | **Mapa do time:** quem trabalha, quem espera você, quem falhou e quem está livre, em todos os times de uma vez |
+| **0.5.0** (atual) | **Trocar o modelo pelo Mapa:** quando o limite de um acaba, um clique põe outro no lugar, e o original volta sozinho |
+| 0.4.0 | **Mapa do time:** quem trabalha, quem espera você, quem falhou e quem está livre, em todos os times de uma vez |
 | 0.3.0 | **Central:** escrever um pedido a um ou mais líderes e receber cada resposta no cartão dele, com um resumo por tarefa |
 | 0.2.0 | visual novo, menu lateral, pedidos e times numa tela só, um cartão por tarefa com as fases |
 | 0.1.1 | endereço novo das atualizações |
 | 0.1.0 | primeira versão, com instalador e atualização pelo botão |
-| próxima | mudar os papéis e os modelos de um time pelo Mapa |
+| próxima | ver a prévia do que o time fez e revisar as mudanças |
 
 Tudo o que mudou está no [histórico de versões](https://github.com/matheusdgc/dux/blob/app/CHANGELOG.md).
