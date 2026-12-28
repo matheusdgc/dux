@@ -61,7 +61,7 @@ const detalhes = (hora: string, { rodada }: SituacaoTarefa, liderFechado?: boole
 /** Quem ainda não começou fica sem: a falta do ícone também diz. */
 const ICONES: Record<string, NomeDoIcone | undefined> = { ok: "certo", roda: "seta", espera: "atencao", ruim: "erro" };
 
-/** `atual`: o run que dá o estado do cartão. */
+/** `atual`: o run mais novo do cartão. */
 export function Fases({ papeis, atual }: { papeis: PapelDoCartao[]; atual: Run }) {
   const { terminais, ctx } = useDux();
   if (!papeis.length) return null;
@@ -122,7 +122,7 @@ function Cartao({ chave, runs, situacao, liderFechado, retornos, time, lider }: 
           <h3><button type="button" aria-expanded={aberto} onClick={() => abrirCartao(chave, !aberto)}>{nomeDoRun(runs[0])}</button></h3>
           <Estado texto={situacao.estado} />
         </div>
-        <Fases papeis={papeis} atual={situacao.run} />
+        <Fases papeis={papeis} atual={runs.reduce((a, b) => (b.mtime > a.mtime ? b : a))} />
         {aberto ? (
           <>
             {situacao.motivo && <p>{situacao.motivo}</p>}

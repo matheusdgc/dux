@@ -188,6 +188,14 @@ describe("a linha de fases", () => {
     expect(fases("Trocar a vitrine")).toEqual(["ok: Back, entregou", "falta: QA, rodada anterior"]);
   });
 
+  test("a falha de uma parte antiga não é a de agora, também com alguém dela esperando a pessoa", async () => {
+    const antiga = run({ ...falhou, roles: [papel("front"), ...falhou.roles] });
+    const nova = run({ ...falhou, run: "login-fotos", mtime: SEG - 100, roles: [papel("back")] });
+    const terminais = [cto, terminal({ address: "t2", name: "login-front-claude", status: "blocked" }), terminal({ address: "t3", name: "login-fotos-back-claude", status: "working" })];
+    await montar({ runs: [nova, antiga], terminais });
+    expect(fases("Arrumar o login")).toEqual(["roda: Back, trabalhando", "espera: Front, esperando você", "falta: QA, rodada anterior"]);
+  });
+
   test("o estado de cada fase não depende da cor: um ícone por estado e o nome dele com o mouse em cima", async () => {
     await montar({
       runs: [com(entregou("po"), entregou("qa", { ...qa, verdict: "REPROVADO" }), papel("front"), papel("back"), papel("uiux"))],
