@@ -1,6 +1,6 @@
 /** Os times que a pessoa vê: cada líder com as tarefas dele. */
 import type { Run, Terminal } from "../tipos";
-import { lideresVivos, nomeDoProjeto, nomeDoTime, pastaDe } from "./espera";
+import { lideresVivos, nomeDoProjeto, nomeDoTime, pastaDe, type Lider } from "./espera";
 import { leaderKind, leaderType, LEADERS, norm } from "./painel";
 import { retornos, type Retorno } from "./retornos";
 import {
@@ -160,4 +160,14 @@ export function times(
   const retornou = (c: CartaoTime) => c.retornos[0]?.em ?? 0;
   return [...grupos.values()].filter(naLista)
     .sort((a, b) => espera(b) - espera(a) || maior(b, retornou) - maior(a, retornou) || maior(b, mudou) - maior(a, mudou));
+}
+
+/** Os líderes vivos. Com times em mais de um projeto, vale o da pasta dele ou o primeiro em ordem alfabética: pelo estado, a faixa dele no Mapa trocaria de lugar. */
+export function lideresComNome(runs: Run[], all: Terminal[]): Lider[] {
+  // O nome de um time não depende do estado de ninguém.
+  const todos = times(runs, all, 0, { esperando: new Set(), pendentes: [], agora: 0 });
+  return lideresVivos(all).map((terminal) => {
+    const dele = todos.filter((t) => t.lider === terminal).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    return { terminal, nome: (dele.find((t) => norm(t.pasta) === norm(pastaDe(terminal))) ?? dele[0]).nome };
+  });
 }

@@ -89,6 +89,17 @@ describe("a faixa", () => {
     expect(botao("Terminal: loja (CTO), cto-loja-2")).toBeTruthy();
   });
 
+  test("um líder numa worktree tem na faixa e no terminal o nome que o menu e Times mostram", async () => {
+    await montar({ terminais: [cto({ cwd: "C:/worktrees/loja-nova" })], runs: [vitrine] });
+    expect(faixas().map((f) => f.querySelector("h2")!.textContent)).toEqual(["loja (CTO)"]);
+    const menu = within(screen.getByRole("navigation", { name: "Menu" }));
+    expect(within(menu.getByRole("list", { name: "Times" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["loja, CTO, rodando"]);
+    await clicar(/^(Abrir t|T)erminal: loja \(CTO\)$/);
+    expect(document.querySelector(".terminal .cabecalho span")!.textContent).toBe("loja (CTO)");
+    await noMenu(/^Times/);
+    expect(screen.getByRole("heading", { name: "loja (CTO)" })).toBeTruthy();
+  });
+
   test("os avulsos ficam numa última coluna, com o nome do terminal", async () => {
     await montar({ terminais: [cto(), vivo("ajudante")] });
     expect(etapas().pop()).toBe("Avulsos: ajudantetrabalhando, há 12 min");

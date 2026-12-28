@@ -18,7 +18,7 @@ const MODOS: Record<Situacao["modo"], string> = {
 };
 
 function Tela({ t, api }: { t: Terminal; api: IDockviewPanelProps["api"] }) {
-  const { runs, terminais, conexao, ctx, projetos } = useDux();
+  const { runs, terminais, conexao, ctx, projetos, lideres } = useDux();
   const area = useRef<HTMLDivElement>(null);
   const ligado = useRef<ReturnType<typeof ligarTerminal>>(null);
   const [{ modo, fim, caiu }, setSituacao] = useState<Situacao>({ modo: "parada", caiu: false });
@@ -44,7 +44,7 @@ function Tela({ t, api }: { t: Terminal; api: IDockviewPanelProps["api"] }) {
     <div className="bloco terminal">
       <div className="cabecalho">
         <p>
-          <strong>{nome}</strong> <span>{time(t, terminais ?? [], projetos)}</span> {vivo && <Estado texto={estadoVivo(t, ctx.esperando)} />}
+          <strong>{nome}</strong> <span>{time(t, terminais ?? [], projetos, lideres)}</span> {vivo && <Estado texto={estadoVivo(t, ctx.esperando)} />}
         </p>
         <p><span aria-live="polite">{situacao}</span>{modo === "ativa" && <span className="menor"> Ctrl+F6 sai do terminal</span>}</p>
       </div>

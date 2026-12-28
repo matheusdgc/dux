@@ -221,6 +221,15 @@ describe("os pedidos da Central", () => {
     expect(dux.lideres.map((l) => l.nome).sort()).toEqual(times!.map((t) => t.nome).sort());
   });
 
+  test("um líder numa worktree tem o nome do time das tarefas dele, também em quem espera a pessoa", async () => {
+    const lider = cto({ cwd: "C:/worktrees/loja-nova", status: "blocked" }), dele = front({ parent: "t1", cwd: "C:/worktrees/loja-nova", status: "blocked" });
+    nucleoFalso({ estado_atual: { ...tudoLido, terminais: [lider, dele], tarefas: { runs: [run({ roles: [papel("front")], cto: { address: "t1" } })] } } });
+    await montar();
+    expect(times!.map((t) => t.nome)).toEqual(["loja (CTO)"]);
+    expect(dux.lideres.map((l) => l.nome)).toEqual(["loja (CTO)"]);
+    expect(dux.itens.map((i) => i.time)).toEqual(["loja (CTO)", "loja (CTO)"]);
+  });
+
   test("a pergunta marcada entra no ctx, mesmo deixada para depois", async () => {
     const status_msg = "answer: Qual cor? [pedido r8d3] (Azul · Verde)";
     nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto({ status: "blocked", status_kind: "question", status_msg, status_ms: 5 })] } });

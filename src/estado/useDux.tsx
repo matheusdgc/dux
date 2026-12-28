@@ -2,11 +2,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { esperando, idDoPedido, lideresVivos, perguntasDosPedidos, time, type ItemEspera } from "../regras/espera";
+import { esperando, idDoPedido, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { cartoesDePedido } from "../regras/pedidos";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
-import { times, type Time } from "../regras/times";
+import { lideresComNome, times, type Time } from "../regras/times";
 import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
@@ -83,7 +83,7 @@ export interface Dux extends Dados, AcoesDosPedidos {
   /** As pastas das tarefas: ver `time`. */
   projetos: string[];
   /** Os vivos, com o nome que têm em Times. */
-  lideres: { terminal: Terminal; nome: string }[];
+  lideres: Lider[];
   /** Os que ela deixou para depois, enquanto o pedido é o mesmo. */
   adiados: ItemEspera[];
   /** O `ctx` de `estadoTarefa`: ignora o "Responder depois". */
@@ -317,8 +317,9 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const pendentes = dados.limites?.pendentes ?? [];
     const travados = new Set(all.filter((t) => naoComecou(t, agora)).map((t) => t.address));
     const projetos = (dados.runs ?? []).filter((r) => !r.archived).map((r) => r.project || r.folder);
+    const lideres = lideresComNome(dados.runs ?? [], all);
     const lista = (terminais: Terminal[], adiados: Record<string, number>) =>
-      esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso);
+      esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso, lideres);
     const semAdiar = lista(all, {});
     const ctx = {
       esperando: new Set(semAdiar.flatMap((i) => i.terminal?.address ?? [])), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
@@ -334,7 +335,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       travados,
       itens,
       projetos,
-      lideres: lideresVivos(all).map((terminal) => ({ terminal, nome: time(terminal, all, projetos) })),
+      lideres,
       adiados: lista(visiveis, {}).filter(({ chave }) => !itens.some((i) => i.chave === chave)),
       ctx,
       responderDepois,

@@ -159,17 +159,20 @@ export function nomeDoProjeto(pasta: string, tipo: string | null, conhecidas: Se
 }
 export const nomeDoTime = (projeto: string, tipo: string | null) => (tipo ? `${projeto} (${tipo})`.trim() : projeto);
 
+/** Um líder vivo, com o nome que o time dele tem em Times. */
+export interface Lider { terminal: Terminal; nome: string }
+
 /**
  * "loja (CTO)"; só a pasta sem um líder. O líder é quem o abriu ou, como em `times`, o da mesma pasta.
- * `projetos`: as pastas das tarefas, para o nome sair igual ao de `times`.
+ * `projetos`: as pastas das tarefas, e `lideres`: os de `lideresComNome`, para o nome sair igual ao de `times`.
  */
-export function time(t: Terminal, all: Terminal[], projetos: string[]): string {
+export function time(t: Terminal, all: Terminal[], projetos: string[], lideres: Lider[] = []): string {
   const conhecidas = new Set([...projetos, ...lideresVivos(all).map(pastaDe)].map(norm));
   const pasta = pastaDe(t);
   const lider = isCto(t) ? t : all.find((c) => c.address === t.parent && isCto(c))
     ?? lideresVivos(all).find((c) => pasta && norm(pastaDe(c)) === norm(pasta));
   const tipo = lider ? leaderKind(lider) : null;
-  return nomeDoTime(nomeDoProjeto((lider && pastaDe(lider)) || pasta, tipo, conhecidas), tipo);
+  return lideres.find((l) => l.terminal.address === lider?.address)?.nome ?? nomeDoTime(nomeDoProjeto((lider && pastaDe(lider)) || pasta, tipo, conhecidas), tipo);
 }
 
 /** Uma caixa com mais de um código não diz qual parte do texto é de qual pedido. */
@@ -189,7 +192,7 @@ function tipoDoBloqueio(t: Terminal): TipoEspera {
  *
  * `travados`: líder ou papel sem status 20 s depois de abrir. `telas`: endereço → a tela, dos que foram
  * lidos; um paralelo com um diálogo nela (`onDialog`) espera a pessoa. `perguntas`: endereço de um líder → a pergunta no fim da resposta (`lastQuestion`).
- * `projetos`: ver `time`. `uso`: ver `nomeDoModelo`. Chame `rememberAgents(run.models)` antes, ou os papéis de um modelo registrado não aparecem.
+ * `projetos` e `lideres`: ver `time`. `uso`: ver `nomeDoModelo`. Chame `rememberAgents(run.models)` antes, ou os papéis de um modelo registrado não aparecem.
  */
 export function esperando(
   all: Terminal[],
@@ -200,6 +203,7 @@ export function esperando(
   responderDepois: Record<string, number>,
   projetos: string[] = [],
   uso?: unknown,
+  lideres?: Lider[],
 ): ItemEspera[] {
   const itens: ItemEspera[] = [];
   for (const t of all) {
@@ -224,7 +228,7 @@ export function esperando(
       terminal: t,
       titulo: titulo(t),
       ...(dele && { papel: nomeDoPapel(dele.role), tarefa: dele.run }),
-      time: time(t, all, projetos),
+      time: time(t, all, projetos, lideres),
       motivo,
       opcoes: pergunta ? [] : separarOpcoes(partir(t.status_msg).options),
       codigos: [...new Set(dasPerguntas.flatMap((p) => p.codigos))],

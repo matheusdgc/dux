@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { entregou, papel, run, terminal } from "../../tests/exemplos";
 import type { Run, Terminal } from "../tipos";
 import type { ContextoTarefa } from "./tarefas";
-import { donoDaSegurada, resumo, times } from "./times";
+import { donoDaSegurada, lideresComNome, resumo, times } from "./times";
 
 const AGORA = 100_000, DESDE = 50_000;
 const ctx = (c: Partial<ContextoTarefa> = {}): ContextoTarefa => ({ esperando: new Set(), pendentes: [], agora: AGORA, ...c });
@@ -186,6 +186,24 @@ test("o que já foi visto fica com o time dele, do mais novo ao mais velho", () 
     ["loja (CTO)", ["nova"], ["vista", "velha"]],
     ["padaria (CTO)", [], ["forno"]],
   ]);
+});
+
+describe("o nome de um líder é o do time dele em Times", () => {
+  const naWorktree = cto({ cwd: "C:/worktrees/loja-nova" });
+  const nomes = (runs: Run[], all: Terminal[]) => lideresComNome(runs, all).map((l) => l.nome);
+  const em = (projeto: string, nome = projeto, r: Partial<Run> = {}) => pronta(nome, { project: `C:/projetos/${projeto}`, ...r });
+  test("numa worktree, o do projeto das tarefas; sem nenhuma, o da pasta dele", () => {
+    expect(lideresComNome([pronta("login")], [naWorktree])).toEqual([{ terminal: naWorktree, nome: "loja (CTO)" }]);
+    expect(nomes([], [naWorktree])).toEqual(["loja-nova (CTO)"]);
+    expect(nomes([pronta("login", { archived: true })], [naWorktree])).toEqual(["loja-nova (CTO)"]);
+  });
+  test("com times em dois projetos, o da pasta dele; sem um, o primeiro em ordem alfabética, seja qual for o estado", () => {
+    expect(nomes([em("jardim"), em("loja")], [cto()])).toEqual(["loja (CTO)"]);
+    const velha = { mtime: 10 }, falha = { roles: [papel("front")] };
+    for (const runs of [[em("padaria"), em("jardim", "j", velha)], [em("jardim", "j", velha), em("padaria", "p", falha)], [em("jardim", "j", falha), em("padaria")]]) {
+      expect(nomes(runs, [naWorktree])).toEqual(["jardim (CTO)"]);
+    }
+  });
 });
 
 test("resumo: os estados na ordem, só os que há, no singular e no plural", () => {

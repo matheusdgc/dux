@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { entregou, papeisDoTime, papeisLidos, papel, pendente, run, terminal } from "../../tests/exemplos";
 import type { Papel, PapeisLidos, Pendente, Run, Terminal } from "../tipos";
-import { esperando, lideresVivos, time } from "./espera";
+import { esperando } from "./espera";
 import { aLer, mapa, type Faixa, type Linha, type Mapa } from "./mapa";
 import { isCto, roleName } from "./painel";
 import { estadoVivo, type ContextoTarefa } from "./tarefas";
-import { times } from "./times";
+import { lideresComNome, times } from "./times";
 
 const AGORA = 100_000, DESDE = 50_000;
 const LOJA = "C:/projetos/loja", PADARIA = "C:/projetos/padaria", JARDIM = "C:/projetos/jardim";
@@ -37,7 +37,7 @@ function entrada({ runs = [], all, pendentes = [], parados = [], depois = {}, ti
   const ctx: ContextoTarefa = { esperando: new Set([...parados, ...lista({}).flatMap((i) => i.terminal?.address ?? [])]), pendentes, agora: AGORA };
   return {
     times: times(runs, all, DESDE, ctx, [], Object.fromEntries(tirados.map((x) => [x.toLowerCase(), 1e6]))), runs, terminais: all, ctx, itens: lista(depois),
-    lideres: lideresVivos(all).map((t) => ({ terminal: t, nome: time(t, all, projetos) })),
+    lideres: lideresComNome(runs, all),
   };
 }
 const ver = (cena: Cena) => mapa({ ...entrada(cena), papeis: cena.papeis === undefined ? TIME : cena.papeis });
