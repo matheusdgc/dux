@@ -17,7 +17,8 @@ use crate::dados::projetos::{juntar, semear, tem_lider, tirar};
 use crate::dados::{scripts, seguir_limites, seguir_tarefas};
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
 use crate::hc::terminais::{Novidade, Terminal, vigiar};
-use crate::volta;
+use crate::lider::{self, LiderAberto, NovoLider};
+use crate::volta::{self, Volta};
 
 /// O último valor de cada evento, `null` antes do primeiro.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -64,6 +65,8 @@ pub struct Painel {
     terminais: watch::Sender<Vec<Terminal>>,
     /// Um `mudar_projetos` por vez: senão o aviso mais velho poderia sair por último.
     mudando: Mutex<()>,
+    /// Um líder novo por vez: o segundo clique já encontra o do primeiro na lista.
+    abrindo: tokio::sync::Mutex<()>,
     conexao: Notify,
     tarefas: Notify,
     limites: Notify,
@@ -78,6 +81,7 @@ impl Painel {
             projetos: Default::default(),
             terminais: Default::default(),
             mudando: Default::default(),
+            abrindo: Default::default(),
             conexao: Default::default(),
             tarefas: Default::default(),
             limites: Default::default(),
@@ -180,6 +184,29 @@ impl Painel {
         }
         let lista = self.terminais.subscribe();
         volta::retomar(&self.ligacao, lista, script, terminal, created_ms).await
+    }
+
+    /// Abre o líder de um projeto conhecido, ou devolve o que já está aberto ali.
+    pub async fn abrir_lider(
+        &self,
+        guarda: &Guarda,
+        core: &Path,
+        pedido: NovoLider,
+    ) -> Result<LiderAberto, String> {
+        let _vez = self.abrindo.lock().await;
+        let atual = self.atual();
+        // Sem a conexão, a lista de terminais é a de antes, e pode faltar nela um líder que já está aberto.
+        if atual.conexao["ok"] != true {
+            let erro = atual.conexao["erro"].as_str();
+            return Err(erro.unwrap_or("Sem conexão com o Herdr.").into());
+        }
+        // Logo depois de conectar ainda não se sabe: digitariam no líder novo.
+        if serde_json::from_value(atual.volta).map_or(true, |v: Volta| v.voltando()) {
+            return Err("Espere os líderes voltarem.".into());
+        }
+        let conhecidos = guarda.estado().projetos;
+        let lista = self.terminais.subscribe();
+        lider::abrir(&self.ligacao, lista, &conhecidos, core, pedido).await
     }
 
     fn publicar_projetos(&self, projetos: Value, emitir: &impl Fn(&str, &Value)) {
@@ -361,7 +388,7 @@ impl Painel {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::fs;
@@ -389,7 +416,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
 
     /// Roda o painel inteiro com o hc e os scripts falsos até `passos` acabar. Os `passos` recebem
     /// os eventos emitidos até agora.
-    async fn com_falsos(
+    pub(crate) async fn com_falsos(
         pasta: &Path,
         roteiro: Value,
         passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
@@ -425,7 +452,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         }
     }
 
-    async fn ate(o_que: &str, serve: impl Fn() -> bool) {
+    pub(crate) async fn ate(o_que: &str, serve: impl Fn() -> bool) {
         let espera = async {
             while !serve() {
                 sleep(Duration::from_millis(20)).await;
@@ -522,7 +549,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
     }
 
     /// Tudo o que uma conexão nova pergunta já foi respondido: nada mais chama o hc.
-    async fn ate_sossegar(painel: &Painel, pasta: &Path) {
+    pub(crate) async fn ate_sossegar(painel: &Painel, pasta: &Path) {
         ate("a primeira leitura", || {
             let leu_espacos = registro(pasta).iter().any(|l| l.starts_with("doc.get"));
             leu_espacos && painel.atual().volta.is_object()

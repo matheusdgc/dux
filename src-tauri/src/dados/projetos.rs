@@ -82,20 +82,26 @@ pub fn devolver(estado: &mut EstadoDux, pasta: &str) {
 
 /// O `leaderType` do painel: pelo template ou, se o Herdr reiniciou e o perdeu, pelo nome `cto-...`
 /// que não seja de um papel (`<tarefa>-<papel>-<agente>`).
-pub fn e_lider(t: &Terminal) -> bool {
-    if t.template.as_deref().is_some_and(|m| LIDERES.contains(&m)) {
-        return true;
-    }
-    let nome: Vec<_> = t.name.iter().flat_map(|n| n.split('-')).collect();
-    match nome[..] {
-        [_, _, .., agente] if AGENTES.contains(&agente) => false,
-        [tipo, _, ..] => LIDERES.contains(&tipo),
-        _ => false,
+pub fn tipo_do_lider(t: &Terminal) -> Option<&str> {
+    let template = t.template.as_deref().filter(|m| LIDERES.contains(m));
+    template.or_else(|| tipo_pelo_nome(t.name.as_deref()?))
+}
+
+pub fn tipo_pelo_nome(nome: &str) -> Option<&str> {
+    let partes: Vec<_> = nome.split('-').collect();
+    match partes[..] {
+        [_, _, .., agente] if AGENTES.contains(&agente) => None,
+        [tipo, _, ..] => Some(tipo).filter(|t| LIDERES.contains(t)),
+        _ => None,
     }
 }
 
+pub fn e_lider(t: &Terminal) -> bool {
+    tipo_do_lider(t).is_some()
+}
+
 /// O rótulo `herdr.project` ou, num líder sem ele, a pasta onde roda.
-fn projeto_de(t: &Terminal) -> &str {
+pub fn projeto_de(t: &Terminal) -> &str {
     let rotulo = t.labels.get("herdr.project").filter(|r| !r.is_empty());
     let pasta = rotulo.or(t.cwd.as_ref().filter(|_| e_lider(t)));
     pasta.map_or("", String::as_str)

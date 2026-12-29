@@ -23,6 +23,7 @@ pub const PRAZO: Duration = Duration::from_secs(10);
 const PRAZO_TECLA: Duration = Duration::from_secs(20);
 /// O hc espera até 60 s por um rascunho da pessoa naquele terminal.
 const PRAZO_ENVIO: Duration = Duration::from_secs(90);
+const PRAZO_ABRIR: Duration = Duration::from_secs(30);
 /// Quantas vezes conferir o líder de novo se ele muda de estado antes de o hc digitar.
 const TENTATIVAS: u32 = 3;
 /// Quanto a tela tem para mudar depois da tecla, e de quanto em quanto tempo olhar.
@@ -42,6 +43,8 @@ const PERMISSAO: &str = "Permissão se responde no terminal.";
 const LIDER_FECHOU: &str = "Este líder fechou.";
 const LIDER_ESPERA: &str = "O líder está esperando você.";
 const ENVIO_INCERTO: &str = "Não deu para saber se o pedido chegou. Confira no terminal.";
+const DEMOROU_A_ABRIR: &str =
+    "O Herdr demorou demais para responder. Veja se o líder abriu antes de tentar de novo.";
 pub const NAO_VAZIO: &str = "O terminal deste líder não está vazio. Abra para ver.";
 
 /// O programa `hc`.
@@ -78,6 +81,31 @@ impl Nucleo {
         let ligado = self.status().await?["uptime_ms"].as_u64();
         let sem_idade = || ErroHc::Protocolo("o hc não disse há quanto tempo está ligado".into());
         ligado.map(Duration::from_millis).ok_or_else(sem_idade)
+    }
+
+    /// Abre um terminal com o `hc run`, sem esperar o programa dele, e devolve o registro. `args` são as opções e o
+    /// programa. O erro vai para a tela, como o hc o escreveu.
+    pub async fn abrir(&self, args: &[&str]) -> Result<Value, String> {
+        // O `hc run` também ligaria um core parado.
+        self.status().await.map_err(|e| e.to_string())?;
+        let mut run = comando(&self.programa);
+        run.args(&self.antes).args(["run", "--bg", "--json"]);
+        run.args(args).stdin(Stdio::null());
+        let saida = timeout(PRAZO_ABRIR, run.output())
+            .await
+            .map_err(|_| DEMOROU_A_ABRIR)?
+            .map_err(|e| nao_abriu(e).to_string())?;
+        let registro: Value = serde_json::from_slice(&saida.stdout).unwrap_or_default();
+        if saida.status.success() && registro["address"].is_string() {
+            return Ok(registro);
+        }
+        let texto = String::from_utf8_lossy(&saida.stderr);
+        let erro: Value = serde_json::from_str(&texto).unwrap_or_default();
+        let motivo = erro["error"]["message"].as_str().unwrap_or(texto.trim());
+        Err(match motivo {
+            "" => "O Herdr não abriu o líder, e não disse por quê.".into(),
+            motivo => motivo.into(),
+        })
     }
 
     /// O `hc server status` é o que pergunta pelo core sem ligá-lo.

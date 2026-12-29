@@ -7,7 +7,7 @@ use std::pin::pin;
 use std::process::Stdio;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep, timeout};
 
@@ -35,7 +35,7 @@ const NAO_VOLTOU: &str = "O líder não voltou. Abra o terminal para ver o que h
 const JA_VOLTANDO: &str = "Este líder já está voltando.";
 
 /// O `dux://volta`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Volta {
     /// O script do Dux está trazendo os líderes.
     pub rodando: bool,
@@ -46,6 +46,11 @@ pub struct Volta {
 }
 
 impl Volta {
+    /// Se um líder sem agente ainda pode estar voltando.
+    pub fn voltando(&self) -> bool {
+        self.rodando || agora_ms() < self.ate_ms
+    }
+
     fn parada(ate_ms: u64, erro: Option<String>) -> Volta {
         Volta {
             rodando: false,
