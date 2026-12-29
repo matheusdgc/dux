@@ -105,7 +105,7 @@ describe("a escolha é da pessoa", () => {
 
   test("antes de as tarefas chegarem, um pedido já aparece e se responde, mas não vira a escolha", async () => {
     const { emitir } = await montar({ terminais: [cto, front(pergunta)], estado_atual: { ...tudoLido, terminais: [cto, front(pergunta)], tarefas: null } });
-    expect([bloco().getByRole("region", { name: "Outros agentes" }).textContent, atuais()]).toEqual([expect.stringContaining("espera você"), []]);
+    expect([bloco().getByRole("region", { name: "Outros agentes" }).textContent, atuais()]).toEqual([expect.stringContaining("esperando você"), []]);
     await emitir("tarefas", { runs: [login], lido_em: SEG });
     expect([chaves(), atuais()]).toEqual([[LOGIN], [LOGIN]]);
   });

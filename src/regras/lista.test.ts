@@ -124,6 +124,6 @@ describe("o que cada linha diz", () => {
 
   test("o nome de quem não é uma tarefa: a pergunta do líder e o agente paralelo", () => {
     const { dizeres } = montar({ all: [cto({ status: "idle" }), bloqueado("t9", "pesquisa", { parent: "t1" })], perguntas: [["t1", "Posso publicar?"]] });
-    expect(dizeres).toEqual([["pesquisa", "Esperando você", "espera você", ""], ["Pedido do líder", "Esperando você", "espera você", ""]]);
+    expect(dizeres).toEqual([["pesquisa", "Esperando você", "esperando você", ""], ["Pedido do líder", "Esperando você", "esperando você", ""]]);
   });
 });

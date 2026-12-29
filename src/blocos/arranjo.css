@@ -98,6 +98,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
+  /* O anel de foco do primeiro item. */
+  padding-block-start: calc(var(--anel) + var(--anel-fora));
   padding-inline-start: var(--e1);
   /* O que só leitores de tela usam não estica a área. */
   position: relative;
@@ -490,6 +492,7 @@
   max-height: 100%;
   max-width: min(36rem, 100%);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--e1);
   position-anchor: --blocos;
   position-area: top span-right;

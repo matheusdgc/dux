@@ -37,6 +37,7 @@
 .novo-lider > .bloco {
   height: auto;
   min-height: 0;
+  overscroll-behavior: contain;
   position: relative;
 }
 

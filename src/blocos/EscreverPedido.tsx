@@ -1,5 +1,5 @@
 /** Escrever a líderes: o campo que envia, também usado dentro de um cartão, e o quadro no alto da Central. */
-import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useDux } from "../estado/useDux";
 import { destinoDe } from "../regras/pedidos";
 import { motivoSemAgente } from "../regras/volta";
@@ -198,7 +198,7 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
           <legend>Para</legend>
           <div className="opcoes">
             {lideres.map(({ terminal, nome }) => (
-              <Fragment key={terminal.address}>
+              <div key={terminal.address}>
                 <label>
                   <input
                     type="checkbox"
@@ -210,7 +210,7 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
                   {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
                 </label>
                 <TrazerLider lider={terminal} de={`${rotuloDe({ terminal, nome })}, novo pedido`} />
-              </Fragment>
+              </div>
             ))}
           </div>
         </fieldset>

@@ -720,6 +720,19 @@ p.nao-voltou:empty {
   margin-inline-start: calc(-1 * var(--e1));
 }
 
+/* Um líder e, se ele não voltou, o botão que o traz: os dois mudam de linha juntos. */
+.opcoes > div {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.opcoes > div > :not(label) {
+  margin-block: calc(var(--e1) / 2);
+  margin-inline-start: var(--e1);
+}
+
 .opcoes label {
   align-items: center;
   border-radius: var(--canto-menor);

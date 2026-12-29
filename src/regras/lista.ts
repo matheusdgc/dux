@@ -100,7 +100,7 @@ export function situacaoDaLinha(linha: Linha, adiados: ItemEspera[], all: Termin
   const quem = e.format(nomes), com = nomes.length ? `com ${e.format(nomes.map((n) => `o ${n}`))}` : "";
   if (estado === "Esperando você") {
     // Com o pedido à vista, ele mesmo diz que espera.
-    return { estado, curto: `${quem} ${nomes.length > 1 ? "esperam" : "espera"} você`.trim(), longo: [!linha.pedidos.length && escrito, com].filter(Boolean).join(", ") };
+    return { estado, curto: nomes.length ? `${quem} ${nomes.length > 1 ? "esperam" : "espera"} você` : escrito, longo: [!linha.pedidos.length && escrito, com].filter(Boolean).join(", ") };
   }
   if (!com) return { estado, curto: escrito, longo: escrito };
   if (estado === "Rodando") return { estado, curto: `${quem} trabalhando`, longo: com };
