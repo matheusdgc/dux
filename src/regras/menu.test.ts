@@ -5,6 +5,7 @@ import { esperando } from "./espera";
 import { listaDeTimes, nomeDaLinha } from "./lista";
 import { achaTime, arvore, estadoNoMenu } from "./menu";
 import { times } from "./times";
+import type { SemAgente } from "./volta";
 
 const AGORA = 100_000, DESDE = 50_000;
 const cto = (projeto: string, t: Partial<Terminal> = {}) => terminal({ address: `cto-${projeto}`, name: `cto-${projeto}`, template: "cto", status: "idle", cwd: `C:/projetos/${projeto}`, ...t });
@@ -15,9 +16,9 @@ const tarefa = (projeto: string, nome: string, r: Partial<Run> = {}) => run({
 /** Uma entrega que a pessoa ainda não viu. */
 const nova = (projeto: string, nome: string) => tarefa(projeto, nome, { roles: [entregou("back", { report_em: AGORA - 500 })] });
 
-function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false }: { runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean }) {
+function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false, semAgente }: { runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean; semAgente?: Map<string, SemAgente> }) {
   const itens = esperando(all, seguradas, new Set(), new Map(), new Map(), {});
-  const ctx = { esperando: new Set(itens.flatMap((i) => i.terminal?.address ?? [])), pendentes: seguradas, agora: AGORA };
+  const ctx = { esperando: new Set(itens.flatMap((i) => i.terminal?.address ?? [])), pendentes: seguradas, agora: AGORA, semAgente };
   const lista = times(runs, all, DESDE, ctx);
   const nos = arvore(listaDeTimes(lista, itens, [], all).grupos, all, ctx, { busca, foco });
   for (const { time, estado } of nos) expect(estado).toBe(estadoNoMenu(time, ctx));
@@ -45,6 +46,20 @@ describe("o estado de um time", () => {
   test("parado, e líder fechado", () => {
     expect(nomes(montar({ all: [cto("loja")] }))[0][1]).toBe("parado");
     expect(nomes(montar({ runs: [nova("loja", "vitrine")] }))).toEqual([["loja (CTO)", "líder fechado", 1]]);
+  });
+});
+
+describe("um time cujo líder ainda não tem o agente", () => {
+  const com = (estado: SemAgente, c: Parameters<typeof montar>[0] = {}) => montar({ all: [cto("loja", { status: null })], semAgente: new Map([["cto-loja", estado]]), ...c });
+
+  test("diz o estado dele, mesmo com uma tarefa rodando; quem espera a pessoa vence", () => {
+    const runs = [tarefa("loja", "login", { roles: [papel("front")] })];
+    expect(nomes(com("voltando…", { all: [cto("loja", { status: null }), front("loja", "login")], runs }))[0][1]).toBe("voltando…");
+    expect(nomes(com("não voltou", { all: [cto("loja", { status: null }), front("loja", "login", parou)], runs }))[0][1]).toBe("espera você");
+  });
+
+  test.each(["voltando…", "abrindo…", "não voltou"] as const)("com o Foco ligado, %s continua à vista", (estado) => {
+    expect(nomes(com(estado, { foco: true }))).toEqual([["loja (CTO)", estado, 0]]);
   });
 });
 

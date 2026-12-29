@@ -8,7 +8,8 @@ import { cartoesDePedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
-import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo } from "../tipos";
+import { semAgente } from "../regras/volta";
+import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
 /** Um agente que não começou nesse tempo depois de abrir parou num aviso. */
@@ -37,6 +38,8 @@ interface Dados {
   pedidos: Pedidos | null;
   /** Não deu para ler ou gravar os pedidos. */
   erroPedidos: string | null;
+  /** Os líderes que o Dux traz de volta ao ligar o núcleo; `null` antes do primeiro valor. */
+  volta: Volta | null;
   /** Por que a tela não conseguiu falar com o núcleo do Dux. */
   erro: string | null;
   /** Endereço → o fim da tela, de quem pode estar parado num diálogo que só ela mostra. */
@@ -101,6 +104,12 @@ export interface Dux extends Dados, AcoesDosPedidos {
   respostas: Record<string, Resposta>;
   /** Só a partir de um clique. Não faz nada se o pedido está preso. `mandar` diz como ele fica depois. */
   escrever(item: ItemEspera, mandar: () => Promise<Resposta>): Promise<void>;
+  /** Traz o agente de um líder que não voltou. Só a partir de um clique. Uma vez por vez, e nunca rejeita: ver `naoVoltou`. */
+  retomarLider(t: Terminal): Promise<void>;
+  /** Os endereços dos que `retomarLider` está trazendo. */
+  retomando: Set<string>;
+  /** Endereço → por que `retomarLider` não o trouxe, até o próximo clique ou ele sair de "não voltou". */
+  naoVoltou: Record<string, string>;
   /** Em segundos, como a pessoa a deixou ao marcar; `null` na primeira visita. */
   ultima: number | null;
   /** As entregas até esta hora, em segundos, já foram vistas. Só muda com `marcarVisto`: senão elas sumiriam sozinhas. */
@@ -124,7 +133,7 @@ export interface Dux extends Dados, AcoesDosPedidos {
 }
 
 const NADA: Dados = {
-  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, volta: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
 };
 
 /** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
@@ -207,6 +216,7 @@ function ligar(mudou: (dados: Dados) => void): () => void {
     },
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
     projetos: (conhecidos: string[]) => publicar({ conhecidos }),
+    volta: (volta: Volta) => publicar({ volta }),
     pedidos(valor: (Pedidos & { erro: string | null }) | null) {
       const { lista, rascunho, erro = null } = valor ?? {};
       if (!Array.isArray(lista) || !lista.every(ePedido) || typeof rascunho?.texto !== "string" || !Array.isArray(rascunho.para)) {
@@ -271,6 +281,9 @@ function soOsQueExistem(respostas: Record<string, Resposta>, { terminais, limite
   return ficam.length === Object.keys(respostas).length ? respostas : Object.fromEntries(ficam);
 }
 
+/** Depois de o Herdr recomeçar, o mesmo endereço pode ser de outro líder. */
+const idDoLider = (t: Terminal) => `${t.address}|${t.created_ms}`;
+
 const Contexto = createContext<Dux | null>(null);
 
 /** `responderDepois`, `ultimaVisita` e `emAndamento`: o que o `estado_inicial` trouxe. */
@@ -293,6 +306,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [respostas, setRespostas] = useState<Record<string, Resposta>>({});
   // As mesmas, mas na hora, sem esperar o React: um segundo clique poderia responder ao pedido seguinte.
   const jaRespostas = useRef(respostas);
+  /** Por `idDoLider`: `true` enquanto ele volta, ou por que não voltou. */
+  const [voltas, setVoltas] = useState<Record<string, true | string>>({});
+  const jaVoltas = useRef(voltas);
+  const guardarVoltas = useCallback((novas: Record<string, true | string>) => setVoltas(jaVoltas.current = novas), []);
   const guardar = useCallback((novas: Record<string, Resposta>) => setRespostas(jaRespostas.current = novas), []);
 
   useEffect(() => {
@@ -330,6 +347,21 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     guardar({ ...jaRespostas.current, [id]: resposta });
   }, [guardar]);
 
+  const retomarLider = useCallback(async (t: Terminal) => {
+    const id = idDoLider(t);
+    if (jaVoltas.current[id] === true) return;
+    guardarVoltas({ ...jaVoltas.current, [id]: true });
+    try {
+      await invoke("retomar_lider", { terminal: t.address, createdMs: t.created_ms });
+      // A resposta pode chegar antes da lista com o agente: sem a folga, ele passaria por "não voltou".
+      await new Promise((r) => setTimeout(r, FOLGA));
+      const { [id]: _, ...outras } = jaVoltas.current;
+      guardarVoltas(outras);
+    } catch (e) {
+      guardarVoltas({ ...jaVoltas.current, [id]: String(e) });
+    }
+  }, [guardarVoltas]);
+
   const ler = useCallback((novas: Record<string, number>) => setLidas((l) => ({ ...l, ...novas })), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
@@ -342,8 +374,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const lista = (terminais: Terminal[], adiados: Record<string, number>) =>
       esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso, lideres);
     const semAdiar = lista(all, {});
-    const ctx = {
-      esperando: new Set(semAdiar.flatMap((i) => i.terminal?.address ?? [])), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
+    const comPedido = new Set(semAdiar.flatMap((i) => i.terminal?.address ?? []));
+    const retomando = new Set(all.filter((t) => voltas[idDoLider(t)] === true).map((t) => t.address));
+    const ctx: ContextoTarefa = {
+      esperando: comPedido, semAgente: semAgente(all, comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
       perguntas: perguntasDosPedidos(semAdiar),
     };
     const abertas = (dados.runs ?? []).filter((r) => !r.archived);
@@ -370,6 +404,12 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       naoAdiou,
       respostas,
       escrever,
+      retomarLider,
+      retomando,
+      naoVoltou: Object.fromEntries(all.flatMap((t) => {
+        const motivo = voltas[idDoLider(t)];
+        return typeof motivo === "string" ? [[t.address, motivo]] : [];
+      })),
       ...visto,
       desde,
       naTela: { ate: dados.lidoEm, emAndamento: [...emAndamento, ...Object.keys(naoLidas)] },
@@ -384,7 +424,14 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       abrirCartao,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao]);
+
+  // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
+  useEffect(() => {
+    const paradas = new Set((dux.terminais ?? []).filter((t) => dux.ctx.semAgente!.get(t.address) === "não voltou").map(idDoLider));
+    const ficam = Object.entries(jaVoltas.current).filter(([id, volta]) => volta === true || volta !== voltas[id] || paradas.has(id));
+    if (ficam.length < Object.keys(jaVoltas.current).length) guardarVoltas(Object.fromEntries(ficam));
+  }, [dux, voltas, guardarVoltas]);
 
   return <Contexto value={dux}>{children}</Contexto>;
 }

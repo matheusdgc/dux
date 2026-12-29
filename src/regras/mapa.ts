@@ -3,7 +3,7 @@ import type { Papel, PapeisDoTime, PapeisLidos, PapelDoTime, Pendente, Run, Term
 import { lideresVivos, nomeDaTarefa, nomeDoTime, pastaDe, semEscolha, type ItemEspera } from "./espera";
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
-import { dentro, estadoCartao, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
+import { dentro, estadoCartao, estadoLider, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
 import { nomeDoRun, type Time } from "./times";
 
 export type EstadoNoMapa = "esperando você" | "trabalhando" | "falhou" | "aguardando" | "entregou" | "parado";
@@ -37,7 +37,7 @@ export interface Faixa {
   /** Só quando outra faixa tem o mesmo nome. */
   terminal?: string;
   lider?: Terminal;
-  /** "trabalhando", "esperando você", "parado" ou "líder fechado". */
+  /** Ver `estadoLider`; sem ele, "líder fechado". */
   estado: string;
   /** Do líder. */
   pedido?: string;
@@ -285,7 +285,7 @@ export function mapa(d: Dados): Mapa {
     return {
       chave, nome, lider, etapas, pasta: e.pedido.pasta,
       terminal: repetido ? lider && (lider.name ?? lider.address) : undefined,
-      estado: lider ? estadoVivo(lider, ctx.esperando) : "líder fechado",
+      estado: lider ? estadoLider(lider, ctx) : "líder fechado",
       pedido: pedidoEm(itens, lider?.address),
       avulsos,
       resumo: resumir([...etapas.flatMap((x) => x.papeis), ...avulsos], lido, e.espera),

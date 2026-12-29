@@ -15,7 +15,7 @@ afterEach(() => {
 test("uma assinatura de cada evento, mesmo com dois blocos e StrictMode, e nenhuma ao desmontar", async () => {
   const nucleo = nucleoFalso({ estado_atual: tudoLido });
   const { unmount } = await montar();
-  expect(nucleo.assinaturas()).toBe(7);
+  expect(nucleo.assinaturas()).toBe(8);
   unmount();
   await vi.advanceTimersByTimeAsync(0);
   expect(nucleo.assinaturas()).toBe(0);
@@ -108,13 +108,16 @@ describe("um dado malformado vira erro e não derruba a tela, com o último bom 
   });
 });
 
-test("um líder ou papel que não começa em 20 s está travado, sem evento novo", async () => {
+test("um papel que não começa em 20 s está travado, sem evento novo; um líder, só com um diálogo na tela", async () => {
   const novo = { status: null, turn: 0, created_ms: AGORA };
-  nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto(novo), front(novo), front({ ...novo, address: "t4", turn: 1 }), terminal({ ...novo, address: "t5", name: "servidor" })] } });
+  const nucleo = nucleoFalso({ ler_tela: "PS C:\\projetos\\loja>", estado_atual: { ...tudoLido, terminais: [cto(novo), front(novo), front({ ...novo, address: "t4", turn: 1 }), terminal({ ...novo, address: "t5", name: "servidor" })] } });
   await montar();
   await passar(19_000);
   expect(chaves()).toEqual([]);
   await passar(6_000);
+  expect(chaves()).toEqual(["t2"]);
+  nucleo.respostas.ler_tela = "Do you trust this folder?";
+  await passar(3_000);
   expect(chaves()).toEqual(["t1", "t2"]);
 });
 
@@ -165,9 +168,9 @@ describe("um diálogo deixado para depois", () => {
   });
 
   test("sem conseguir ler a tela, o travado aparece mesmo com um número guardado", async () => {
-    const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto(semStatus)] }, ler_tela: () => { throw "sem conexão"; } });
-    await montar({ t1: 1 });
-    expect(chaves()).toEqual(["t1"]);
+    const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [front(semStatus)] }, ler_tela: () => { throw "sem conexão"; } });
+    await montar({ t2: 1 });
+    expect(chaves()).toEqual(["t2"]);
     await act(() => dux.responderDepois(dux.itens[0]));
     expect(nucleo.de("responder_depois")).toEqual([]);
   });
@@ -181,7 +184,7 @@ test("Responder depois tira da tela na hora, mas não do ctx das tarefas", async
   await act(() => dux.responderDepois(dux.itens[0]));
   expect(nucleo.de("responder_depois")).toEqual([{ chave: "t2", numero: vez }]);
   expect(chaves()).toEqual([]);
-  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000, perguntas: new Map() });
+  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000, perguntas: new Map(), semAgente: new Map() });
   // O mesmo status_ms com outro texto é outro pedido.
   await nucleo.emitir("terminais", [front({ status: "blocked", status_msg: "answer: E agora?", status_ms: 5 })]);
   expect(chaves()).toEqual(["t2"]);
@@ -280,4 +283,68 @@ test("se nem dá para perguntar o estado, o erro aparece", async () => {
   nucleoFalso({ estado_atual: () => { throw "quebrou"; } });
   await montar();
   expect(dux.erro).toBe("quebrou");
+});
+
+describe("um líder sem agente", () => {
+  const PARADA = { rodando: false, ate_ms: 0, erro: null };
+  const velho = cto({ status: null, turn: 0, created_ms: AGORA - 600_000 });
+  const estado = () => dux.ctx.semAgente!.get("t1");
+  const comecar = async (respostas: Record<string, unknown> = {}) => {
+    const nucleo = nucleoFalso({ ler_tela: "PS C:\\projetos\\loja>", estado_atual: { ...tudoLido, terminais: [velho] }, ...respostas });
+    await montar();
+    return nucleo;
+  };
+
+  test("volta pelo estado_atual e pelo evento, e o prazo que vence entre dois tiques não pisca", async () => {
+    const nucleo = await comecar({ estado_atual: { ...tudoLido, terminais: [velho], volta: null } });
+    expect([dux.volta, estado()]).toEqual([null, "voltando…"]);
+    await nucleo.emitir("volta", { ...PARADA, rodando: true, ate_ms: AGORA + 180_000 });
+    await nucleo.emitir("volta", { ...PARADA, ate_ms: AGORA + 12_000 });
+    const vistos = [estado()];
+    for (let i = 0; i < 20; i++) {
+      await passar(1_000);
+      // O que chega acerta o relógio no meio de dois tiques.
+      if (i % 3 === 0) await nucleo.emitir("terminais", [velho, front({ turn: i })]);
+      vistos.push(estado());
+    }
+    expect(vistos.filter((e, i) => e !== vistos[i - 1])).toEqual(["voltando…", "não voltou"]);
+  });
+
+  test("retomarLider chama uma vez com dois cliques, diz o motivo se falha, e o clique seguinte o apaga", async () => {
+    let recusar!: (motivo: string) => void;
+    const nucleo = await comecar({ retomar_lider: () => new Promise((_, nao) => { recusar = nao; }) });
+    expect([estado(), dux.naoVoltou]).toEqual(["não voltou", {}]);
+    const antes = dux;
+    await act(async () => { void antes.retomarLider(velho); void antes.retomarLider(velho); });
+    expect(nucleo.de("retomar_lider")).toEqual([{ terminal: "t1", createdMs: AGORA - 600_000 }]);
+    expect([estado(), dux.retomando.has("t1")]).toEqual(["voltando…", true]);
+    await act(async () => recusar("O líder não voltou."));
+    expect([estado(), dux.naoVoltou, dux.retomando.size]).toEqual(["não voltou", { t1: "O líder não voltou." }, 0]);
+    await act(async () => { void dux.retomarLider(velho); });
+    expect([nucleo.de("retomar_lider").length, dux.naoVoltou]).toEqual([2, {}]);
+  });
+
+  test("o agente que voltou não passa por não voltou enquanto a lista não chega", async () => {
+    const nucleo = await comecar();
+    await act(async () => { void dux.retomarLider(velho); });
+    expect(estado()).toBe("voltando…");
+    await passar(2_000);
+    expect(estado()).toBe("voltando…");
+    await nucleo.emitir("terminais", [cto({ created_ms: velho.created_ms, status: "idle" })]);
+    expect(estado()).toBeUndefined();
+    await passar(5_000);
+    expect(dux.retomando.size).toBe(0);
+  });
+
+  test("um motivo só vale para a vez dele: some quando o líder sai de não voltou, e não passa a outro no mesmo endereço", async () => {
+    const nucleo = await comecar({ retomar_lider: () => Promise.reject("Espere os líderes voltarem.") });
+    await act(() => dux.retomarLider(velho));
+    expect(dux.naoVoltou).toEqual({ t1: "Espere os líderes voltarem." });
+    await nucleo.emitir("volta", { ...PARADA, rodando: true });
+    await nucleo.emitir("volta", PARADA);
+    expect([estado(), dux.naoVoltou]).toEqual(["não voltou", {}]);
+    await act(() => dux.retomarLider(velho));
+    await nucleo.emitir("terminais", [{ ...velho, created_ms: AGORA - 500_000 }]);
+    expect([estado(), dux.naoVoltou]).toEqual(["não voltou", {}]);
+  });
 });

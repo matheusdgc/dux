@@ -6,10 +6,10 @@ import { useDux, useTimes } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
 import { listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
 import { norm } from "../regras/painel";
-import { estadoVivo } from "../regras/tarefas";
+import { estadoLider } from "../regras/tarefas";
 import { listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { alvoDe } from "./registro";
@@ -122,7 +122,8 @@ function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, 
         <h2 id={id}>{nome}</h2>
       </div>
       <div className="do-lider">
-        <p className="menor"><Estado texto={lider ? estadoVivo(lider, ctx.esperando) : "líder fechado"} />{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
+        <p className="menor"><EstadoDoLider texto={lider ? estadoLider(lider, ctx) : "líder fechado"} />{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
+        {lider && <TrazerLider lider={lider} de={nome} />}
         {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
         {aoTirar && <Tirar projeto={projeto} de={nome} aoTirar={aoTirar} />}
       </div>
@@ -142,7 +143,7 @@ function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, 
 /** Uma lista à esquerda e, ao lado, a linha escolhida inteira. O que chega muda a lista, nunca a escolha, a rolagem ou o foco da pessoa. */
 export function Times({ api, containerApi }: IDockviewPanelProps) {
   const {
-    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler,
+    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler,
   } = useDux();
   const [marcando, setMarcando] = useState(false);
   const [naoSalvou, setNaoSalvou] = useState<string>();
@@ -234,6 +235,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
           {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
           {conexao?.ok === false && <p>{PERGUNTAS_VOLTAM}</p>}
+          {volta?.erro && <Aviso titulo="Não deu para trazer os líderes de volta" erro={volta.erro} />}
           {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
           {naoSalvou && <Aviso titulo="Não deu para marcar como visto. As entregas continuam aqui." erro={naoSalvou} />}
           {listaNaoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={listaNaoSalvou} />}

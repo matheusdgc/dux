@@ -26,6 +26,8 @@ const RODANDO = ["Rodando", "Refazendo", "Em revisão"];
 
 export function estadoNoMenu(t: Time, ctx: ContextoTarefa): string {
   if (timeEspera(t, ctx.esperando)) return ESPERA;
+  const semAgente = t.lider && ctx.semAgente?.get(t.lider.address);
+  if (semAgente) return semAgente;
   if (t.cartoes.some((c) => RODANDO.includes(c.situacao.estado)) || (t.lider && estadoVivo(t.lider, ctx.esperando) === "trabalhando")) return "trabalhando";
   return t.lider ? "parado" : "líder fechado";
 }

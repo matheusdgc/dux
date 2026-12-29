@@ -4,6 +4,7 @@ import { Icone, type NomeDoIcone } from "./Icone";
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useDux } from "../estado/useDux";
 import { corDoProjeto } from "../regras/projetos";
+import type { Terminal } from "../tipos";
 import "./bloco.css";
 
 /** `aria-disabled` em vez de `disabled`, que tiraria o foco do botão que a pessoa acabou de usar. */
@@ -36,7 +37,7 @@ export function Botao({ nome, de, preso, porque, escreve, principal, quieto, ico
 export const Estado = ({ texto }: { texto: string }) => <span className="estado" data-estado={texto.toLowerCase()}>{texto}</span>;
 
 const ICONES: [NomeDoIcone, RegExp][] = [
-  ["roda", /^(rodando|trabalhando|refazendo|em revisão)$/],
+  ["roda", /^(rodando|trabalhando|refazendo|em revisão|voltando…|abrindo…)$/],
   ["espera", /^espera(ndo)? você$/],
   ["certo", /^entreg(ou|ue)$/],
   ["erro", /^(falhou|não enviado|reprovou|bloqueou|parou sem entregar|entregou e .+)$/],
@@ -58,6 +59,22 @@ export function IconeDoEstado({ estado }: { estado: string }) {
       .then(() => setAntes((agora) => (agora === antes ? { ...antes, entregou: false } : agora)));
   }, [antes]);
   return nome && <span ref={icone} className="icone-do-estado" data-icone={nome} data-entregou={antes.entregou || undefined}><Icone nome={nome} /></span>;
+}
+
+/** O estado do líder de um time, por `estadoLider`. O anel é só de quem ainda vem: os outros estados dele ficam escritos. */
+export const EstadoDoLider = ({ texto }: { texto: string }) => <>{texto.endsWith("…") && <IconeDoEstado estado={texto} />}<Estado texto={texto} /></>;
+
+/** O botão de um líder que não voltou, com o motivo se ele falhar. `de`: o time. Fica, preso, enquanto o líder volta: sumir levaria o foco. */
+export function TrazerLider({ lider, de }: { lider: Terminal; de: string }) {
+  const { ctx, retomando, naoVoltou, retomarLider } = useDux();
+  const estado = ctx.semAgente?.get(lider.address), trazendo = retomando.has(lider.address), motivo = naoVoltou[lider.address];
+  if (!estado || (estado !== "não voltou" && !trazendo)) return null;
+  return (
+    <>
+      <Botao nome="Trazer de volta" de={`o líder, ${de}`} escreve preso={trazendo} aoClicar={() => void retomarLider(lider)} />
+      {motivo && <p role="alert" className="menor nao-voltou">{motivo}</p>}
+    </>
+  );
 }
 
 /** O quadrado com a cor do projeto. O nome dele vem ao lado. */

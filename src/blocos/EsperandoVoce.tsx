@@ -126,7 +126,7 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
           <Botao key={i} nome={rotulo} de={de} preso={preso} escreve principal={RECOMENDADA.test(rotulo)} aoClicar={() => responder(i + 1, rotulo)} />
         ))}
         {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} quieto={item.tipo !== "permissao"} aoClicar={abrir} />}
-        {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={de} escreve quieto aoClicar={adiar} />}
+        {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={adiado ? `o pedido, ${de}` : de} escreve quieto aoClicar={adiar} />}
         {p && p.tipo !== "sem-modelo" && (
           <>
             <Botao nome={p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar"} de={de} preso={preso} escreve aoClicar={() => escolher("continuar")} />

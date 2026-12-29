@@ -31,7 +31,7 @@ test("um botão só é o principal se pedem", () => {
 });
 
 test.each([
-  ["trabalhando", "roda"], ["Rodando", "roda"], ["Refazendo", "roda"], ["Em revisão", "roda"],
+  ["trabalhando", "roda"], ["Rodando", "roda"], ["Refazendo", "roda"], ["Em revisão", "roda"], ["voltando…", "roda"], ["abrindo…", "roda"],
   ["Esperando você", "espera"], ["espera você", "espera"],
   ["entregou", "certo"], ["Entregue", "certo"],
   ["Falhou", "erro"], ["Não enviado", "erro"], ["entregou e reprovou", "erro"], ["reprovou", "erro"], ["bloqueou", "erro"], ["parou sem entregar", "erro"],
@@ -42,7 +42,7 @@ test.each([
   expect(container.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
 });
 
-test.each(["sem relatório", "reprovou na rodada anterior", "rodada anterior", "parado", "para depois", "um estado que ninguém previu"])("%s não tem ícone: nenhum seria verdade", (estado) => {
+test.each(["sem relatório", "reprovou na rodada anterior", "rodada anterior", "parado", "para depois", "não voltou", "um estado que ninguém previu"])("%s não tem ícone: nenhum seria verdade", (estado) => {
   const { container } = render(<IconeDoEstado estado={estado} />);
   expect(container.querySelector("svg")).toBeNull();
 });

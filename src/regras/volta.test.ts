@@ -1,0 +1,50 @@
+import { describe, expect, test } from "vitest";
+import { terminal } from "../../tests/exemplos";
+import type { Terminal, Volta } from "../tipos";
+import { estadoLider, type ContextoTarefa } from "./tarefas";
+import { semAgente, voltando } from "./volta";
+
+const AGORA = 1_766_400_000_000, MIN = 60_000;
+const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null };
+const cto = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", created_ms: AGORA - 10 * MIN, ...t });
+
+interface Extra { esperando?: string[]; volta?: Volta | null; retomando?: string[]; agora?: number }
+const ver = (t: Terminal, { esperando, volta = PARADA, retomando, agora = AGORA }: Extra = {}) =>
+  semAgente([t], new Set(esperando), volta, new Set(retomando), agora).get(t.address);
+
+describe("um líder vivo e sem agente, na ordem em que vale", () => {
+  const novo = cto({ created_ms: AGORA - MIN }), roda = { ...PARADA, rodando: true }, ate = { ...PARADA, ate_ms: AGORA + 1 };
+
+  test("com uma pergunta na tela, ele espera a pessoa, e nada mais importa", () => {
+    expect(ver(cto(), { esperando: ["t1"], volta: roda, retomando: ["t1"] })).toBeUndefined();
+  });
+  test("voltando…: o clique da pessoa, o script, o prazo do núcleo ou ainda não se sabe", () => {
+    for (const extra of [{ retomando: ["t1"] }, { volta: roda }, { volta: ate }, { volta: null }]) {
+      expect([ver(cto(), extra), ver(novo, extra)]).toEqual(["voltando…", "voltando…"]);
+    }
+  });
+  test("abrindo…: criado há menos de 2 minutos, também com o relógio da tela atrasado", () => {
+    expect([ver(novo), ver(cto({ created_ms: AGORA + 4_000 })), ver(cto({ created_ms: AGORA - 2 * MIN + 1 }))]).toEqual(["abrindo…", "abrindo…", "abrindo…"]);
+  });
+  test("não voltou: nenhum dos outros, também sem saber quando ele abriu", () => {
+    expect([ver(cto()), ver(cto({ created_ms: AGORA - 2 * MIN })), ver(cto({ created_ms: null }))]).toEqual(["não voltou", "não voltou", "não voltou"]);
+  });
+});
+
+test("com agente, fechado, um papel ou um terminal comum: nada a dizer", () => {
+  const outros = [cto({ status: "idle" }), cto({ state: "finished" }), cto({ name: "login-front-claude", template: null }), cto({ name: "servidor", template: null })];
+  expect(outros.map((t) => ver(t))).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+test("um prazo que vence entre dois tiques de 5 s muda o estado uma vez só, sem ir e voltar", () => {
+  const volta = { ...PARADA, ate_ms: AGORA + 7_000 };
+  const tiques = [0, 5_000, 10_000, 15_000].map((ms) => ver(cto(), { volta, agora: AGORA + ms }));
+  expect(tiques).toEqual(["voltando…", "voltando…", "não voltou", "não voltou"]);
+  expect([voltando(volta, AGORA + 6_999), voltando(volta, AGORA + 7_000), voltando(null, AGORA)]).toEqual([true, false, true]);
+});
+
+test("estadoLider diz o de quem não tem agente, e o de estadoVivo para os outros", () => {
+  const ctx = { esperando: new Set(["t3"]), semAgente: new Map([["t1", "não voltou"]]) } as unknown as ContextoTarefa;
+  const de = (address: string, status: string | null) => estadoLider(cto({ address, status }), ctx);
+  expect([de("t1", null), de("t2", "working"), de("t3", null), de("t4", "idle")]).toEqual(["não voltou", "trabalhando", "esperando você", "parado"]);
+});

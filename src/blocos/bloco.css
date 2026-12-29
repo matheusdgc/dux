@@ -86,6 +86,13 @@
   margin-top: var(--e1);
 }
 
+/* Numa linha só dele, embaixo do botão: no meio, empurraria os outros botões. */
+.bloco .nao-voltou[role="alert"] {
+  flex: 1 0 100%;
+  margin: 0;
+  order: 1;
+}
+
 /* O estado sempre está escrito: a cor só reforça. */
 .estado {
   color: var(--tinta-2);
@@ -93,7 +100,7 @@
   white-space: nowrap;
 }
 
-.estado:is([data-estado="rodando"], [data-estado="trabalhando"], [data-estado="refazendo"], [data-estado="em revisão"]) {
+.estado:is([data-estado="rodando"], [data-estado="trabalhando"], [data-estado="refazendo"], [data-estado="em revisão"], [data-estado="voltando…"], [data-estado="abrindo…"]) {
   color: var(--roda);
 }
 
@@ -102,7 +109,7 @@
 }
 
 /* "entregou e reprovou", "entregou e bloqueou". */
-.estado:is([data-estado="falhou"], [data-estado="não enviado"], [data-estado^="entregou e"]) {
+.estado:is([data-estado="falhou"], [data-estado="não enviado"], [data-estado="não voltou"], [data-estado^="entregou e"]) {
   color: var(--ruim);
 }
 
@@ -114,6 +121,11 @@
   color: var(--tinta-2);
   display: inline-flex;
   flex: none;
+}
+
+/* Ao lado do estado do líder, e não de uma linha. */
+:is(.do-lider, .nome-time) .icone-do-estado {
+  align-self: center;
 }
 
 .icone-do-estado[data-icone="espera"] {
@@ -722,6 +734,13 @@
 
 .opcoes label:active {
   background: var(--linha);
+}
+
+/* Um líder que ainda não tem o agente. */
+.opcoes label:has([aria-disabled="true"]) {
+  background: none;
+  color: var(--tinta-2);
+  cursor: default;
 }
 
 .opcoes input {

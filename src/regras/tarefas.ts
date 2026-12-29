@@ -2,6 +2,7 @@
 import type { Papel, Pendente, Run, Terminal } from "../tipos";
 import { motivoDoPendente, motivoDoTerminal, pastaDe, semEscolha } from "./espera";
 import { failWord, isCto, knownAgents, norm, reworkLine, roleLabel, roleTerminals, verdictFails, type PapelVivo } from "./painel";
+import type { SemAgente } from "./volta";
 
 export type EstadoTarefa = "Rodando" | "Esperando você" | "Em revisão" | "Refazendo" | "Entregue" | "Falhou";
 
@@ -18,6 +19,8 @@ export interface ContextoTarefa {
   agora: number;
   /** Código de um pedido da Central → a pergunta que o marcou (`perguntasDosPedidos`), com ou sem "Responder depois". Só `cartoesDePedido` usa. */
   perguntas?: Map<string, string>;
+  /** Os líderes abertos que ainda não têm o agente: ver `semAgente`. */
+  semAgente?: Map<string, SemAgente>;
 }
 
 export interface SituacaoTarefa {
@@ -114,6 +117,9 @@ export function estadoTarefa(run: Run, all: Terminal[], ctx: ContextoTarefa): Si
 /** O estado de um agente vivo, em palavras. `esperando`: o de `ContextoTarefa`. */
 export const estadoVivo = ({ address, status }: Pick<Terminal, "address" | "status">, esperando: Set<string>) =>
   status === "blocked" || status === "error" || esperando.has(address) ? "esperando você" : status === "working" ? "trabalhando" : "parado";
+
+/** O de um líder aberto, que pode ainda não ter o agente. */
+export const estadoLider = (t: Terminal, ctx: ContextoTarefa): string => ctx.semAgente?.get(t.address) ?? estadoVivo(t, ctx.esperando);
 
 /** O estado de um papel, com as palavras do `roleState` do painel; uma reprovação de agora vem junto. */
 export function estadoPapel(x: Papel, vivo: PapelVivo | undefined, esperando: Set<string>): string {

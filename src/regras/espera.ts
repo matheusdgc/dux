@@ -190,7 +190,7 @@ function tipoDoBloqueio(t: Terminal): TipoEspera {
 /**
  * Líderes, papéis e agentes paralelos que esperam a pessoa, e as tarefas seguradas sem escolha.
  *
- * `travados`: líder ou papel sem status 20 s depois de abrir. `telas`: endereço → a tela, dos que foram
+ * `travados`: líder ou papel sem status 20 s depois de abrir; um líder, só com um diálogo na tela: sem ele, é o agente que ainda não chegou (`semAgente`). `telas`: endereço → a tela, dos que foram
  * lidos; um paralelo com um diálogo nela (`onDialog`) espera a pessoa. `perguntas`: endereço de um líder → a pergunta no fim da resposta (`lastQuestion`).
  * `projetos` e `lideres`: ver `time`. `uso`: ver `nomeDoModelo`. Chame `rememberAgents(run.models)` antes, ou os papéis de um modelo registrado não aparecem.
  */
@@ -211,7 +211,7 @@ export function esperando(
     const tela = telas.get(t.address);
     const emDialogo = t.status !== "working" && isSide(t, all) && onDialog(tela);
     const pedeAtencao = t.status === "blocked" || t.status === "error";
-    const soNaTela = !pedeAtencao && (travados.has(t.address) || emDialogo);
+    const soNaTela = !pedeAtencao && ((travados.has(t.address) && (!isCto(t) || onDialog(tela))) || emDialogo);
     const parado = pedeAtencao || soNaTela;
     const dele = isCto(t) ? null : roleName(t.name);
     const pergunta = !parado && isCto(t) && (t.status === "done" || t.status === "idle") ? perguntas.get(t.address) : undefined;

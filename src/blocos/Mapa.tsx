@@ -11,7 +11,7 @@ import { filaDe, semRepetir, temMotivo } from "../regras/modelos";
 import { leaderType } from "../regras/painel";
 import type { PapelDoTime } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, IconeDoEstado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { chavesDaFila, FilaDoPapel } from "./FilaDoPapel";
 import "./mapa.css";
@@ -128,9 +128,10 @@ function FaixaDoTime({ chave, nome, pasta, terminal, lider, estado, pedido, etap
         <div className="nome-time">
           <h2 id={id}>{nome}{terminal && <small>, {terminal}</small>}</h2>
           {lider && <span className="so-leitor">líder</span>}
-          <Estado texto={estado} />
+          <EstadoDoLider texto={estado} />
           {resumo && <p className="menor">{resumo}</p>}
         </div>
+        {lider && <TrazerLider lider={lider} de={time} />}
         {pedido ? <Botao nome="Ver o que ele espera" de={time} aoClicar={() => irAosPedidos(pedido)} />
           : lider && <Botao nome="Abrir terminal" de={time} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
       </div>

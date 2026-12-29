@@ -125,6 +125,12 @@ test("papel travado antes de começar é permissão", () => {
   expect(ver([front()], { travados: ["t2"] })).toMatchObject([{ tipo: "permissao", motivo: expect.stringMatching(/^Parou num aviso antes de começar/) }]);
 });
 
+test("líder travado só espera a pessoa com um diálogo na tela: sem ele, o agente é que ainda não chegou", () => {
+  const novo = cto({ status: null, turn: 0 }), travados = ["t1"];
+  for (const telas of [undefined, { t1: "PS C:\\projetos\\loja>" }]) expect(ver([novo], { travados, telas })).toEqual([]);
+  expect(ver([novo], { travados, telas: { t1: CONFIA } })).toMatchObject([{ chave: "t1", tipo: "permissao", motivo: expect.stringMatching(/^Parou num aviso antes de começar/) }]);
+});
+
 test("agente paralelo parado num diálogo é permissão", () => {
   const lado = terminal({ address: "t3", name: "ajudante", parent: "t1" });
   expect(ver([cto(), lado], { telas: { t3: CONFIA } }))

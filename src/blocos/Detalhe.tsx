@@ -8,6 +8,7 @@ import { destinoDe } from "../regras/pedidos";
 import { ANTERIOR, horaDe } from "../regras/retornos";
 import { estadoTarefa, type SituacaoTarefa } from "../regras/tarefas";
 import { nomeDoRun, type CartaoTime, type Time } from "../regras/times";
+import { motivoSemAgente } from "../regras/volta";
 import type { Run } from "../tipos";
 import { Amparo, Aviso, Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
@@ -48,12 +49,13 @@ function Partes({ runs, time }: { runs: Run[]; time: Time }) {
 }
 
 function FalarComOLider({ chave, run, time }: { chave: string; run: Run; time: Time }) {
-  const { lideres, conexao, enviarPedido } = useDux();
+  const { lideres, conexao, ctx, enviarPedido } = useDux();
   const campo = `time:${chave}`, nome = nomeDoRun(run);
   const { texto } = useEscrita(campo);
-  const lider = lideres.find((l) => l.terminal.address === time.lider?.address);
+  const lider = lideres.find((l) => l.terminal.address === time.lider?.address), semAgente = lider && ctx.semAgente?.get(lider.terminal.address);
   const motivo = conexao?.ok === false ? `${SEM_CONEXAO}.`
     : !lider ? "O líder deste time está fechado."
+    : semAgente ? motivoSemAgente([semAgente])
     : !texto.trim() ? "Escreva a mensagem."
     : undefined;
   return (

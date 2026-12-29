@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import "@xterm/xterm/css/xterm.css";
 import { useDux } from "../estado/useDux";
 import { nomeDoTerminal, time } from "../regras/espera";
-import { estadoVivo } from "../regras/tarefas";
+import { estadoLider } from "../regras/tarefas";
 import type { Terminal } from "../tipos";
 import { Aviso, AvisoDoLink, Estado } from "./comum";
 import { ligarTerminal, type Situacao } from "./ligarTerminal";
@@ -44,7 +44,7 @@ function Tela({ t, api }: { t: Terminal; api: IDockviewPanelProps["api"] }) {
     <div className="bloco terminal">
       <div className="cabecalho">
         <p>
-          <strong>{nome}</strong> <span>{time(t, terminais ?? [], projetos, lideres)}</span> {vivo && <Estado texto={estadoVivo(t, ctx.esperando)} />}
+          <strong>{nome}</strong> <span>{time(t, terminais ?? [], projetos, lideres)}</span> {vivo && <Estado texto={estadoLider(t, ctx)} />}
         </p>
         <p><span aria-live="polite">{situacao}</span>{modo === "ativa" && <span className="menor"> Ctrl+F6 sai do terminal</span>}</p>
       </div>
