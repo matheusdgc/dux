@@ -167,19 +167,18 @@ describe("os cliques", () => {
     expect((document.activeElement as HTMLElement).dataset.chave).toBe("t1");
   });
 
-  test("o nome da tarefa abre Times com o cartão aberto, à vista e com o foco, também com Times fechado", async () => {
+  test("o nome da tarefa abre Times com ela escolhida e o foco na linha, também com Times fechado", async () => {
     await montar(cena);
     async function conferir() {
-      rolou.mockReset();
       await clicar("Ver em Times: Trocar a vitrine, loja (CTO)");
-      const cartao = [...document.querySelectorAll<HTMLElement>("[data-cartao]")].find((c) => c.dataset.cartao!.endsWith("vitrine"))!;
+      const linhas = [...document.querySelectorAll<HTMLElement>(".linha-do-time")], linha = linhas.find((li) => li.dataset.chave!.endsWith("vitrine"))!;
       expect(abertas()).toEqual(["Times"]);
-      expect(within(cartao).getByRole("button", { name: "Trocar a vitrine" }).getAttribute("aria-expanded")).toBe("true");
-      expect(document.activeElement).toBe(cartao);
-      expect(rolou.mock.lastCall![0]).toBe(cartao);
+      expect(linhas.filter((li) => li.querySelector("[aria-current=true]"))).toEqual([linha]);
+      expect(document.activeElement).toBe(linha.querySelector("button"));
+      expect(screen.getByRole("heading", { level: 2, name: "Trocar a vitrine" })).toBeTruthy();
     }
     await conferir();
-    // Já aberto, continua aberto.
+    // Já escolhida, continua.
     await noMenu("Mapa");
     await conferir();
     await noMenu("Mapa");

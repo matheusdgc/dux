@@ -40,12 +40,16 @@ const ICONES: [NomeDoIcone, RegExp][] = [
   ["espera", /^espera(ndo)? você$/],
   ["certo", /^entreg(ou|ue)$/],
   ["erro", /^(falhou|não enviado|reprovou|bloqueou|parou sem entregar|entregou e .+)$/],
+  ["fila", /^(na fila|aguardando|agendada)$/],
 ];
 
-/** O ícone de um estado escrito, com as palavras de `Estado`, que fica ao lado. Qualquer outro está na fila. */
+/** O ícone de um estado escrito, com as palavras de `Estado`, que fica ao lado. Um que não está na tabela fica sem: um ícone errado mentiria. */
 export function IconeDoEstado({ estado }: { estado: string }) {
-  const nome = ICONES.find(([, serve]) => serve.test(estado.toLowerCase()))?.[0] ?? "fila";
-  return <span className="icone-do-estado" data-icone={nome}><Icone nome={nome} /></span>;
+  const nome = ICONES.find(([, serve]) => serve.test(estado.toLowerCase()))?.[0];
+  const [antes, setAntes] = useState({ nome, entregou: false });
+  // Só quem viu o anel girar o vê fechar: um certo que já aparece pronto não se mexe.
+  if (antes.nome !== nome) setAntes({ nome, entregou: antes.nome === "roda" && nome === "certo" });
+  return nome && <span className="icone-do-estado" data-icone={nome} data-entregou={antes.entregou || undefined}><Icone nome={nome} /></span>;
 }
 
 /** O quadrado com a cor do projeto. O nome dele vem ao lado. */

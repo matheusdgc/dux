@@ -60,20 +60,6 @@ function amparado<P extends object>(Bloco: FunctionComponent<P>) {
   return (props: P) => <Amparo falhou={falhou}><Bloco {...props} /></Amparo>;
 }
 
-const Pedidos = amparado(EsperandoVoce);
-const ListaDosTimes = amparado(Times);
-
-/** Quem espera a pessoa e, embaixo, os times, numa rolagem só. Com o bloco Esperando você aberto, os pedidos ficam só lá. */
-function BlocoTimes(props: IDockviewPanelProps) {
-  const separado = useNoArranjo(props.containerApi, (api) => !!api.getPanel("esperando"));
-  return (
-    <div className="composto">
-      {!separado && <Pedidos api={props.api} embutido />}
-      <ListaDosTimes {...props} />
-    </div>
-  );
-}
-
 /** Um bloco da coluna da direita: o CSS dá a ela o fundo do menu. */
 function deLado(Bloco: FunctionComponent<IDockviewPanelProps>) {
   const Amparado = amparado(Bloco);
@@ -83,7 +69,7 @@ function deLado(Bloco: FunctionComponent<IDockviewPanelProps>) {
 const COMPONENTES: Record<TipoBloco, FunctionComponent<IDockviewPanelProps>> = {
   central: amparado(Central),
   esperando: amparado(EsperandoVoce),
-  times: BlocoTimes,
+  times: amparado(Times),
   mapa: amparado(Mapa),
   limites: amparado(Limites),
   aparencia: deLado(BlocoAparencia),
@@ -197,15 +183,20 @@ function semBackspace(e: KeyboardEvent) {
   if (e.key === "Backspace" && (e.target as Element).matches("[role=tab]")) e.stopPropagation();
 }
 
-/** O dockview tira da página o bloco que sai da frente, e o navegador esquece até onde ele estava rolado. */
+/** O dockview tira da página o bloco que sai da frente, e o navegador esquece até onde ele e as partes dele estavam rolados. */
 function lembrarRolagem({ api, view }: IDockviewPanel) {
-  let rolado: { area: Element; ate: number } | undefined;
+  const rolados = new Map<Element, number>();
   view.content.element.addEventListener("scroll", ({ target }) => {
     const area = target as Element;
-    if (area.isConnected && area.matches(".bloco, .composto, .tela")) rolado = { area, ate: area.scrollTop };
+    if (area.isConnected && area.matches(".bloco, .lista, .detalhe, .corpo, .tela")) rolados.set(area, area.scrollTop);
   }, true);
   api.onDidVisibilityChange(({ isVisible }) => {
-    if (isVisible && rolado) rolado.area.scrollTop = rolado.ate;
+    if (!isVisible) return;
+    for (const [area, ate] of rolados) {
+      // O detalhe de outra tarefa: já não existe.
+      if (view.content.element.contains(area)) area.scrollTop = ate;
+      else rolados.delete(area);
+    }
   });
 }
 

@@ -1,0 +1,266 @@
+/* A lista e, ao lado, a linha escolhida. Só linhas finas e espaço separam: nada tem caixa nem fundo, fora a linha escolhida. */
+.bloco.times {
+  display: grid;
+  grid-template-columns: clamp(calc(15rem * var(--tamanho)), 36%, calc(20rem * var(--tamanho))) minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+}
+
+/* Cada lado rola sozinho. `position`: o que só leitores de tela usam não estica a área. */
+.times > .lista {
+  border-inline-end: var(--traco) solid var(--linha);
+  overflow: auto;
+  padding-block: var(--e2);
+  position: relative;
+  scroll-padding: calc(var(--anel) + var(--anel-fora));
+}
+
+/* As linhas vão de ponta a ponta. */
+.times > .lista > :not(.time),
+.times .time > :not(ul) {
+  margin-inline: var(--e3) var(--e2);
+}
+
+/* Um recado sobre a lista pesa menos que as tarefas dela. */
+.times > .lista > :is(p, .cabecalho),
+.times > .lista > [aria-live] > p {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  margin-bottom: var(--e2);
+}
+
+.times > .lista > .cabecalho {
+  gap: 0 var(--e1);
+}
+
+.times > .lista > p:empty {
+  margin-bottom: 0;
+}
+
+.bloco.times .time + .time {
+  margin-top: var(--e2);
+}
+
+.nome-do-time {
+  align-items: center;
+  display: flex;
+  gap: var(--e1);
+}
+
+.bloco.times .time h2 {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  font-weight: inherit;
+  min-width: 0;
+}
+
+.do-lider,
+.times .vistas {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
+  margin-top: 0;
+  min-height: var(--controle);
+}
+
+.do-lider > p {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
+}
+
+.bloco.times :is(.lista, .papeis) button[data-quieto] {
+  font-size: var(--t-detalhe);
+}
+
+/* Uma linha: o ícone, o nome e a hora; embaixo do nome, o que está acontecendo. */
+.bloco.times .linha-do-time > button {
+  align-items: baseline;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  display: grid;
+  gap: 0 var(--e1);
+  grid-template-columns: var(--icone) minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: var(--e1) var(--e2) var(--e1) var(--e3);
+  text-align: start;
+  width: 100%;
+}
+
+.bloco.times .linha-do-time > button:hover {
+  background: var(--menu);
+}
+
+.bloco.times .linha-do-time > button[aria-current] {
+  background: var(--destaque-leve);
+}
+
+/* Para dentro: a linha encosta nas pontas, e um anel por fora seria cortado. */
+.bloco.times .linha-do-time > button:focus-visible,
+.linha-do-time:focus-visible {
+  outline-offset: calc(-1 * var(--anel));
+}
+
+.linha-do-time b {
+  font-weight: inherit;
+}
+
+.linha-do-time [aria-current] b,
+.linha-do-time[data-estado="esperando você"] b {
+  font-weight: var(--peso-forte);
+}
+
+.linha-do-time .hora {
+  white-space: nowrap;
+}
+
+.linha-do-time .dito {
+  grid-column: 2 / -1;
+}
+
+.linha-do-time[data-estado="esperando você"] .dito {
+  color: var(--espera);
+}
+
+/* A tarefa inteira. O campo fica sempre à vista, embaixo do que rola. */
+.detalhe {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.bloco .detalhe {
+  margin-top: 0;
+}
+
+.detalhe:focus-visible {
+  outline-offset: calc(-1 * var(--anel));
+}
+
+.detalhe > .corpo {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  scroll-padding: calc(var(--anel) + var(--anel-fora));
+}
+
+.detalhe > :is(.corpo, .pe, p) {
+  box-sizing: border-box;
+  max-width: calc(50rem * var(--tamanho));
+  padding: calc(var(--e3) * 1.4) calc(var(--e3) * 2) var(--e3);
+}
+
+.detalhe > .pe {
+  padding-block: var(--e2);
+}
+
+.bloco .detalhe > .corpo > h2 {
+  color: var(--tinta);
+  font-size: var(--t-titulo);
+  font-weight: var(--peso-forte);
+}
+
+.detalhe > .corpo > h2 + p {
+  margin-bottom: var(--e3);
+}
+
+.detalhe .pergunta {
+  max-width: 56ch;
+}
+
+.detalhe .retorno {
+  color: var(--tinta);
+  margin-top: var(--e1);
+}
+
+/* O pedido aqui já está na tarefa dele: não precisa de caixa. */
+.detalhe .pedido,
+.detalhe .pedido.abre:hover {
+  background: none;
+  border: 0;
+  cursor: auto;
+  padding: 0;
+}
+
+.detalhe .pedido + .pedido {
+  margin-top: var(--e3);
+}
+
+.detalhe :is(.quem, .alto) > .estado {
+  border: 0;
+  padding: 0;
+}
+
+.detalhe :is(.trecho, .parte > :not(.papeis), .papeis > li) {
+  margin-inline: 0;
+}
+
+.detalhe .corpo > :is(ul, p, .parte) + :is(.trecho, .papeis, .parte) {
+  margin-top: var(--e3);
+}
+
+.detalhe .trecho {
+  border: 0;
+  padding-block: 0 var(--e3);
+}
+
+.detalhe .trecho h5 {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  font-weight: inherit;
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.detalhe .papeis > li:last-child {
+  border-bottom: var(--traco) solid var(--linha);
+}
+
+.detalhe > .volta {
+  display: none;
+  padding: var(--e1) var(--e2) 0;
+}
+
+/* 40 rem: a menor lista e um detalhe que ainda se lê. */
+@container conteudo (width < 40rem) {
+  .bloco.times {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bloco.times:not([data-abriu]) > .detalhe,
+  .bloco.times[data-abriu] > .lista {
+    display: none;
+  }
+
+  .times > .lista {
+    border: 0;
+  }
+
+  .detalhe > .volta {
+    display: block;
+  }
+}
+
+@container conteudo (width < 56rem) {
+  .detalhe > :is(.corpo, .pe, p) {
+    padding-inline: var(--e3);
+    padding-top: var(--e2);
+  }
+}
+
+/* Pouca altura (a janela mínima com a maior letra): a primeira resposta vale mais que o campo à vista, e ele rola com o resto. */
+@container conteudo (height < 26em) {
+  .detalhe {
+    display: block;
+    overflow: auto;
+  }
+
+  .detalhe > .corpo {
+    overflow: visible;
+  }
+}

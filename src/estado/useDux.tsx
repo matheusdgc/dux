@@ -1,10 +1,11 @@
 /** O que chega do núcleo, numa assinatura só para o app inteiro, e as listas que os blocos tiram daí. */
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { esperando, idDoPedido, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { cartoesDePedido } from "../regras/pedidos";
+import { retornos } from "../regras/retornos";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
 import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo } from "../tipos";
@@ -94,6 +95,8 @@ export interface Dux extends Dados, AcoesDosPedidos {
   responderDepois(item: ItemEspera): Promise<void>;
   /** Desfaz o `responderDepois`. Rejeita se não deu para salvar. Só a partir de um clique. */
   trazerDeVolta(item: ItemEspera): Promise<void>;
+  /** Por que o último dos dois não foi salvo. Fica aqui porque o pedido pode já ter saído da tela. */
+  naoAdiou?: string;
   /** Por `idDoPedido`. Fica aqui, e não no bloco, para a trava valer mesmo com ele fechado e aberto de novo. */
   respostas: Record<string, Resposta>;
   /** Só a partir de um clique. Não faz nada se o pedido está preso. `mandar` diz como ele fica depois. */
@@ -104,11 +107,18 @@ export interface Dux extends Dados, AcoesDosPedidos {
   desde: number;
   /** O `dir` das tarefas que não estavam entregues na tela quando a pessoa marcou: entregues, ainda têm de aparecer. */
   emAndamento: string[];
-  /** Até onde a leitura que está na tela mostra, em segundos, e o `dir` das tarefas dela ainda não entregues. */
+  /** Até onde a leitura que está na tela mostra, em segundos, e o `dir` das tarefas dela ainda não entregues ou não lidas. */
   naTela: { ate: number | null; emAndamento: string[] };
-  /** Marca até `naTela`. Só a partir de um clique. Rejeita se não deu para salvar, e aí nada some. */
+  /** Marca até onde a tela mostra, também as não lidas. Só a partir de um clique. Rejeita se não deu para salvar, e aí nada some. */
   marcarVisto(): Promise<void>;
-  /** Os cartões que a pessoa abriu (`true`) ou fechou, por `chave`. Vale enquanto o Dux está aberto. */
+  /** O `dir` de cada entrega que a pessoa ainda não leu e a hora do retorno mais novo dela, em segundos. */
+  naoLidas: Record<string, number>;
+  /** Algumas das `naoLidas`, com a hora que foi lida: um retorno mais novo volta a contar. */
+  ler(lidas: Record<string, number>): void;
+  /** A `chave` da linha escolhida em Times. Só muda com `escolher`; a linha pode já não existir. */
+  escolhida: string | null;
+  escolher(chave: string): void;
+  /** Os cartões que a pessoa abriu (`true`) ou fechou na Central, por `chave`. Vale enquanto o Dux está aberto. */
   abertos: Record<string, boolean>;
   abrirCartao(chave: string, aberto: boolean): void;
 }
@@ -277,6 +287,9 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [visto, setVisto] = useState({ ultima: ultimaVisita !== null && ultimaVisita * 1000 > Date.now() ? null : ultimaVisita, emAndamento: salvas });
   const [abertura] = useState(() => Date.now() / 1000);
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
+  const [escolhida, escolher] = useState<string | null>(null);
+  const [lidas, setLidas] = useState<Record<string, number>>({});
+  const [naoAdiou, setNaoAdiou] = useState<string>();
   const [respostas, setRespostas] = useState<Record<string, Resposta>>({});
   // As mesmas, mas na hora, sem esperar o React: um segundo clique poderia responder ao pedido seguinte.
   const jaRespostas = useRef(respostas);
@@ -295,15 +308,19 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     };
   }, [guardar]);
 
+  const salvarAdiar = useCallback((comando: string, dados: InvokeArgs) => invoke<void>(comando, dados).then(() => setNaoAdiou(undefined), (e) => {
+    setNaoAdiou(String(e));
+    throw e;
+  }), []);
   const responderDepois = useCallback(async ({ chave, vez }: ItemEspera) => {
     if (vez === null) return;
     setDepois((d) => ({ ...d, [chave]: vez }));
-    await invoke("responder_depois", { chave, numero: vez });
-  }, []);
+    await salvarAdiar("responder_depois", { chave, numero: vez });
+  }, [salvarAdiar]);
   const trazerDeVolta = useCallback(async ({ chave }: ItemEspera) => {
     setDepois(({ [chave]: _, ...outros }) => outros);
-    await invoke("trazer_de_volta", { chave });
-  }, []);
+    await salvarAdiar("trazer_de_volta", { chave });
+  }, [salvarAdiar]);
 
   const escrever = useCallback(async (item: ItemEspera, mandar: () => Promise<Resposta>) => {
     const id = idDoPedido(item);
@@ -313,6 +330,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     guardar({ ...jaRespostas.current, [id]: resposta });
   }, [guardar]);
 
+  const ler = useCallback((novas: Record<string, number>) => setLidas((l) => ({ ...l, ...novas })), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
   const dux = useMemo<Dux>(() => {
@@ -328,8 +346,14 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       esperando: new Set(semAdiar.flatMap((i) => i.terminal?.address ?? [])), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
       perguntas: perguntasDosPedidos(semAdiar),
     };
-    const emAndamento = (dados.runs ?? []).filter((r) => !r.archived && estadoTarefa(r, all, ctx).estado !== "Entregue").map((r) => r.dir);
-    const naTela = { ate: dados.lidoEm, emAndamento };
+    const abertas = (dados.runs ?? []).filter((r) => !r.archived);
+    const emAndamento = abertas.filter((r) => estadoTarefa(r, all, ctx).estado !== "Entregue").map((r) => r.dir);
+    const desde = visto.ultima ?? abertura - 86_400;
+    // Também as que vieram de uma visita anterior sem ser lidas: a hora delas já é de antes de `desde`.
+    const naoLidas = Object.fromEntries(abertas.filter((r) => !emAndamento.includes(r.dir)).flatMap((r) => {
+      const [ultimo] = retornos([r], desde, ctx.agora), em = ultimo?.em ?? 0;
+      return (ultimo?.novo || visto.emAndamento.includes(r.dir)) && !(lidas[r.dir] >= em) ? [[r.dir, em]] : [];
+    }));
     const visiveis = dados.conexao?.ok === false ? [] : all;
     const itens = lista(visiveis, depois);
     return {
@@ -343,19 +367,24 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       ctx,
       responderDepois,
       trazerDeVolta,
+      naoAdiou,
       respostas,
       escrever,
       ...visto,
-      desde: visto.ultima ?? abertura - 86_400,
-      naTela,
+      desde,
+      naTela: { ate: dados.lidoEm, emAndamento: [...emAndamento, ...Object.keys(naoLidas)] },
       async marcarVisto() {
-        setVisto({ ultima: await invoke<number>("marcar_visto", naTela), emAndamento });
+        setVisto({ ultima: await invoke<number>("marcar_visto", { ate: dados.lidoEm, emAndamento }), emAndamento });
       },
+      naoLidas,
+      ler,
+      escolhida,
+      escolher,
       abertos,
       abrirCartao,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, respostas, escrever, visto, abertura, abertos, abrirCartao]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao]);
 
   return <Contexto value={dux}>{children}</Contexto>;
 }

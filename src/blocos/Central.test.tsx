@@ -488,11 +488,9 @@ describe("um cartão", () => {
     expect(document.activeElement?.matches("li.pedido[data-chave='t1']")).toBe(true);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Responder depois/ })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Central/ })); });
-    const rolou = vi.fn();
-    Element.prototype.scrollIntoView = function () { rolou(this.id); };
     await clicar(/^Ver o que ele espera/);
-    expect(rolou.mock.calls).toEqual([["adiados"]]);
-    expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Times" }));
+    expect(document.activeElement?.matches("li.pedido[data-chave='t1']")).toBe(true);
+    expect(document.querySelector(".linha-do-time:has([aria-current])")!.textContent).toContain("para depois");
   });
 
   test("um papel de uma tarefa do pedido que espera leva até ele, sem confundir com uma tarefa de nome parecido", async () => {

@@ -48,7 +48,7 @@ export interface AbrirBloco {
 const CENTRO = ["central", "times", "mapa"] as const;
 const doCentro = (tipo: TipoBloco) => CENTRO.some((id) => id === tipo);
 
-/** A Central na frente e, atrás, Times, que traz no alto quem espera a pessoa, e o Mapa. Os limites estão no menu lateral. */
+/** A Central na frente e, atrás, Times, onde se responde a quem espera, e o Mapa. Os limites estão no menu lateral. */
 export function arranjoInicial(): SerializedDockview {
   const [width, height] = [1000, 800];
   return {

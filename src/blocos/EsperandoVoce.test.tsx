@@ -21,7 +21,7 @@ const enviado = { enviado: true, incerto: false, motivo: null };
 interface Inicio {
   terminais?: Terminal[];
   pendentes?: Pendente[];
-  /** O arranjo; o inicial, `null`, tem os pedidos no alto de Times. */
+  /** O arranjo; o inicial, `null`, tem os pedidos só em Times. */
   salvo?: unknown;
   [comando: string]: unknown;
 }
@@ -38,7 +38,7 @@ async function montar({ terminais = [], pendentes = [], salvo = tresBlocos(), ..
   return { ...nucleo, aoMudar };
 }
 const ESPERANDO = /^(\d+ e|E)sperando você$/;
-/** O bloco dos pedidos ou, sem ele, Times, que os tem no alto. */
+/** O bloco dos pedidos ou, sem ele, Times, que tem cada um na linha dele. */
 const bloco = () => within(screen.queryByRole("tabpanel", { name: ESPERANDO }) ?? screen.getByRole("tabpanel", { name: "Times" }));
 const botoes = () => bloco().queryAllByRole("button").map((b) => b.textContent);
 const botao = (nome: string | RegExp) => bloco().getByRole("button", { name: nome });
@@ -196,17 +196,18 @@ test("ninguém esperando é uma frase só, na mesma região que é anunciada, se
   expect(screen.getByRole("tabpanel", { name: ESPERANDO }).querySelector("img")).toBeNull();
 });
 
-describe("no alto do bloco Times", () => {
-  const regiao = () => bloco().getByText(/esperando você\.$/);
-
+describe("no bloco Times", () => {
   test("os pedidos respondem dali, e a contagem não vai para o título de Times", async () => {
     const { de, emitir } = await montar({ salvo: null, terminais: [front()] });
     expect(screen.queryByRole("tabpanel", { name: ESPERANDO })).toBeNull();
     expect(screen.getByRole("tab", { name: "Times" })).toBeTruthy();
+    expect(bloco().getByText("1 esperando você.").getAttribute("aria-live")).toBe("polite");
     await clicar(/^Sim: /);
     expect(de("responder_opcao")).toHaveLength(1);
     await emitir("terminais", [cto]);
-    expect(regiao().textContent).toBe("Ninguém esperando você.");
+    expect(botoes()).not.toContain("Sim");
+    // Quem usa leitor de tela ouve a contagem; sem ninguém, a lista já diz.
+    expect(bloco().queryByText(/esperando você\.$/)).toBeNull();
   });
 
   test("uma falha que os dois leem é dita uma vez só; a dos limites, que só os pedidos leem, também", async () => {
@@ -915,16 +916,14 @@ describe("um clique do mouse logo depois de a lista se mexer", () => {
     });
   });
 
-  test("numa pilha, o aviso da recusa fica do lado oposto ao do clique na área que se vê, e não na do bloco", async () => {
-    const nucleo = await parada({ salvo: null, terminais: [front(), back] });
-    const area = document.createElement("div");
-    vi.spyOn(area, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ y: 0, height: 800 }));
-    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(area);
+  test.each([["no alto", 100, "true"], ["embaixo", 700, "false"]])("um clique recusado %s do bloco deixa o aviso do lado oposto, sem cobrir o botão", async (_, clientY, embaixo) => {
+    const nucleo = await parada({ terminais: [front(), back] });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return DOMRect.fromRect(this.matches(".bloco") ? { height: 800 } : {});
+    });
     await nucleo.emitir("terminais", [cto, back]);
-    // Embaixo da metade do bloco, que tem altura 0 aqui, e ainda no alto da área.
-    fireEvent.click(botao(/^Sim: Back/), { detail: 1, clientY: 100 });
-    expect(recusa()?.dataset.embaixo).toBe("true");
-    expect(escritas(nucleo)).toEqual([]);
+    fireEvent.click(botao(/^Sim: Back/), { detail: 1, clientY });
+    expect([recusa()?.dataset.embaixo, escritas(nucleo)]).toEqual([embaixo, []]);
   });
 
   test("um botão que acabou de aparecer também espera, mesmo no fim da lista", async () => {

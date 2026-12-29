@@ -97,19 +97,11 @@ test("um time leva a rolagem e o foco para ele, também com o bloco Times fechad
   expect(document.activeElement).toBe(secao());
 });
 
-test("Esperando você abre Times no alto, com o foco no pedido, e nunca num botão dele", async () => {
+test("Esperando você abre o bloco dele e leva o foco a ele, nunca a um botão de resposta; Times não muda", async () => {
   await montar({ terminais: [cto, front()] });
-  await clicar("Times");
-  const rolagem = document.querySelector(".composto")!;
-  rolagem.scrollTop = 300;
   await clicar(/^Esperando você/);
-  expect(rolagem.scrollTop).toBe(0);
-  expect(document.activeElement?.matches("li[data-pedido]")).toBe(true);
-  // Também com a Central na frente.
-  await clicar("Central");
-  await clicar(/^Esperando você/);
-  expect(document.activeElement?.matches("li[data-pedido]")).toBe(true);
-  expect(abas()).toEqual(["Central", "Times", "Mapa"]);
+  expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "1 esperando você" }));
+  expect([...abas()].sort()).toEqual(["1 esperando você", "Central", "Mapa", "Times"]);
 });
 
 test("com o bloco separado aberto, Esperando você mostra ele", async () => {
@@ -118,10 +110,11 @@ test("com o bloco separado aberto, Esperando você mostra ele", async () => {
   expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "1 esperando você" }));
 });
 
-test("sem ninguém esperando, o foco vai para o bloco Times", async () => {
+test("sem ninguém esperando, o bloco abre e diz isso", async () => {
   await montar();
   await clicar("Esperando você");
-  expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Times" }));
+  expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Esperando você" }));
+  expect(document.activeElement!.textContent).toBe("Ninguém esperando você.");
 });
 
 test("Mapa vem depois de Times, sem contagem, e abre o bloco", async () => {

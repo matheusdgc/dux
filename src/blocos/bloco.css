@@ -61,7 +61,8 @@
 }
 
 /* Sem fundo, o que se vê é o ícone ou o texto: ele alinha com o que está em cima. */
-:is(.pedido, .papeis) .botoes > button[data-quieto]:first-child {
+:is(.pedido, .papeis) .botoes > button[data-quieto]:first-child,
+:is(.lista .cabecalho, .do-lider, .volta) > button[data-quieto] {
   margin-inline-start: calc(-1 * var(--e1));
 }
 
@@ -71,20 +72,8 @@
 }
 
 /* Uma frase solta não encosta no que vem depois. */
-[role="alert"] + p,
-.times > p {
+[role="alert"] + p {
   margin-bottom: var(--e2);
-}
-
-/* Um recado sobre a lista pesa menos que as tarefas dela. */
-.times > p,
-.times > .cabecalho {
-  color: var(--tinta-2);
-  font-size: var(--t-detalhe);
-}
-
-.times > .cabecalho {
-  margin-bottom: var(--e1);
 }
 
 [role="alert"] button {
@@ -156,6 +145,18 @@
 
 .icone-do-estado[data-icone="erro"] {
   color: var(--ruim);
+}
+
+/* O anel fecha e vira o certo. Ver `IconeDoEstado`. */
+.icone-do-estado[data-entregou] > .icone {
+  animation: risca var(--fase);
+  stroke-dasharray: 18;
+}
+
+@keyframes risca {
+  from {
+    stroke-dashoffset: 18;
+  }
 }
 
 @keyframes gira {
@@ -355,17 +356,6 @@
   font-weight: var(--peso-forte);
 }
 
-.grade {
-  display: grid;
-  gap: var(--e2);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(20rem * var(--tamanho))), 1fr));
-}
-
-/* Um cartão aberto cresce sozinho: os outros da linha ficam do tamanho deles. */
-.grade:has(> .tarefa > .linha [aria-expanded="true"]) {
-  align-items: start;
-}
-
 .tarefa {
   border: var(--traco) solid var(--linha);
   border-radius: var(--canto);
@@ -450,7 +440,7 @@
   gap: calc(var(--e1) / 2);
   min-width: fit-content;
   padding-top: calc(var(--e1) / 2);
-  /* O único movimento do app: a cor da fase quando um papel entrega. */
+  /* A cor da fase quando um papel entrega. */
   transition: border-color var(--fase);
 }
 
@@ -522,18 +512,6 @@
   margin-inline-end: calc(var(--e1) / 2);
 }
 
-.vistas {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--e1);
-  margin-top: var(--e1);
-}
-
-.vistas + .grade {
-  margin-top: var(--e1);
-}
-
 /* Uma tarefa aberta: o resumo, o plano e o que cada papel recebeu e entregou. */
 .parte {
   border-top: var(--traco) solid var(--linha);
@@ -589,13 +567,47 @@
 
 .papel {
   align-items: baseline;
+  background: none;
+  border: 0;
+  border-radius: var(--canto-menor);
+  color: inherit;
+  cursor: pointer;
   display: flex;
   flex-wrap: wrap;
+  font: inherit;
   gap: 0 var(--e1);
+  min-height: var(--controle);
+  padding: calc(var(--e1) / 2) 0;
+  text-align: start;
+  width: 100%;
+}
+
+.papel:hover {
+  background: var(--menu);
+}
+
+/* O ícone ao lado já é a marca do estado. */
+.papel .estado::before {
+  display: none;
 }
 
 .papel .hora {
   margin-inline-start: auto;
+}
+
+/* Uma caixa sempre do mesmo tamanho: um estado sem ícone não puxa o nome para o lado. */
+.lugar-do-icone {
+  align-items: center;
+  align-self: start;
+  display: inline-flex;
+  flex: none;
+  height: 1lh;
+  width: var(--icone);
+}
+
+/* Embaixo do nome, e não do ícone. */
+.papeis > li > :is(.retorno, .do-papel) {
+  margin-inline-start: calc(var(--icone) + var(--e1));
 }
 
 .papeis .botoes {

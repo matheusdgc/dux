@@ -304,18 +304,6 @@
   background: var(--ruim);
 }
 
-/* Times: os pedidos e os times rolam juntos. Sem `position`: o aviso de um clique recusado fica preso ao bloco, não à rolagem. */
-.composto {
-  height: 100%;
-  overflow: auto;
-  scroll-padding: calc(var(--anel) + var(--anel-fora));
-}
-
-.composto > .bloco {
-  height: auto;
-  overflow: visible;
-}
-
 .de-lado {
   height: 100%;
 }

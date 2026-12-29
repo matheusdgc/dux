@@ -31,12 +31,15 @@ const resumo = (texto: string, em = SEG - 60) => ({ arquivo: `${PASTA}/resumo.md
 const pedido = (texto: string) => `Você é o Back.\n\n## Tarefa (orquestração "vitrine")\n\n${texto}\n\n## Economia de tokens\n\nLeia pouco.\n`;
 
 const tela = (r: Run) => <DuxProvider responderDepois={{}}><TarefaAberta run={r} time="loja (CTO)" lider={undefined} /></DuxProvider>;
-async function montar(r: Run, ler_relatorio: unknown = pedido("Troque as fotos."), terminais: Terminal[] = []) {
+async function montar(r: Run, ler_relatorio: unknown = pedido("Troque as fotos."), terminais: Terminal[] = [], abertos = true) {
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs: [r] } }, ler_relatorio });
   const { rerender, unmount } = await act(async () => render(tela(r)));
+  if (abertos) await abrirPapeis();
   return { ...nucleo, unmount, trocar: (novo: Run) => act(async () => rerender(tela(novo))) };
 }
 const texto = () => document.body.textContent!;
+const papeis = () => [...document.querySelectorAll<HTMLElement>(".papel")];
+const abrirPapeis = () => act(async () => papeis().forEach((p) => fireEvent.click(p)));
 const botao = (nome: string | RegExp) => screen.getByRole("button", { name: nome });
 const clicar = (nome: string | RegExp) => act(async () => { fireEvent.click(botao(nome)); });
 /** Cada trecho, na ordem em que aparece na tela. */
@@ -52,6 +55,21 @@ test("o resumo, o plano e, por papel, o que foi pedido e o que voltou, nesta ord
   naOrdem("Resumo", "A vitrine está no ar.", "Plano", "Trocar a vitrine", "Construção", "Revisão", "Back", "O que foi pedido", "Troque as fotos.", "O que voltou", "Vitrine nova no ar.");
   expect(screen.getByText("no ar").tagName).toBe("STRONG");
   expect(texto()).not.toContain("de uma rodada anterior");
+});
+
+test("cada papel é uma linha: fechada, o texto do retorno em 3 linhas; aberta, o pedido, o retorno, os botões e as rodadas", async () => {
+  const { de } = await montar(vitrine({ roles: [{ ...back, rodadas: [rodada(1)] }, front, papel("qa", { label: "QA", task: null })] }), undefined, [], false);
+  expect(papeis().map((p) => p.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+  // Fechado, nem lê o pedido.
+  expect([de("ler_relatorio"), screen.getAllByRole("button")]).toEqual([[], papeis()]);
+  expect(document.querySelector(".cortado")!.textContent).toBe("Vitrine nova no ar.");
+  await act(async () => { fireEvent.click(papeis()[0]); });
+  expect(papeis().map((p) => p.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
+  naOrdem("O que foi pedido", "Troque as fotos.", "O que voltou", "Vitrine nova no ar.", "Abrir relatório", "Rodadas anteriores (1)", "Front");
+  await act(async () => { fireEvent.click(papeis()[2]); });
+  expect(texto()).toContain("Ainda não foi chamado.");
+  await act(async () => { fireEvent.click(papeis()[0]); });
+  expect(texto()).not.toContain("O que foi pedido");
 });
 
 test("sem objetivo nem etapas, não há plano", async () => {

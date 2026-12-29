@@ -14,10 +14,10 @@ import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { useIrAosPedidos } from "./EsperandoVoce";
+import { Fases } from "./Fases";
 import { alvoDe } from "./registro";
 import { TarefaAberta } from "./TarefaAberta";
 import { Formatado } from "./Texto";
-import { Fases } from "./Times";
 
 /** Bem mais do que cabe em 3 linhas: um texto enorme não vai inteiro para a tela só para ser cortado. */
 const COMECO = 1000;

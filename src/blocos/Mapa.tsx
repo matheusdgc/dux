@@ -17,6 +17,7 @@ import { chavesDaFila, FilaDoPapel } from "./FilaDoPapel";
 import { Icone, type NomeDoIcone } from "./Icone";
 import "./mapa.css";
 import { alvoDe } from "./registro";
+import { useIrALinha } from "./Times";
 
 /** Quantas tarefas de um papel aparecem antes do "e mais". */
 const LINHAS = 3;
@@ -29,19 +30,6 @@ function Situacao({ estado, motivo, desde }: Linha) {
   if (estado === "esperando você") return "espera você";
   const diz = motivo ?? (desde !== undefined && ha(agora - desde));
   return diz ? <><span className="so-leitor">{estado}, </span>{diz}</> : estado;
-}
-
-/** Leva a um cartão de Times, aberto. */
-function useIrAoCartao() {
-  const { abrirCartao } = useDux();
-  const { abrirBloco } = useArranjo();
-  return (chave: string) => {
-    abrirCartao(chave, true);
-    abrirBloco("times");
-    const cartao = [...document.querySelectorAll<HTMLElement>("[data-cartao]")].find((c) => c.dataset.cartao === chave);
-    cartao?.scrollIntoView();
-    cartao?.focus({ preventScroll: true });
-  };
 }
 
 /** O que o botão do modelo de cada papel precisa saber do Mapa. */
@@ -69,7 +57,7 @@ function BotaoDoModelo({ papel, time, saber, aberto, botao, alternar }: Modelos 
 function Papel({ nome, estado, linhas, time, doTime, modelos }: Omit<PapelNoMapa, "role"> & { time: string; modelos?: Modelos }) {
   const { abrirBloco } = useArranjo();
   const irAosPedidos = useIrAosPedidos();
-  const irAoCartao = useIrAoCartao();
+  const irALinha = useIrALinha();
   const [todas, setTodas] = useState(false);
   const icone = ICONES[estado];
   const rotulo = <>{icone && <Icone nome={icone} />}{nome}</>;
@@ -102,7 +90,7 @@ function Papel({ nome, estado, linhas, time, doTime, modelos }: Omit<PapelNoMapa
           return (
             <li key={`${l.cartao} ${l.terminal?.address} ${l.texto}`} data-estado={l.estado}>
               {l.cartao
-                ? <button type="button" data-quieto aria-label={veEm} title={veEm} onClick={() => irAoCartao(l.cartao!)}><span className="cortado">{l.texto}</span></button>
+                ? <button type="button" data-quieto aria-label={veEm} title={veEm} onClick={() => irALinha(l.cartao!)}><span className="cortado">{l.texto}</span></button>
                 : l.texto !== nome && <p><span className="cortado" title={l.texto}>{l.texto}</span></p>}
               <p className="menor"><Situacao {...l} /></p>
             </li>

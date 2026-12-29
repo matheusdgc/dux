@@ -19,7 +19,7 @@ interface Escrita {
   falando?: boolean;
 }
 
-/** Por `id` de pedido, e `NOVO`. Fica aqui, e não na tela: um bloco fechado e aberto de novo não perde o texto nem solta a trava de um envio. */
+/** Por `id` de pedido, `time:` e a `chave` de uma tarefa em Times, e `NOVO`. Fica aqui, e não na tela: um bloco fechado e aberto de novo não perde o texto nem solta a trava de um envio. */
 const escritas = new Map<string, Escrita>();
 const NOVO = "";
 const VAZIA: Escrita = { texto: "", para: [] };

@@ -22,7 +22,7 @@ const fechar = (bloco: string) => fireEvent.click(screen.getByRole("button", { n
 
 function montar(salvo: unknown = tresBlocos(), estado: unknown = new Promise(() => {})) {
   const aoMudar = vi.fn<(arranjo: unknown) => void>();
-  const { emitir } = nucleoFalso({ estado_atual: () => estado });
+  const { emitir } = nucleoFalso({ estado_atual: () => estado, responder_opcao: new Promise(() => {}) });
   const tela = render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={aoMudar} /></DuxProvider></AparenciaProvider>);
   return { ...tela, aoMudar, emitir };
 }
@@ -30,15 +30,15 @@ function montar(salvo: unknown = tresBlocos(), estado: unknown = new Promise(() 
 afterEach(() => vi.restoreAllMocks());
 
 describe("Arranjo", () => {
-  test("começa com Central, Times e Mapa na mesma área, e a Central na frente; Times traz no alto quem espera", () => {
+  test("começa com Central, Times e Mapa na mesma área, e a Central na frente", () => {
     montar(null);
     expect(abas()).toEqual(INICIO);
     expect(screen.getAllByRole("tabpanel").map((p) => p.textContent)).toEqual(["Lendo os pedidos…"]);
     escolher("Times");
-    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^Carregando….*Lendo as tarefas dos times…$/);
+    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/Lendo as tarefas dos times…/);
   });
 
-  test.each([["Central", ".bloco"], ["Times", ".composto"], ["Mapa", ".bloco"]])("%s volta rolado até onde estava", (nome, qual) => {
+  test.each([["Central", ".bloco"], ["Times", ".lista"], ["Mapa", ".bloco"]])("%s volta rolado até onde estava", (nome, qual) => {
     montar(null);
     escolher(nome);
     const area = screen.getByRole("tabpanel", { name: nome }).querySelector(qual)!;
@@ -58,7 +58,7 @@ describe("Arranjo", () => {
     montar();
     expect(abas()).toEqual(TRES);
     expect(screen.getByRole("tabpanel", { name: "Esperando você" }).textContent).toBe("Carregando…");
-    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^(?!.*Carregando…).*Lendo as tarefas dos times…$/);
+    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^(?!.*Carregando…).*Lendo as tarefas dos times…/);
     expect(screen.getByRole("tabpanel", { name: "Limites" }).textContent).toBe("Lendo os limites…");
   });
 
@@ -180,30 +180,39 @@ describe("Arranjo", () => {
   });
 });
 
-describe("Times com quem espera no alto", () => {
+describe("Times com quem espera", () => {
   const front = terminal({ address: "t2", name: "login-front-claude", status: "blocked", status_ms: 9000, turn: 3, status_msg: "answer: Posso publicar? (Sim · Não)" });
   const esperando = { ...tudoLido, terminais: [front] };
   const pedidos = (bloco: RegExp | string) => screen.getByRole("tabpanel", { name: bloco }).querySelectorAll("[data-pedido]").length;
 
-  test("os pedidos vêm antes dos times, na mesma rolagem", async () => {
+  test("o de quem não é de nenhum time vem antes dos times, e o aviso de um clique recusado fica ao lado do bloco", async () => {
     await act(async () => { montar(null, esperando); });
     await act(async () => escolher("Times"));
-    const [dePedidos, deTimes] = document.querySelector(".composto")!.querySelectorAll(":scope > .bloco");
-    expect(dePedidos.querySelectorAll("[data-pedido]")).toHaveLength(1);
-    expect(deTimes.classList).toContain("times");
-    // O aviso de um clique recusado, ao lado do bloco e preso ao que o segura, como no bloco separado.
-    expect(dePedidos.nextElementSibling?.classList).toContain("recusa");
+    const times = document.querySelector(".bloco.times")!;
+    expect([...times.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Outros agentes", expect.any(String)]);
+    expect(times.nextElementSibling?.classList).toContain("recusa");
   });
 
-  test("com o bloco separado aberto, os pedidos ficam só nele, e voltam quando ele fecha", async () => {
+  test("com o bloco separado aberto, o pedido fica nos dois, e uma resposta trava os dois", async () => {
+    await act(async () => { montar(tresBlocos(), { ...esperando, tarefas: { runs: [], lido_em: 1 } }); });
+    expect([pedidos("Times"), pedidos(/esperando você/)]).toEqual([1, 1]);
+    const sim = () => screen.getAllByRole("button", { name: /^Sim/ });
+    await act(async () => { fireEvent.click(sim()[0]); });
+    expect(sim().map((b) => b.getAttribute("aria-disabled"))).toEqual(["true", "true"]);
+  });
+
+  test("o detalhe volta rolado até onde estava, separado da lista", async () => {
     await act(async () => { montar(null, esperando); });
     await act(async () => escolher("Times"));
-    expect(pedidos("Times")).toBe(1);
-    await act(async () => escolher("Esperando você"));
-    expect(pedidos("Times")).toBe(0);
-    expect(pedidos(/esperando você/)).toBe(1);
-    await act(async () => fechar("1 esperando você"));
-    expect(pedidos("Times")).toBe(1);
+    const [lista, corpo] = [".lista", ".corpo"].map((c) => document.querySelector(c)!);
+    for (const [area, ate] of [[lista, 100], [corpo, 700]] as const) {
+      area.scrollTop = ate;
+      fireEvent.scroll(area);
+    }
+    await act(async () => escolher("Mapa"));
+    lista.scrollTop = corpo.scrollTop = 0;
+    await act(async () => escolher("Times"));
+    expect([lista.scrollTop, corpo.scrollTop]).toEqual([100, 700]);
   });
 });
 

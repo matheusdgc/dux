@@ -1,14 +1,15 @@
 /** Uma tarefa aberta: o resumo do líder, o plano e, por papel, o que foi pedido e o que voltou. */
 import { useEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
-import { phases, roleLabel, runOrder } from "../regras/painel";
+import { phases, roleLabel, runOrder, type PapelVivo } from "../regras/painel";
+import { faseDoPapel } from "../regras/papeis";
 import { ANTERIOR, corrido, horaDe, retorno, retornos } from "../regras/retornos";
 import { estadoPapel, estadoTarefa, faltaResumo, vivosDoRun } from "../regras/tarefas";
 import { soATarefa } from "../regras/textoDaTarefa";
 import { nomeDoRun } from "../regras/times";
-import type { Rodada, Run, Terminal } from "../tipos";
+import type { Papel, Rodada, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, Novo } from "./comum";
+import { Aviso, Botao, Estado, IconeDoEstado, Novo } from "./comum";
 import { useLeitura } from "./leitura";
 import { alvoDe } from "./registro";
 import { Formatado } from "./Texto";
@@ -80,41 +81,56 @@ function Anteriores({ rodadas, quem, time }: { rodadas: Rodada[]; quem: string; 
   );
 }
 
-function Papeis({ run, time }: { run: Run; time: string }) {
+/** Uma linha que abre no que foi pedido, no relatório, no terminal e nas rodadas. */
+function LinhaDoPapel({ papel: x, run, vivo, time }: { papel: Papel; run: Run; vivo?: PapelVivo; time: string }) {
   const { terminais, ctx, desde, agora } = useDux();
   const { abrirBloco } = useArranjo();
+  const [aberto, setAberto] = useState(false);
+  const t = vivo && terminais?.find((t) => t.address === vivo.address), { report } = x, quem = `${roleLabel(x)}, ${nomeDoRun(run)}`, de = `${quem}, ${time}`;
+  const r = retorno(x, desde, agora / 1000);
+  // Estes dois só a tarefa sabe: o papel está segurado, sem terminal, ou o agente dele sumiu.
+  const [, fase] = faseDoPapel({ role: x.role, phase: x.phase, papel: x, run, vivo }, terminais ?? [], ctx);
+  const estado = fase === "esperando você" || fase === "parou sem entregar" ? fase : estadoPapel(x, vivo, ctx.esperando);
+  return (
+    <li>
+      <button type="button" className="papel" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>
+        <span className="lugar-do-icone"><IconeDoEstado estado={estado} /></span>
+        <b>{roleLabel(x)}</b> <Estado texto={estado} />{" "}
+        {r?.novo && <Novo />}
+        {r && !r.atual && estado !== ANTERIOR && <span className="menor">{ANTERIOR} </span>}
+        {r && <span className="menor hora">{horaDe(r, agora)}</span>}
+      </button>
+      {r && !aberto && <p className="cortado retorno">{r.texto}</p>}
+      {aberto && (
+        <div className="do-papel">
+          {x.task && <Pedido key={x.task} caminho={x.task} mtime={run.mtime} de={de} />}
+          {r && (
+            <>
+              <p className="rotulo">O que voltou</p>
+              <p>{r.texto}</p>
+            </>
+          )}
+          {!x.task && !r && !t && !x.rodadas?.length && <p className="menor">Ainda não foi chamado.</p>}
+          {(t || report) && (
+            <div className="botoes">
+              {report && <Botao nome="Abrir relatório" de={de} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: report, titulo: quem, time })} />}
+              {t && <Botao nome="Abrir terminal" de={de} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
+            </div>
+          )}
+          {!!x.rodadas?.length && <Anteriores rodadas={x.rodadas} quem={quem} time={time} />}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Papeis({ run, time }: { run: Run; time: string }) {
+  const { terminais, desde, agora } = useDux();
   const vivos = vivosDoRun(terminais ?? [], run);
   const semRetorno = phases(run.roles, [], runOrder(run)).flatMap(([, papeis]) => papeis).filter((x) => !x.report);
   return (
     <ul className="papeis">
-      {[...retornos([run], desde, agora / 1000).map((r) => r.papel), ...semRetorno].map((x) => {
-        const vivo = vivos[x.role], t = vivo && terminais?.find((t) => t.address === vivo.address), { report } = x, quem = `${roleLabel(x)}, ${nomeDoRun(run)}`, de = `${quem}, ${time}`;
-        const r = retorno(x, desde, agora / 1000), estado = estadoPapel(x, vivo, ctx.esperando);
-        return (
-          <li key={x.role}>
-            <p className="papel">
-              <b>{roleLabel(x)}</b> <Estado texto={estado} />{" "}
-              {r?.novo && <Novo />}
-              {r && !r.atual && estado !== ANTERIOR && <span className="menor">{ANTERIOR} </span>}
-              {r && <span className="menor hora">{horaDe(r, agora)}</span>}
-            </p>
-            {x.task && <Pedido key={x.task} caminho={x.task} mtime={run.mtime} de={de} />}
-            {r && (
-              <>
-                <p className="rotulo">O que voltou</p>
-                <p>{r.texto}</p>
-              </>
-            )}
-            {(t || report) && (
-              <div className="botoes">
-                {report && <Botao nome="Abrir relatório" de={de} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: report, titulo: quem, time })} />}
-                {t && <Botao nome="Abrir terminal" de={de} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
-              </div>
-            )}
-            {!!x.rodadas?.length && <Anteriores rodadas={x.rodadas} quem={quem} time={time} />}
-          </li>
-        );
-      })}
+      {[...retornos([run], desde, agora / 1000).map((r) => r.papel), ...semRetorno].map((x) => <LinhaDoPapel key={x.role} papel={x} run={run} vivo={vivos[x.role]} time={time} />)}
     </ul>
   );
 }

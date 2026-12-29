@@ -1,3 +1,5 @@
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
@@ -31,11 +33,41 @@ test.each([
   ["Esperando você", "espera"], ["espera você", "espera"],
   ["entregou", "certo"], ["Entregue", "certo"],
   ["Falhou", "erro"], ["Não enviado", "erro"], ["entregou e reprovou", "erro"], ["reprovou", "erro"], ["bloqueou", "erro"], ["parou sem entregar", "erro"],
-  ["aguardando", "fila"], ["sem relatório", "fila"], ["reprovou na rodada anterior", "fila"],
+  ["na fila", "fila"], ["aguardando", "fila"], ["Agendada", "fila"],
 ])("o ícone de %s é %s, e fica fora do que o leitor de tela lê", (estado, icone) => {
   const { container } = render(<IconeDoEstado estado={estado} />);
   expect(container.querySelector<HTMLElement>("[data-icone]")!.dataset.icone).toBe(icone);
   expect(container.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
+});
+
+test.each(["sem relatório", "reprovou na rodada anterior", "rodada anterior", "parado", "para depois", "um estado que ninguém previu"])("%s não tem ícone: nenhum seria verdade", (estado) => {
+  const { container } = render(<IconeDoEstado estado={estado} />);
+  expect(container.querySelector("svg")).toBeNull();
+});
+
+test("o anel vira certo só quando o estado muda na tela, nunca ao aparecer nem vindo de outro estado", () => {
+  const { container, rerender } = render(<IconeDoEstado estado="Entregue" />);
+  const virou = () => container.querySelector("[data-icone=certo]")!.hasAttribute("data-entregou");
+  expect(virou()).toBe(false);
+  rerender(<IconeDoEstado estado="Esperando você" />);
+  rerender(<IconeDoEstado estado="Entregue" />);
+  expect(virou()).toBe(false);
+  rerender(<IconeDoEstado estado="trabalhando" />);
+  rerender(<IconeDoEstado estado="entregou" />);
+  expect(virou()).toBe(true);
+  // O mesmo certo, desenhado de novo, não repete.
+  const certo = container.querySelector("svg");
+  rerender(<IconeDoEstado estado="Entregue" />);
+  expect(container.querySelector("svg")).toBe(certo);
+});
+
+test("o anel para com menos movimento, no Windows ou no Dux: os dois tempos dele viram zero", () => {
+  const tokens = readFileSync("src/estilo.css", "utf8"), css = readFileSync("src/blocos/bloco.css", "utf8");
+  expect(css).toMatch(/\[data-icone="roda"\] > \.icone \{[^}]*animation: gira var\(--volta\)[^;]*;/);
+  expect(css).toMatch(/\[data-entregou\] > \.icone \{[^}]*animation: risca var\(--fase\);/);
+  const parado = "\\{[^}]*--fase: 0s;[^}]*--volta: 0s;";
+  expect(tokens).toMatch(new RegExp(`:root\\[data-movimento="reduzido"\\] ${parado}`));
+  expect(tokens).toMatch(new RegExp(`@media \\(prefers-reduced-motion: reduce\\) \\{\\s*:root[^{]*${parado}`));
 });
 
 test("a letra de um projeto tem a cor dele, e o nome fica para o texto ao lado", async () => {

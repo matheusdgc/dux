@@ -76,13 +76,18 @@ export const timeEspera = ({ lider, cartoes }: Pick<Time, "lider" | "cartoes">, 
 /** O nome de uma tarefa na tela. */
 export const nomeDoRun = (r: Run) => r.objetivo ?? r.run;
 
-/** O time e a tarefa de uma que está segurada, que só diz `<run>-<papel>`. Nada se dois projetos têm, ou podem ter, uma com este nome. */
-export function donoDaSegurada(terminal: string, runs: Run[], all: Terminal[], ctx: ContextoTarefa): { time: string; tarefa: string } | undefined {
+/** O run de uma tarefa que está segurada, que só diz `<run>-<papel>`. Nada se dois projetos têm, ou podem ter, uma com este nome. */
+export function runDaSegurada(terminal: string, runs: Run[]): Run | undefined {
   if (listaCortada(runs)) return undefined;
-  const donos = times(runs, all, 0, ctx).flatMap((t) => [...t.cartoes, ...t.vistas].flatMap((c) => c.runs)
-    .filter((r) => r.roles.some((x) => `${r.run}-${x.role}` === terminal))
-    .map((r) => ({ time: t.nome, tarefa: nomeDoRun(r) })));
+  const donos = runs.filter((r) => !r.archived && r.roles.some((x) => `${r.run}-${x.role}` === terminal));
   return donos.length === 1 ? donos[0] : undefined;
+}
+
+/** O time e a tarefa de uma que está segurada. Ver `runDaSegurada`. */
+export function donoDaSegurada(terminal: string, runs: Run[], all: Terminal[], ctx: ContextoTarefa): { time: string; tarefa: string } | undefined {
+  const run = runDaSegurada(terminal, runs);
+  const time = run && times(runs, all, 0, ctx).find((t) => [...t.cartoes, ...t.vistas].some((c) => c.runs.includes(run)));
+  return time && { time: time.nome, tarefa: nomeDoRun(run) };
 }
 
 /** Dá para tirar o projeto da lista: nem nele nem numa subpasta direta, onde ficam as frentes, há um líder vivo ou uma tarefa por terminar. */

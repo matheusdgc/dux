@@ -36,45 +36,48 @@ const bloco = () => within(screen.getByRole("tabpanel", { name: "Times" }));
 const texto = () => screen.getByRole("tabpanel", { name: "Times" }).textContent!;
 const botao = (nome: string | RegExp) => bloco().getByRole("button", { name: nome });
 const clicar = (nome: string | RegExp) => act(async () => { fireEvent.click(botao(nome)); });
-const cartoes = () => bloco().queryAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+const lista = () => [...document.querySelectorAll<HTMLElement>(".linha-do-time")];
+/** O nome de cada linha da lista, na ordem. */
+const linhas = () => lista().map((li) => li.querySelector("b")!.textContent);
+const linha = (nome: string) => lista().find((li) => li.querySelector("b")!.textContent === nome)!;
+const escolher = (nome: string) => act(async () => { fireEvent.click(linha(nome).querySelector("button")!); });
+/** O que uma linha diz embaixo do nome, e a hora dela. */
+const dito = (nome: string) => [".dito", ".hora"].map((c) => linha(nome).querySelector(c)?.textContent!.trim());
+const detalhe = () => within(bloco().getByRole("region", { name: "Tarefa escolhida" }));
+const nome = () => detalhe().queryByRole("heading", { level: 2 })?.textContent;
+/** O que o detalhe diz antes do plano: o time e a situação, o motivo e o retorno mais novo. */
+const cabeca = () => [...document.querySelectorAll(".corpo > p")].map((e) => e.textContent!.trim());
 const resumo = () => document.querySelector(".resumo")?.textContent!.trim();
 const passar = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-/** A linha de cada papel de uma tarefa aberta, sem o texto do retorno nem os botões. */
+/** A linha de cada papel da tarefa escolhida, sem o texto do retorno nem os botões. */
 const papeis = () => [...document.querySelectorAll(".papel")].map((e) => e.textContent!.trim());
-const cartao = (nome: string) => botao(nome).closest("li")!;
-/** O que uma tarefa fechada diz embaixo das fases: o motivo, o retorno mais novo e, no pé, a hora, cada um se houver. */
-const linhas = (nome: string) => [...cartao(nome).querySelectorAll(".cortado, .rodape > p")].map((e) => e.textContent!.trim());
-/** Cada fase de uma tarefa: a cor do traço, o nome e o estado dito a leitores de tela. */
-const fases = (nome: string) => [...cartao(nome).querySelectorAll<HTMLElement>(".fases > li")].map((e) => `${e.dataset.fase}: ${e.textContent}`);
-/** Os botões de um cartão, sem o do nome. */
-const acoes = (nome: string) => within(cartao(nome)).queryAllByRole("button").map((b) => b.getAttribute("aria-label")).filter(Boolean);
+const abrirPapel = (papel: string) => act(async () => {
+  fireEvent.click([...document.querySelectorAll<HTMLElement>(".papel")].find((e) => e.querySelector("b")!.textContent === papel)!);
+});
+/** Os botões do detalhe que abrem outro bloco. */
+const acoes = () => detalhe().queryAllByRole("button").map((b) => b.getAttribute("aria-label")).filter((n) => n?.startsWith("Abrir"));
 const VISTO = /^Marcar como visto/;
 
 describe("o que mudou", () => {
-  test("cada time com o líder, o resumo e os cartões", async () => {
+  test("cada time com o líder, o resumo e uma linha por tarefa", async () => {
     await montar({ runs: [pronta, falhou] });
     expect(bloco().getByText("Desde ontem às 18:40")).toBeTruthy();
     const time = within(bloco().getByRole("region", { name: "loja (CTO)" }));
     expect(time.getByRole("heading", { level: 2, name: "loja (CTO)" })).toBeTruthy();
     expect(time.getByText("trabalhando")).toBeTruthy();
     expect(resumo()).toBe("1 falhou, 1 entregue");
-    expect(cartoes()).toEqual(["Arrumar o login", "Trocar a vitrine"]);
-    expect(time.getByText("QA reprovou")).toBeTruthy();
-    expect(within(cartao("Arrumar o login")).getByText("Falhou")).toBeTruthy();
-    expect(within(cartao("Trocar a vitrine")).getByText("Entregue")).toBeTruthy();
-    // A hora de uma tarefa é a do retorno mais novo; aberta, a de quando ela mudou.
-    await clicar("Arrumar o login");
-    expect(within(cartao("Arrumar o login")).getByText("há 5 min")).toBeTruthy();
+    expect(linhas()).toEqual(["Arrumar o login", "Trocar a vitrine"]);
+    expect([dito("Arrumar o login"), dito("Trocar a vitrine")]).toEqual([["falhou", "há 5 min"], ["entregue", "há 2 h"]]);
+    expect(cabeca()).toEqual(["loja (CTO), falhou, sem hora", "QA reprovou", "QA Entregou o relatório."]);
   });
 
-  test("dois runs do mesmo grupo viram um cartão só, com o complemento embaixo da base", async () => {
+  test("dois runs do mesmo grupo viram uma linha só, e o detalhe traz o complemento embaixo da base", async () => {
     const complemento = run({ ...pronta, run: "vitrine-fotos", objetivo: "Fotos novas na vitrine", mtime: SEG - 100, roles: [papel("front")] });
     const front = terminal({ address: "t2", name: "vitrine-fotos-front-claude", status: "working" });
     await montar({ runs: [complemento, pronta], terminais: [cto, front] });
-    await clicar("Trocar a vitrine");
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect([linhas(), nome()]).toEqual([["Trocar a vitrine"], "Trocar a vitrine"]);
     expect(resumo()).toBe("1 rodando");
-    expect(bloco().getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Tarefa inicial", "Fotos novas na vitrine"]);
+    expect(detalhe().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Tarefa inicial", "Fotos novas na vitrine"]);
     expect(texto()).toMatch(/Tarefa inicial.*Entregue.*Back entregou.*Fotos novas.*Rodando.*Front trabalhando/);
   });
 
@@ -84,17 +87,17 @@ describe("o que mudou", () => {
       refazendo: { quem: ["back"], por: ["qa"] },
     });
     await montar({ runs: [refaz], terminais: [cto, terminal({ address: "t2", name: "login-back-claude", status: "working" })] });
-    expect(within(cartao("Arrumar o login")).getByText("Refazendo")).toBeTruthy();
-    expect(linhas("Arrumar o login")).toEqual(["Refazendo: Back, porque QA reprovou", "Back, rodada anterior: Entregou o relatório.", "sem hora, 2ª rodada"]);
-    await clicar("Arrumar o login");
-    expect(within(cartao("Arrumar o login")).getByText("há 5 min, 2ª rodada")).toBeTruthy();
+    expect(dito("Arrumar o login")[0]).toBe("Back refazendo");
+    expect(cabeca()).toEqual(["loja (CTO), refazendo, com o Back, sem hora, 2ª rodada", "Refazendo: Back, porque QA reprovou", "Back, rodada anterior: Entregou o relatório."]);
   });
 
-  test("os papéis na ordem das fases", async () => {
+  test("os papéis na ordem das fases, e quem espera ou parou sem entregar diz isso", async () => {
     const roles = [papel("qa", { label: "QA", phase: "Revisão" }), papel("front", { phase: "Construção" }), entregou("uiux", { label: "UI/UX", phase: "Design" })];
-    await montar({ runs: [run({ ...falhou, roles })], terminais: [cto, terminal({ address: "t2", name: "login-front-claude", status: "blocked" })] });
-    await clicar("Arrumar o login");
+    const { emitir } = await montar({ runs: [run({ ...falhou, roles })], terminais: [cto, terminal({ address: "t2", name: "login-front-claude", status: "blocked" })] });
     expect(papeis()).toEqual(["UI/UX entregou sem hora", "Front esperando você", "QA sem relatório"]);
+    await emitir("tarefas", { runs: [run({ ...falhou, roles: [papel("front"), entregou("back")] })], lido_em: SEG });
+    await emitir("terminais", [cto]);
+    expect(papeis()).toEqual(["Back entregou sem hora", "Front parou sem entregar"]);
   });
 
   test("o núcleo recusar o que está à vista não é um erro da tela", async () => {
@@ -114,152 +117,60 @@ describe("o que mudou", () => {
     expect(bloco().queryByRole("button", { name: /^Abrir terminal/ })).toBeNull();
     await emitir("terminais", [{ ...cto, address: "t8", status: "idle" }]);
     expect(bloco().getByText("parado")).toBeTruthy();
-    expect(linhas("Arrumar o login").pop()).toBe("sem hora, líder fechado");
+    expect(cabeca()[0]).toBe("loja (CTO), falhou, sem hora, líder fechado");
   });
 });
 
-describe("a linha de fases", () => {
-  const vivo = (role: string, status: string, nome = "vitrine") => terminal({ address: `${nome}-${role}`, name: `${nome}-${role}-claude`, status });
-  const qa = { label: "QA", phase: "Revisão" };
-  const com = (...roles: Run["roles"]) => run({ ...pronta, roles });
-
-  test("um item por papel, na ordem das fases, com a cor e o estado escrito", async () => {
-    const { emitir } = await montar({
-      runs: [com(papel("qa", qa), entregou("back"), papel("front"), entregou("uiux", { label: "UI/UX", phase: "Design" }))],
-      terminais: [cto, vivo("front", "working")],
-    });
-    expect(fases("Trocar a vitrine")).toEqual(["ok: UI/UX, entregou", "ok: Back, entregou", "roda: Front, trabalhando", "falta: QA, sem relatório"]);
-    await emitir("terminais", [cto, vivo("front", "blocked")]);
-    expect(fases("Trocar a vitrine")[2]).toBe("espera: Front, esperando você");
-    // O item continua o mesmo quando ele entrega: é a cor dele que muda.
-    const front = cartao("Trocar a vitrine").querySelectorAll(".fases > li")[2];
-    await emitir("tarefas", { runs: [com(papel("qa", qa), entregou("back"), entregou("front"), entregou("uiux", { label: "UI/UX", phase: "Design" }))], lido_em: SEG });
-    await emitir("terminais", [cto, vivo("front", "idle")]);
-    expect(front.textContent).toBe("Front, entregou");
-    expect((front as HTMLElement).dataset.fase).toBe("ok");
-  });
-
-  test("falhou: quem reprovou agora e quem parou sem entregar; a reprovação de antes não conta, nem é uma entrega", async () => {
-    const { emitir } = await montar({ runs: [com(entregou("back"), entregou("qa", { ...qa, verdict: "REPROVADO" }))] });
-    expect(fases("Trocar a vitrine")).toEqual(["ok: Back, entregou", "ruim: QA, reprovou"]);
-    await emitir("tarefas", { runs: [com(papel("back"), entregou("front"))], lido_em: SEG });
-    expect(fases("Trocar a vitrine")).toEqual(["ruim: Back, parou sem entregar", "ok: Front, entregou"]);
-    await emitir("tarefas", { runs: [com(papel("back", { report: "back.md" }), entregou("qa", { ...qa, verdict: "REPROVADO", verdict_old: true }))], lido_em: SEG });
-    await emitir("terminais", [cto, vivo("back", "working")]);
-    expect(fases("Trocar a vitrine")).toEqual(["roda: Back, trabalhando", "falta: QA, reprovou na rodada anterior"]);
-  });
-
-  test("quem espera a escolha de um modelo ainda não tem terminal, e também espera a pessoa", async () => {
-    const { emitir } = await montar({ runs: [com(entregou("back"), papel("front"))] });
-    await emitir("limites", { ...semLimites, pendentes: [pendente({ terminal: "vitrine-front" })] });
-    expect(fases("Trocar a vitrine")).toEqual(["ok: Back, entregou", "espera: Front, esperando você"]);
-  });
-
-  test("de todos os runs do cartão, sem repetir papel: vale o do mais novo", async () => {
-    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [papel("front"), papel("qa", qa)] });
-    const base = com(entregou("front"), entregou("po", { label: "PO", phase: "Produto" }));
-    await montar({ runs: [base, fotos], terminais: [cto, vivo("front", "working", "vitrine-fotos")] });
-    expect(fases("Trocar a vitrine")).toEqual(["ok: PO, entregou", "roda: Front, trabalhando", "falta: QA, sem relatório"]);
-  });
-
-  test("quem ainda trabalha na parte antiga aparece trabalhando, mesmo já tendo entregado na nova", async () => {
-    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [entregou("front")] });
-    await montar({ runs: [com(papel("front")), fotos], terminais: [cto, vivo("front", "working")] });
-    expect(fases("Trocar a vitrine")).toEqual(["roda: Front, trabalhando"]);
-  });
-
-  test("duas tarefas de mesmo nome em projetos diferentes: o papel acende só na do líder que o abriu, também aberta", async () => {
-    const PADARIA = "C:/projetos/padaria";
-    const daLoja = com(papel("front"));
-    const daPadaria = run({ ...daLoja, objetivo: "Trocar o balcão", folder: PADARIA, project: PADARIA, dir: `${PADARIA}/.herdr/runs/vitrine`, cto: { address: "t9", name: "cto-padaria" } });
-    const outroCto = terminal({ address: "t9", name: "cto-padaria", template: "cto", cwd: PADARIA });
-    await montar({ runs: [daLoja, daPadaria], terminais: [cto, outroCto, { ...vivo("front", "working"), parent: "t9", cwd: PADARIA }] });
-    expect(fases("Trocar o balcão")).toEqual(["roda: Front, trabalhando"]);
-    expect(fases("Trocar a vitrine")).toEqual(["ruim: Front, parou sem entregar"]);
-    await clicar("Trocar a vitrine");
-    expect(papeis()).toEqual(["Front sem relatório"]);
-    expect(acoes("Trocar a vitrine")).toEqual([]);
-  });
-
-  test("quem parou numa tarefa mais velha que a do estado do cartão não aparece como falha de agora", async () => {
-    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [entregou("back")] });
-    await montar({ runs: [com(entregou("back"), papel("qa", qa)), fotos] });
-    expect(within(cartao("Trocar a vitrine")).getByText("Entregue")).toBeTruthy();
-    expect(fases("Trocar a vitrine")).toEqual(["ok: Back, entregou", "falta: QA, rodada anterior"]);
-  });
-
-  test("a falha de uma parte antiga não é a de agora, também com alguém dela esperando a pessoa", async () => {
-    const antiga = run({ ...falhou, roles: [papel("front"), ...falhou.roles] });
-    const nova = run({ ...falhou, run: "login-fotos", mtime: SEG - 100, roles: [papel("back")] });
-    const terminais = [cto, terminal({ address: "t2", name: "login-front-claude", status: "blocked" }), terminal({ address: "t3", name: "login-fotos-back-claude", status: "working" })];
-    await montar({ runs: [nova, antiga], terminais });
-    expect(fases("Arrumar o login")).toEqual(["roda: Back, trabalhando", "espera: Front, esperando você", "falta: QA, rodada anterior"]);
-  });
-
-  test("o estado de cada fase não depende da cor: um ícone por estado e o nome dele com o mouse em cima", async () => {
-    await montar({
-      runs: [com(entregou("po"), entregou("qa", { ...qa, verdict: "REPROVADO" }), papel("front"), papel("back"), papel("uiux"))],
-      terminais: [cto, vivo("front", "working"), vivo("back", "blocked")],
-    });
-    const itens = [...cartao("Trocar a vitrine").querySelectorAll<HTMLElement>(".fases > li")];
-    const icones = Object.fromEntries(itens.map((e) => [e.dataset.fase, e.querySelector("svg")?.innerHTML]));
-    expect(new Set(Object.values(icones)).size).toBe(5);
-    expect(itens.map((e) => e.title)).toEqual(expect.arrayContaining(["entregou", "reprovou", "trabalhando", "esperando você"]));
-  });
-
-  test("uma frente livre segue a ordem dela", async () => {
-    const roles = [papel("roteiro", { phase: "Texto" }), entregou("pesquisa", { phase: "Busca" })];
-    await montar({ runs: [run({ ...pronta, roles, fases: ["Busca", "Texto"] })], terminais: [cto, vivo("roteiro", "working")] });
-    expect(fases("Trocar a vitrine")).toEqual(["ok: Pesquisa, entregou", "roda: Roteiro, trabalhando"]);
-  });
-});
-
-describe("os botões de um cartão fechado", () => {
-  const noTerminal = () => acoes("Trocar a vitrine").filter((nome) => nome!.startsWith("Terminal"));
-  test("o terminal é o de quem espera a pessoa, antes de quem trabalha e de quem escreveu o retorno", async () => {
-    const r = run({ ...pronta, roles: [entregou("back"), papel("front"), papel("qa", { label: "QA" })] });
-    const t = (role: string, status: string) => terminal({ address: role, name: `vitrine-${role}-claude`, status });
-    await montar({ runs: [r], terminais: [cto, t("back", "idle"), t("front", "working"), t("qa", "blocked")] });
-    expect(noTerminal()).toEqual([expect.stringMatching(/^Terminal: QA/)]);
-  });
-
-  test("quem espera a escolha de um modelo não tem terminal: o cartão não oferece o de outro", async () => {
-    const { emitir } = await montar({ runs: [run({ ...pronta, roles: [entregou("back"), papel("front")] })], terminais: [cto, terminal({ address: "b", name: "vitrine-back-claude", status: "idle" })] });
-    await emitir("limites", { ...semLimites, pendentes: [pendente({ terminal: "vitrine-front" })] });
-    expect(noTerminal()).toEqual([]);
-  });
-
+describe("o terminal e o relatório de cada papel", () => {
   const back = entregou("back", { report: relatorio, report_em: SEG - 60 });
   const vivo = (role: string, status: string) => terminal({ address: role, name: `vitrine-${role}-claude`, status });
   const vitrine = run({ ...pronta, roles: [back, papel("front")] });
 
-  test("o relatório é o do retorno à vista, e o terminal, o de quem trabalha; nenhum deles abre o cartão", async () => {
+  test("ficam na linha dele, aberta, e só dele: fechada não oferece nada", async () => {
     workerFalso();
     const { de } = await montar({ runs: [vitrine], terminais: [cto, vivo("back", "idle"), vivo("front", "working")], ler_relatorio: "# Pronto" });
-    expect(acoes("Trocar a vitrine")).toEqual(["Terminal: Front, Trocar a vitrine, loja (CTO)", "Relatório: Back, Trocar a vitrine, loja (CTO)"]);
-    await clicar(/^Terminal: /);
+    expect(acoes()).toEqual([]);
+    await abrirPapel("Front");
+    expect(acoes()).toEqual(["Abrir terminal: Front, Trocar a vitrine, loja (CTO)"]);
+    await abrirPapel("Back");
+    expect(acoes()).toEqual(["Abrir relatório: Back, Trocar a vitrine, loja (CTO)", "Abrir terminal: Back, Trocar a vitrine, loja (CTO)", "Abrir terminal: Front, Trocar a vitrine, loja (CTO)"]);
+    await clicar(/^Abrir terminal: Front/);
     expect(screen.getByRole("tab", { name: "Terminal: Front, Trocar a vitrine" })).toBeTruthy();
-    await clicar(/^Relatório: /);
-    expect(de("ler_relatorio")).toEqual([{ caminho: relatorio }]);
-    expect(botao("Trocar a vitrine").getAttribute("aria-expanded")).toBe("false");
+    await clicar(/^Abrir relatório/);
+    expect(de("ler_relatorio")).toContainEqual({ caminho: relatorio });
+    // Nenhum deles fecha o papel nem muda a escolha.
+    expect([papeis().length, acoes().length, nome()]).toEqual([2, 3, "Trocar a vitrine"]);
   });
 
-  test("sem ninguém trabalhando, o terminal é o de quem escreveu o retorno, se ele está vivo", async () => {
-    const { emitir } = await montar({ runs: [vitrine], terminais: [cto, vivo("back", "idle"), vivo("front", "idle")] });
-    expect(acoes("Trocar a vitrine")[0]).toBe("Terminal: Back, Trocar a vitrine, loja (CTO)");
-    await emitir("terminais", [cto, vivo("front", "idle")]);
-    expect(acoes("Trocar a vitrine")).toEqual(["Relatório: Back, Trocar a vitrine, loja (CTO)"]);
+  test("quem fechou não tem terminal, e quem espera a escolha de um modelo também não: nenhum oferece o de outro", async () => {
+    const { emitir } = await montar({ runs: [vitrine], terminais: [cto, vivo("back", "idle")] });
+    await emitir("limites", { ...semLimites, pendentes: [pendente({ terminal: "vitrine-front" })] });
+    await abrirPapel("Front");
+    expect(acoes()).toEqual([]);
+    await abrirPapel("Back");
+    await emitir("terminais", [cto]);
+    expect(acoes()).toEqual(["Abrir relatório: Back, Trocar a vitrine, loja (CTO)"]);
   });
 
-  test("sem o que abrir, o botão não existe", async () => {
-    await montar({ runs: [run({ ...pronta, roles: [papel("front")] })] });
-    expect(acoes("Trocar a vitrine")).toEqual([]);
-  });
-
-  test("o de um complemento leva o nome dele", async () => {
+  test("os de um complemento levam o nome dele", async () => {
     const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", objetivo: "Fotos novas", roles: [entregou("front", { report_em: SEG - 5 })] });
-    await montar({ runs: [vitrine, fotos] });
-    expect(acoes("Trocar a vitrine")).toEqual(["Relatório: Front, Fotos novas, loja (CTO)"]);
+    await montar({ runs: [run({ ...vitrine, roles: [back] }), fotos] });
+    await abrirPapel("Front");
+    expect(acoes()).toEqual(["Abrir relatório: Front, Fotos novas, loja (CTO)"]);
+  });
+
+  test("duas tarefas de mesmo nome em projetos diferentes: só a do líder que abriu o papel o tem", async () => {
+    const PADARIA = "C:/projetos/padaria", daLoja = run({ ...pronta, roles: [papel("front")] });
+    const daPadaria = run({ ...daLoja, objetivo: "Trocar o balcão", folder: PADARIA, project: PADARIA, dir: `${PADARIA}/.herdr/runs/vitrine`, cto: { address: "t9", name: "cto-padaria" } });
+    const outroCto = terminal({ address: "t9", name: "cto-padaria", template: "cto", cwd: PADARIA });
+    await montar({ runs: [daLoja, daPadaria], terminais: [cto, outroCto, { ...vivo("front", "working"), parent: "t9", cwd: PADARIA }] });
+    const [doBalcao, daVitrine] = ["Trocar o balcão", "Trocar a vitrine"];
+    await escolher(doBalcao);
+    await abrirPapel("Front");
+    expect([papeis(), acoes().length]).toEqual([["Front trabalhando"], 1]);
+    await escolher(daVitrine);
+    await abrirPapel("Front");
+    expect([papeis(), acoes()]).toEqual([["Front parou sem entregar"], []]);
   });
 });
 
@@ -268,17 +179,17 @@ describe("a última visita", () => {
     const { de } = await montar({ runs: [pronta, falhou] });
     await clicar(VISTO);
     expect(de("marcar_visto")).toEqual([{ ate: SEG, emAndamento: [falhou.dir] }]);
-    expect(cartoes()).toEqual(["Arrumar o login"]);
+    expect(linhas()).toEqual(["Arrumar o login"]);
     expect(bloco().getByText("Desde hoje às 10:00")).toBeTruthy();
   });
 
   test("uma última visita no futuro não esconde nada: valem as últimas 24 horas", async () => {
     const { de } = await montar({ runs: [pronta], ultima: SEG + 3600 });
     expect(bloco().getByText("Últimas 24 horas")).toBeTruthy();
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar a vitrine"]);
     await clicar(VISTO);
     expect(de("marcar_visto")).toHaveLength(1);
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
   });
 
   test("uma entrega não some enquanto a pessoa não marca, nem na primeira visita", async () => {
@@ -289,10 +200,10 @@ describe("a última visita", () => {
     await emitir("tarefas", { runs: [quase], lido_em: SEG });
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times/ })); });
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar a vitrine"]);
     expect(de("marcar_visto")).toEqual([]);
     await clicar(VISTO);
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
   });
 
   test("vale a hora da leitura que está na tela, não a do clique, também ao reabrir", async () => {
@@ -304,25 +215,25 @@ describe("a última visita", () => {
     await passar(200_000);
     await clicar(VISTO);
     expect(de("marcar_visto")).toEqual([{ ate: SEG + 100.9, emAndamento: [] }]);
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
     await emitir("tarefas", { runs: [vista, nova], lido_em: SEG + 201 });
-    expect(cartoes()).toEqual(["nova"]);
+    expect(linhas()).toEqual(["nova"]);
     cleanup();
     await montar({ runs: [vista, nova], ultima: SEG + 100.9 });
-    expect(cartoes()).toEqual(["nova"]);
+    expect(linhas()).toEqual(["nova"]);
   });
 
   describe("o relatório já está gravado, mas o agente ainda trabalha quando a pessoa marca", () => {
     const back = (nome: string, status: string) => terminal({ address: nome, name: `${nome}-back-claude`, status });
     const entregue = run({ ...pronta, run: "caixa", grupo: "caixa", dir: "C:/projetos/loja/.herdr/runs/caixa", objetivo: "Fechar o caixa" });
 
-    test("ele para: o cartão aparece como Entregue, também ao reabrir, e some no clique seguinte", async () => {
+    test("ele para: a tarefa aparece como Entregue, também ao reabrir, e some no clique seguinte", async () => {
       const { de, emitir } = await montar({ runs: [pronta, entregue], terminais: [cto, back("vitrine", "working")] });
       expect(resumo()).toBe("1 rodando, 1 entregue");
       await clicar(VISTO);
-      expect(cartoes()).toEqual(["Trocar a vitrine"]);
+      expect(linhas()).toEqual(["Trocar a vitrine"]);
       await emitir("terminais", [cto, back("vitrine", "done")]);
-      expect(cartoes()).toEqual(["Trocar a vitrine"]);
+      expect(linhas()).toEqual(["Trocar a vitrine"]);
       expect(resumo()).toBe("1 entregue");
       const [{ ate, emAndamento }] = de("marcar_visto");
       cleanup();
@@ -334,10 +245,10 @@ describe("a última visita", () => {
       });
       await act(async () => { render(<App />); });
       await act(async () => { fireEvent.click(screen.getByTitle("Times")); });
-      expect(cartoes()).toEqual(["Trocar a vitrine"]);
+      expect(linhas()).toEqual(["Trocar a vitrine"]);
       await clicar(VISTO);
       expect(reaberto.de("marcar_visto")).toEqual([{ ate: SEG, emAndamento: [] }]);
-      expect(cartoes()).toEqual([]);
+      expect(linhas()).toEqual([]);
     });
 
     test("um complemento sem terminar numa base entregue conta por si", async () => {
@@ -346,9 +257,9 @@ describe("a última visita", () => {
       await clicar(VISTO);
       expect(de("marcar_visto")).toEqual([{ ate: SEG, emAndamento: [complemento.dir] }]);
       await emitir("terminais", [cto]);
-      expect(cartoes()).toEqual(["Trocar a vitrine"]);
+      expect(linhas()).toEqual(["Trocar a vitrine"]);
       await clicar(VISTO);
-      expect(cartoes()).toEqual([]);
+      expect(linhas()).toEqual([]);
     });
   });
 
@@ -361,13 +272,13 @@ describe("a última visita", () => {
     await act(async () => responder(SEG));
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times/ })); });
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
   });
 
   test("sem conseguir salvar, nada some e o erro aparece", async () => {
     const nucleo = await montar({ runs: [pronta], marcar_visto: () => { throw "Disco cheio."; } });
     await clicar(VISTO);
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar a vitrine"]);
     expect(bloco().getByRole("alert").textContent).toContain("Disco cheio.");
     nucleo.respostas.marcar_visto = () => SEG;
     await clicar(VISTO);
@@ -390,26 +301,27 @@ describe("as entregas já vistas", () => {
     const { de } = await montar({ runs: [pronta, falhou], ler_relatorio: "# Pronto" });
     expect(texto()).not.toContain("já vista");
     await clicar(VISTO);
-    expect(cartoes()).toEqual(["Arrumar o login"]);
+    expect(linhas()).toEqual(["Arrumar o login"]);
     expect(texto()).toContain("1 entrega já vista");
     await clicar(MOSTRAR);
-    expect(cartoes()).toEqual(["Arrumar o login", "Trocar a vitrine"]);
-    await clicar("Trocar a vitrine");
+    expect(linhas()).toEqual(["Arrumar o login", "Trocar a vitrine"]);
+    await escolher("Trocar a vitrine");
+    await abrirPapel("Back");
     await clicar(/^Abrir relatório/);
-    // Antes dele, ao abrir a tarefa, o pedido do papel.
+    // Antes dele, ao abrir o papel, o pedido.
     expect(de("ler_relatorio")).toEqual([{ caminho: "back.task.md" }, { caminho: relatorio }]);
     await clicar("Esconder: entregas já vistas, loja (CTO)");
-    expect(cartoes()).toEqual(["Arrumar o login"]);
+    expect(linhas()).toEqual(["Arrumar o login"]);
   });
 
   test("vale para o que sumiu ao fechar o Dux, também com o líder fechado", async () => {
     const forno = run({ ...pronta, run: "forno", grupo: "forno", dir: "d", objetivo: "Trocar o forno" });
     await montar({ runs: [pronta, forno], terminais: [], ultima: SEG });
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
     expect(bloco().getByText("Nada novo desde a última visita.")).toBeTruthy();
     expect(texto()).toContain("2 entregas já vistas");
     await clicar(MOSTRAR);
-    expect(cartoes()).toEqual(["Trocar a vitrine", "Trocar o forno"]);
+    expect(linhas()).toEqual(["Trocar a vitrine", "Trocar o forno"]);
   });
 });
 
@@ -430,12 +342,12 @@ describe("tirar um projeto da lista", () => {
     await clicar(TIRAR);
     expect(de("tirar_projeto")).toEqual([{ pasta: pronta.project }]);
     await emitir("tirados", tirados);
-    expect(cartoes()).toEqual(["Trocar o forno"]);
+    expect(linhas()).toEqual(["Trocar o forno"]);
     expect(texto()).toContain("loja saiu da lista.");
     await clicar("Desfazer: loja");
     expect(de("devolver_projeto")).toEqual([{ pasta: pronta.project }]);
     await emitir("tirados", {});
-    expect(cartoes()).toEqual(["Trocar o forno", "Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar o forno", "Trocar a vitrine"]);
     expect(texto()).not.toContain("saiu da lista");
 
     await clicar(TIRAR);
@@ -450,11 +362,11 @@ describe("tirar um projeto da lista", () => {
 
   test("já tirado ao abrir não aparece, e um com líder vivo não tem o botão", async () => {
     await montar({ runs: [pronta], terminais: [], estado_atual: { ...tudoLido, tarefas: { runs: [pronta], lido_em: SEG }, tirados } });
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
     expect(bloco().queryByRole("button", { name: /^Desfazer/ })).toBeNull();
     cleanup();
     await montar({ runs: [pronta] });
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar a vitrine"]);
     expect(bloco().queryByRole("button", { name: /^Tirar/ })).toBeNull();
   });
 
@@ -516,7 +428,7 @@ describe("fechar o Dux conta como visita", () => {
     await passar(1000);
     expect(de("times_na_tela")[1]).toEqual({ ate: SEG + 60, emAndamento: [] });
     expect(de("marcar_visto")).toEqual([]);
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar a vitrine"]);
     expect(bloco().getByText("Desde ontem às 18:40")).toBeTruthy();
   });
 
@@ -554,7 +466,7 @@ describe("fechar o Dux conta como visita", () => {
     expect(de("times_na_tela")).toHaveLength(1);
   });
 
-  test("com os cartões fora da vista não conta; quando um aparece, sim", async () => {
+  test("com o bloco fora da vista não conta; quando aparece, sim", async () => {
     let mostrar = (_: boolean) => {};
     vi.stubGlobal("IntersectionObserver", class {
       alvos: Element[] = [];
@@ -588,28 +500,29 @@ describe("fechar o Dux conta como visita", () => {
   });
 });
 
-describe("abrir", () => {
-  test("todas começam fechadas, e a escolha da pessoa fica", async () => {
+describe("a escolha e os papéis abertos", () => {
+  test("a escolha fica com o bloco reaberto; os papéis começam fechados, e abrir um não abre o de outra tarefa", async () => {
     await montar({ runs: [pronta, falhou] });
-    const aberto = (nome: string) => botao(nome).getAttribute("aria-expanded");
-    expect([aberto("Trocar a vitrine"), aberto("Arrumar o login")]).toEqual(["false", "false"]);
-    expect(papeis()).toEqual([]);
-    await clicar("Trocar a vitrine");
-    await clicar("Arrumar o login");
-    await clicar("Arrumar o login");
-    expect(papeis()).toEqual(["Back entregou sem hora"]);
+    await escolher("Trocar a vitrine");
+    const abertos = () => [...document.querySelectorAll(".papel")].map((e) => e.getAttribute("aria-expanded"));
+    expect([papeis(), abertos()]).toEqual([["Back entregou sem hora"], ["false"]]);
+    await abrirPapel("Back");
+    expect(abertos()).toEqual(["true"]);
+    await escolher("Arrumar o login");
+    expect(abertos()).toEqual(["false"]);
+    await escolher("Trocar a vitrine");
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times/ })); });
-    expect([aberto("Trocar a vitrine"), aberto("Arrumar o login")]).toEqual(["true", "false"]);
+    expect([nome(), abertos()]).toEqual(["Trocar a vitrine", ["false"]]);
   });
 
   test("o relatório de um papel, e o terminal de um papel ou líder vivo", async () => {
     workerFalso();
     const back = terminal({ address: "t2", name: "vitrine-back-claude", status: "idle" });
     await montar({ runs: [pronta], terminais: [cto, back], ler_relatorio: "# Pronto" });
-    await clicar("Trocar a vitrine");
     await clicar("Abrir terminal: loja (CTO)");
     expect(screen.getByRole("tab", { name: "Terminal: CTO, cto-loja" })).toBeTruthy();
+    await abrirPapel("Back");
     await clicar("Abrir terminal: Back, Trocar a vitrine, loja (CTO)");
     expect(screen.getByRole("tab", { name: "Terminal: Back, Trocar a vitrine" })).toBeTruthy();
     await clicar("Abrir relatório: Back, Trocar a vitrine, loja (CTO)");
@@ -620,11 +533,11 @@ describe("abrir", () => {
     expect(aba.getByRole("heading", { name: "Pronto" })).toBeTruthy();
   });
 
-  test("sem relatório e sem terminal não há botão", async () => {
-    await montar({ runs: [run({ ...falhou, roles: [papel("front")] })], terminais: [] });
-    await clicar("Arrumar o login");
-    expect(papeis()).toEqual(["Front sem relatório"]);
-    expect(bloco().getAllByRole("button").map((b) => b.textContent)).toEqual(["Marcar como visto", "Tirar da lista", "Arrumar o login"]);
+  test("sem relatório e sem terminal não há botão; quem nem foi chamado diz isso", async () => {
+    await montar({ runs: [run({ ...falhou, roles: [papel("front", { task: null })] })], terminais: [] });
+    await abrirPapel("Front");
+    expect([papeis(), acoes()]).toEqual([["Front parou sem entregar"], []]);
+    expect(detalhe().getByText("Ainda não foi chamado.")).toBeTruthy();
   });
 });
 
@@ -634,90 +547,81 @@ describe("os retornos de cada tarefa", () => {
   const com = (...roles: Run["roles"]) => run({ ...pronta, roles });
   const novos = () => bloco().queryAllByText("Novo").length;
 
-  test("fechada, diz o retorno mais novo, a hora dele e se ele é novo", async () => {
+  test("a linha tem a hora do retorno mais novo e se ele é novo; o detalhe, o texto dele", async () => {
     const { emitir } = await montar({ runs: [com(back, front)] });
-    expect(linhas("Trocar a vitrine")).toEqual(["Front Fotos trocadas.", "Novo há 4 min"]);
+    expect([dito("Trocar a vitrine"), cabeca()]).toEqual([["Novo entregue", "há 4 min"], ["loja (CTO), entregue, há 4 min", "Novo Front Fotos trocadas."]]);
     await emitir("tarefas", { runs: [com({ ...back, report_em: ONTEM })], lido_em: SEG });
-    expect(linhas("Trocar a vitrine")).toEqual(["Back Vitrine nova no ar.", "ontem às 18:40"]);
+    expect([dito("Trocar a vitrine")[0], cabeca()]).toEqual(["entregue", ["loja (CTO), entregue, ontem às 18:40", "Back Vitrine nova no ar."]]);
   });
 
   test("sem a hora do relatório, ou com uma no futuro, o retorno diz isso e continua à vista", async () => {
     const { emitir } = await montar({ runs: [com({ ...back, report_em: undefined })] });
-    expect(linhas("Trocar a vitrine")).toEqual(["Back Vitrine nova no ar.", "sem hora"]);
+    const semHora = ["loja (CTO), entregue, sem hora", "Back Vitrine nova no ar."];
+    expect(cabeca()).toEqual(semHora);
     await emitir("tarefas", { runs: [com({ ...back, report_em: SEG + 7200 })], lido_em: SEG });
-    expect(linhas("Trocar a vitrine")).toEqual(["Back Vitrine nova no ar.", "sem hora"]);
-    await clicar("Trocar a vitrine");
-    expect(papeis()).toEqual(["Back entregou sem hora"]);
+    expect([cabeca(), papeis()]).toEqual([semHora, ["Back entregou sem hora"]]);
   });
 
-  test("um começo de relatório estranho não derruba a lista", async () => {
+  test("um começo de relatório estranho não derruba a tela", async () => {
     await montar({ runs: [falhou, com({ ...back, excerpt: { linhas: 3 } as unknown as string[] })] });
     expect(bloco().queryByRole("alert")).toBeNull();
-    expect(cartoes()).toEqual(["Trocar a vitrine", "Arrumar o login"]);
-    expect(linhas("Trocar a vitrine")).toEqual(["Back Entregou o relatório.", "Novo hoje às 08:00"]);
+    expect(linhas()).toEqual(["Trocar a vitrine", "Arrumar o login"]);
+    expect(cabeca()[1]).toBe("Novo Back Entregou o relatório.");
   });
 
-  test("fechada, o motivo vem antes e sem etiqueta, e o Novo fica com o retorno que é novo", async () => {
+  test("o motivo vem antes e sem etiqueta, e o Novo fica com o retorno que é novo; com um pedido, ele toma o lugar dos dois", async () => {
     const qa = entregou("qa", { label: "QA", phase: "Revisão", verdict: "REPROVADO", report_em: SEG - 60 });
     const { emitir } = await montar({ runs: [com(back, qa)] });
-    expect(linhas("Trocar a vitrine")).toEqual(["QA reprovou", "QA Entregou o relatório.", "Novo há 1 min"]);
-    await emitir("terminais", [cto, terminal({ address: "t2", name: "vitrine-back-claude", status: "blocked", status_msg: "answer: Posso publicar?" })]);
-    expect(linhas("Trocar a vitrine")).toEqual(["Posso publicar?", "QA Entregou o relatório.", "Novo há 1 min"]);
+    expect(cabeca().slice(1)).toEqual(["QA reprovou", "Novo QA Entregou o relatório."]);
+    await emitir("terminais", [cto, terminal({ address: "t2", name: "vitrine-back-claude", parent: "t1", status: "blocked", status_msg: "answer: Posso publicar?" })]);
+    expect([cabeca().slice(1), detalhe().getByText("Posso publicar?").className]).toEqual([[], "pergunta"]);
   });
 
-  test("fechada, o motivo aparece em qualquer estado, não só quando algo deu errado", async () => {
+  test("o motivo aparece em qualquer estado, não só quando algo deu errado", async () => {
     const qa = entregou("qa", { label: "QA", phase: "Revisão", report_em: ONTEM });
     const { emitir } = await montar({ runs: [com(back, qa)] });
-    expect(texto()).toContain("Em revisão");
-    expect(linhas("Trocar a vitrine")[0]).toBe("QA entregou sem veredito");
+    expect([dito("Trocar a vitrine")[0], cabeca()[1]]).toEqual([expect.stringContaining("em revisão"), "QA entregou sem veredito"]);
     await emitir("limites", { ...semLimites, pendentes: [pendente({ terminal: "vitrine-front", escolha: "esperar" })] });
     await emitir("tarefas", { runs: [com(back, papel("front"))], lido_em: SEG });
-    expect(linhas("Trocar a vitrine")).toEqual(["esperando o limite voltar", "Back Vitrine nova no ar.", "Novo hoje às 08:00"]);
+    expect(cabeca().slice(1)).toEqual(["esperando o limite voltar", "Novo Back Vitrine nova no ar."]);
   });
 
-  test("fechada e sem retorno, diz quem trabalha", async () => {
+  test("sem retorno, a linha diz quem trabalha e há quanto tempo", async () => {
     const trabalha = (role: string, i: number) => terminal({ address: `t${i}`, name: `vitrine-${role}-claude`, status: "working" });
     await montar({ runs: [com(papel("back"), papel("front"), papel("qa", { label: "QA" }))], terminais: [cto, trabalha("back", 2), trabalha("front", 3)] });
-    expect(linhas("Trocar a vitrine")).toEqual(["Back e Front trabalhando", "há 2 h"]);
+    expect(dito("Trocar a vitrine")).toEqual(["Back e Front trabalhando", "há 2 h"]);
+    expect(cabeca()[0]).toBe("loja (CTO), com o Back e o Front, há 2 h");
   });
 
-  test("aberta, cada papel tem o Novo, a hora e o texto dele, e a linha do último some", async () => {
-    await montar({ runs: [com({ ...back, report_em: ONTEM }, front, papel("qa", { label: "QA" }))] });
-    await clicar("Trocar a vitrine");
-    expect(linhas("Trocar a vitrine")).toEqual([]);
-    expect(papeis()).toEqual(["Front entregou Novo há 4 min", "Back entregou ontem às 18:40", "QA sem relatório"]);
-    expect(bloco().getByText("Vitrine nova no ar.")).toBeTruthy();
-    expect(bloco().getByText("Fotos trocadas.")).toBeTruthy();
-  });
-
-  test("aberta, os retornos vêm do mais novo ao mais velho, e quem não tem um vem depois, na ordem das fases", async () => {
-    const roles = [papel("qa", { label: "QA", phase: "Revisão" }), entregou("devops"), papel("po", { label: "PO", phase: "Produto" }), back, front];
+  test("cada papel tem o Novo, a hora e o texto dele, do mais novo ao mais velho, e depois quem não tem um, na ordem das fases", async () => {
+    const roles = [papel("qa", { label: "QA", phase: "Revisão" }), entregou("devops"), papel("po", { label: "PO", phase: "Produto" }), { ...back, report_em: ONTEM }, front];
     await montar({ runs: [com(...roles)] });
-    await clicar("Trocar a vitrine");
     expect(papeis().map((p) => p.split(" ")[0])).toEqual(["Front", "Back", "Devops", "PO", "QA"]);
+    expect(papeis().slice(0, 2)).toEqual(["Front entregou Novo há 4 min", "Back entregou ontem às 18:40"]);
+    expect([...document.querySelectorAll(".papeis .retorno")].map((e) => e.textContent).slice(0, 2)).toEqual(["Fotos trocadas.", "Vitrine nova no ar."]);
   });
 
   test("um retorno de rodada anterior diz isso, uma vez só, também com o papel trabalhando de novo", async () => {
     const { emitir } = await montar({ runs: [com({ ...back, fresh: false })] });
-    expect(linhas("Trocar a vitrine")).toEqual(["parou sem entregar: Back", "Back, rodada anterior: Vitrine nova no ar.", "Novo hoje às 08:00"]);
-    await clicar("Trocar a vitrine");
-    expect(papeis()).toEqual(["Back rodada anterior Novo hoje às 08:00"]);
+    const anterior = "Novo Back, rodada anterior: Vitrine nova no ar.";
+    expect(cabeca().slice(1)).toEqual(["parou sem entregar: Back", anterior]);
+    expect(papeis()[0].match(/rodada anterior/g)).toHaveLength(1);
     await emitir("terminais", [cto, terminal({ address: "t2", name: "vitrine-back-claude", status: "working" })]);
     expect(papeis()).toEqual(["Back trabalhando Novo rodada anterior hoje às 08:00"]);
-    await clicar("Trocar a vitrine");
-    expect(linhas("Trocar a vitrine")).toEqual(["Back, rodada anterior: Vitrine nova no ar.", "Novo hoje às 08:00"]);
+    expect(cabeca().slice(1)).toEqual([anterior]);
   });
 
-  test("Marcar como visto apaga os Novo; nem abrir, nem o relógio, nem uma leitura apagam", async () => {
+  test("Marcar como visto apaga os Novo; nem escolher, nem o relógio, nem uma leitura apagam", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
     const runs = [run({ ...falhou, roles: [entregou("qa", { label: "QA", phase: "Revisão", verdict: "REPROVADO", report_em: SEG - 60 })] })];
     const { emitir } = await montar({ runs });
-    await clicar("Arrumar o login");
-    await clicar("Arrumar o login");
+    await escolher("Arrumar o login");
     await passar(600_000);
     await emitir("tarefas", { runs, lido_em: SEG });
-    expect(novos()).toBe(1);
+    // Na linha, no detalhe e no papel.
+    expect(novos()).toBe(3);
     await clicar(VISTO);
-    expect(cartoes()).toEqual(["Arrumar o login"]);
+    expect(linhas()).toEqual(["Arrumar o login"]);
     expect(novos()).toBe(0);
   });
 });
@@ -761,7 +665,7 @@ describe("quando falta dado", () => {
       expect(texto()).not.toContain("Nada novo");
       // As tarefas que ele tem em worktrees continuam à vista.
       await emitir("tarefas", { runs: [pronta], ausentes: [LOJA], lido_em: SEG });
-      expect(cartoes()).toEqual(["Trocar a vitrine"]);
+      expect(linhas()).toEqual(["Trocar a vitrine"]);
       expect(texto()).toContain(AVISO);
       await emitir("tarefas", { runs: [], ausentes: [], lido_em: SEG });
       expect(texto()).toContain("Nenhum time ainda.");
@@ -800,7 +704,7 @@ describe("quando falta dado", () => {
   test("um líder gravado como null não derruba a tela", async () => {
     await montar({ runs: [{ ...pronta, cto: null }], terminais: [] });
     expect(bloco().getByRole("heading", { level: 2, name: "loja" })).toBeTruthy();
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar a vitrine"]);
   });
 
   test("carregando, depois vazio", async () => {
@@ -809,9 +713,9 @@ describe("quando falta dado", () => {
     expect(bloco().queryByRole("button", { name: VISTO })).toBeNull();
     await emitir("tarefas", { runs: [pronta] });
     // Sem os terminais, toda tarefa em andamento pareceria parada.
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
     await emitir("terminais", []);
-    expect(cartoes()).toEqual(["Trocar a vitrine"]);
+    expect(linhas()).toEqual(["Trocar a vitrine"]);
     await emitir("tarefas", { runs: [run({ ...pronta, mtime: 10 })] });
     expect(bloco().getByText("Nada novo desde a última visita.")).toBeTruthy();
     await emitir("tarefas", { runs: [] });
@@ -822,7 +726,7 @@ describe("quando falta dado", () => {
     const { de, emitir } = await montar({ runs: [falhou] });
     await emitir("tarefas", { erro: "O herdr-runs não respondeu." });
     expect(bloco().getByRole("alert").textContent).toContain("O herdr-runs não respondeu.");
-    expect(cartoes()).toEqual(["Arrumar o login"]);
+    expect(linhas()).toEqual(["Arrumar o login"]);
     expect(texto()).toContain("da última leitura que deu certo");
     // Marca só o que está na tela: a hora é a da leitura boa.
     await passar(60_000);
@@ -846,7 +750,7 @@ describe("quando falta dado", () => {
     const { emitir } = await montar({ runs: [falhou] });
     await emitir("conexao", { ok: false, erro: "O Herdr core está parado." });
     expect(bloco().getByRole("alert").textContent).toContain("O Herdr core está parado.");
-    expect(cartoes()).toEqual(["Arrumar o login"]);
+    expect(linhas()).toEqual(["Arrumar o login"]);
   });
 
   test.each<[string, Inicio]>([
@@ -865,14 +769,13 @@ describe("quando falta dado", () => {
 
   test("sem conexão desde o começo, não inventa o estado das tarefas", async () => {
     await montar({ estado_atual: { ...tudoLido, terminais: null, conexao: { ok: false, erro: "Parado." }, tarefas: { runs: [falhou] } } });
-    expect(cartoes()).toEqual([]);
+    expect(linhas()).toEqual([]);
     expect(texto()).not.toMatch(/Nenhum|Nada novo|Lendo/);
   });
 });
 
 test("a falta do resumo só é dita com o líder do time livre, ou fechado", async () => {
   const { emitir } = await montar({ runs: [run({ ...pronta, resumo: null })] });
-  await clicar("Trocar a vitrine");
   const vistos = [texto().includes("O líder não escreveu um resumo.")];
   for (const terminais of [[{ ...cto, status: "idle" }], []]) {
     await emitir("terminais", terminais);
