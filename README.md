@@ -1,10 +1,10 @@
 # Dux
 
-O app para acompanhar os seus times de agentes: você escreve um pedido, vê quem faz o quê em cada time, quem espera você, o que cada um entregou e quanto falta dos limites dos modelos.
+O app para trabalhar com os seus times de agentes: você abre o dia, escreve um pedido, vê quem faz o quê em cada time, quem espera você, o que cada um entregou e quanto falta dos limites dos modelos.
 
-![O Mapa do Dux no tema escuro, com times de exemplo e a fila de modelos do Front aberta](docs/dux.png)
+![Times no Dux, no tema escuro: a lista de tarefas e o detalhe de uma delas, com dados de exemplo](docs/dux.png)
 
-**Versão atual:** 0.5.1. Veja [o que mudou em cada versão](CHANGELOG.md).
+**Versão atual:** 0.6.0. Veja [o que mudou em cada versão](CHANGELOG.md).
 
 ## Instalar
 
@@ -14,19 +14,27 @@ O app para acompanhar os seus times de agentes: você escreve um pedido, vê que
 
 **Atualizar:** o Dux procura uma versão nova ao abrir e a cada 6 horas. Quando há uma, aparece **Atualizar para <versão>** na barra de baixo (na 0.1, no alto da janela). Nada é instalado sem o seu clique. Ele baixa, confere a assinatura, fecha e abre de novo, e os agentes continuam trabalhando. Em **Blocos** também há **Procurar atualização**.
 
+## Começar o dia
+
+1. Abra o Dux. Ele liga o núcleo do Herdr e traz de volta os líderes que estavam abertos, com a conversa deles.
+2. Enquanto isso, cada líder diz "voltando…" ou "abrindo…". Se um "não voltou", clique em **Trazer de volta**.
+3. Para abrir outro, clique no **+** ao lado de Times: escolha **CTO**, **CMO** ou **Outra**, o projeto e, se quiser, a primeira tarefa.
+
+Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. Fechar o Dux não fecha os agentes: eles continuam trabalhando.
+
 ## Usar
 
 - **Central:** escreva o que precisa, marque um ou mais líderes e tecle Enter (Shift+Enter quebra a linha). Cada pedido vira um cartão, com o estado, as respostas, as tarefas e o resumo de cada uma.
 - **Falar deste pedido** continua a conversa no mesmo cartão. **Concluir** o guarda em **Concluídos**, com **Desfazer**.
 - **"Não enviado"** diz o motivo e tem **Tentar de novo**. **"Não sei se chegou"** pede para você olhar o terminal: o Dux nunca manda de novo sozinho.
-- **Quem espera você** aparece no alto de Times: perguntas, permissões, escolhas de modelo e erros. Uma pergunta com opções se responde com um clique. Permissões e logins se respondem no terminal, de propósito.
-- **Um cartão por tarefa,** com o estado, as fases e o último retorno. **Terminal** leva a quem espera você ou a quem está trabalhando, e **Relatório** abre o texto ao lado. Um clique no cartão mostra o resumo do líder, o plano, e o que foi pedido e o que voltou de cada papel.
-- **Mapa:** uma faixa para cada time, com todos os papéis por etapa: quem trabalha, quem espera você, quem falhou e quem está livre. Um clique na tarefa abre o cartão dela em Times, e um clique no papel abre o terminal. **Mostrar parados** esconde quem está livre.
+- **Quem espera você** aparece no menu e no alto da lista de Times: perguntas, permissões, escolhas de modelo e erros. Uma pergunta com opções se responde com um clique. Permissões e logins se respondem no terminal, de propósito.
+- **Times:** uma linha por tarefa, com quem está com ela. Um clique abre a tarefa ao lado: a pergunta, o último retorno, o plano, o que foi pedido e o que voltou de cada papel, e o campo para falar com o líder. **Relatório** abre o texto inteiro, e **Terminal** leva ao agente.
+- **Mapa:** uma faixa para cada time, com todos os papéis por etapa: quem trabalha, quem espera você, quem falhou e quem está livre. Um clique na tarefa abre a linha dela em Times, e um clique no papel abre o terminal. **Mostrar parados** esconde quem está livre.
 - **O modelo de cada papel** aparece embaixo do nome dele, no Mapa. Clique nele para ver a fila e a situação de cada modelo. Quando o limite de um acaba, **Usar no lugar** põe outro para assumir, e o original volta sozinho. **Fazer o mesmo** repete a troca nos papéis que pararam pelo mesmo motivo, e **Desfazer** volta a fila de antes. A tela diz se a troca vale para todos os times ou só para aquele projeto.
-- **O menu à esquerda** tem um atalho para cada time e o uso de cada modelo. Numa janela estreita, vira uma faixa de ícones.
+- **O menu à esquerda** mostra cada time, as tarefas dele e os papéis, com busca, e o uso de cada modelo. **Foco** deixa só quem trabalha, espera você ou tem retorno novo. Numa janela estreita, vira uma faixa de ícones.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
-- **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com algum cartão à vista, ou clicar em **Marcar como visto**, conta como visita. O que você já viu continua em **Mostrar**, embaixo de cada time.
-- **Aparência** muda tema, cor, letra, tamanho, espaço, cantos e movimento, na hora. **Voltar ao inicial** desfaz.
+- **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com alguma tarefa à vista, ou clicar em **Marcar como visto**, conta como visita.
+- **Aparência** muda tema, cor, tamanho da letra, espaço, cantos e movimento, na hora. **Voltar ao inicial** desfaz.
 - **Os blocos** podem ser arrastados, divididos e fechados, com o mouse ou pelo menu **Blocos**. O arranjo fica guardado.
 - **Tirar da lista** esconde um projeto parado. Nada é apagado dele, e ele volta quando um líder abrir ali.
 
@@ -34,7 +42,7 @@ O app para acompanhar os seus times de agentes: você escreve um pedido, vê que
 
 ## O que ele ainda não faz
 
-Não abre líderes nem times, não cadastra modelos, não muda a versão nem o esforço deles, não muda limites, não arquiva tarefas e não manda notificações: isso continua no Herdr. A lista tem no máximo 8 tarefas ativas, somando todos os projetos. As outras [limitações conhecidas](docs/limitacoes.md) têm página própria.
+Não acrescenta papéis a um time, não cadastra modelos, não muda a versão nem o esforço deles, não muda limites, não arquiva tarefas e não manda notificações: isso continua no Herdr. A lista tem no máximo 8 tarefas ativas, somando todos os projetos. As outras [limitações conhecidas](docs/limitacoes.md) têm página própria.
 
 **A seguir:** ver a prévia do que o time fez e revisar as mudanças sem sair do Dux.
 

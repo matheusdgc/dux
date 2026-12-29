@@ -1,6 +1,6 @@
 # Dux: guia visual
 
-Direção escolhida em 29/12/2026: lista e detalhe, na linguagem do Tandrio. Toda cor, letra, medida e movimento do app sai daqui. O logo está em `marca/` (02A) e aparece pequeno, só no alto do menu.
+Direção escolhida em 29/12/2026: lista e detalhe, na linguagem de um programa de trabalho. Toda cor, letra, medida e movimento do app sai daqui. O logo está em `marca/` (02A) e aparece pequeno, só no alto do menu.
 
 ## A ideia
 
@@ -35,6 +35,7 @@ Direção escolhida em 29/12/2026: lista e detalhe, na linguagem do Tandrio. Tod
 | `--roda` | `#2558C9` | `#86ABFF` | Trabalhando, rodando, refazendo, em revisão |
 | `--ok` | `#1B7040` | `#62C48A` | Entregou |
 | `--ruim` | `#B3183A` | `#FF8298` | Falhou, sem cota, erro |
+| `--veu` | preto a 45% | preto a 45% | O escurecido atrás da caixa de Novo líder |
 
 Todo texto tem pelo menos 4,5:1 sobre o fundo, o menu, `--sobre` e `--destaque-leve`, com qualquer destaque. Outros destaques prontos (destaque / texto no claro / texto no escuro): azul `#4A84F5` / `#1F55CC` / `#82AAFF`, verde `#0E9E8C` / `#0A7467` / `#3CC4B1`, roxo `#9874F8` / `#6A45D6` / `#B79DFF`. Numa cor escolhida pela pessoa, o Dux a ajusta até ela servir (`src/regras/cor.ts`).
 
@@ -54,14 +55,14 @@ O estado sempre aparece escrito; a cor e o ícone só reforçam. O terminal fica
 | Texto, menu, botões, abas | 14 | 400 |
 | Detalhe, hora, título de grupo | 13 | 400 |
 
-Nada abaixo de 13. Altura de linha 1,5; títulos 1,3. Tudo em `rem` vezes `--tamanho` (0,9 / 1 / 1,15 / 1,3). Números com `tabular-nums`. Sem maiúsculas corridas. Texto corrido para em 70 letras; listas e linhas usam a largura da coluna.
+Nada abaixo de 13 no tamanho Normal; "Menor" é escolha da pessoa. Altura de linha 1,5; títulos 1,3. Tudo em `rem` vezes `--tamanho` (0,9 / 1 / 1,15 / 1,3). Números com `tabular-nums`. Sem maiúsculas corridas. Texto corrido para em 70 letras; listas e linhas usam a largura da coluna.
 
 ## Espaço, cantos e medidas
 
 - `--e1` / `--e2` / `--e3`: compacto 4/8/12, normal 8/12/20, folgado 12/16/28.
 - `--canto`: retos 2, suaves 8, redondos 14. Vale para o campo e a caixa de Novo líder; botões e itens usam 70%.
 - `--traco` 1 px. Sem sombra e sem degradê.
-- Controles com pelo menos 30 px de altura; as linhas do menu, 29.
+- Controles com pelo menos 30 px de altura; as linhas do menu, 29, ou 45 com o estado embaixo.
 - Menu de 248 px, recolhido 52. Abas de 40 px. Barra de status de 28 px.
 - Lista de Times: 36% do bloco, entre 15 e 20 rem. Com menos de 40 rem no bloco, lista e detalhe se revezam.
 - Contorno, só em botão, campo, na caixa de Novo líder e em quem espera a pessoa no Mapa. O resto se separa por linha fina e espaço.
@@ -70,7 +71,7 @@ Nada abaixo de 13. Altura de linha 1,5; títulos 1,3. Tudo em `rem` vezes `--tam
 
 Traço de 1,6 numa grade de 24, a 16 px, sempre ao lado de um texto ou com nome para leitores de tela. Só onde ajudam a achar: menu, estado de uma tarefa ou papel, botão sem texto. Um botão com texto não tem ícone.
 
-Os de estado: anel que gira (trabalhando), círculo com exclamação (espera a pessoa), certo (entregou), X (falhou), círculo tracejado (na fila).
+Os de estado: anel que gira (trabalhando), círculo com exclamação (espera a pessoa), certo (entregou), X (falhou), círculo tracejado (na fila). Os de Novo líder: código (CTO), megafone (CMO) e mais (outra frente).
 
 ## Peso dos botões
 
@@ -87,32 +88,47 @@ Os de estado: anel que gira (trabalhando), círculo com exclamação (espera a p
 
 ## Estados de cada controle
 
-Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px em `--tinta`, afastado 2 px), apertado (`--linha`), indisponível (`aria-disabled`, `--tinta-2`, contorno `--linha`, com o motivo escrito ao lado).
+Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px em `--tinta`, afastado 2 px), apertado (`--linha`), indisponível (`aria-disabled`, `--tinta-2`, contorno `--linha`, com o motivo escrito ao lado). O principal apertado é `--tinta` sobre `--linha`, como os outros.
 
 ## Times
 
-- **Lista:** um grupo por time (quadrado da cor, nome, tipo do líder) e, nele, uma linha por tarefa: ícone do estado, nome, "QA espera você" embaixo, a hora à direita. "Novo" vem antes do estado, só no que é novo. Primeiro quem espera a pessoa, depois o que tem retorno novo; entre os times, a mesma regra. A linha escolhida tem `--destaque-leve` e `aria-current`.
+- **Lista:** um grupo por time (quadrado da cor, nome, tipo do líder) e, nele, uma linha por tarefa: ícone do estado, nome, "QA espera você" embaixo ou, sem papel, "esperando você", a hora à direita. "Novo" vem antes do estado, só no que é novo. Primeiro quem espera a pessoa, depois o que tem retorno novo; entre os times, a mesma regra. A linha escolhida tem `--destaque-leve` e `aria-current`.
 - **Detalhe:** o nome, de quem é e com quem está; o pedido e os botões que respondem ou, sem pedido, o retorno mais novo com quem o escreveu; o resumo do líder e o plano; uma linha por papel, com ícone, nome, estado, hora e o que voltou, que abre no que foi pedido, no relatório e nas rodadas anteriores; e, embaixo, sempre à vista, o campo para falar com o líder.
 - O que falta, falhou, foi cortado ou é de uma rodada anterior está sempre escrito.
-- Um líder sem agente mostra "voltando…", "abrindo…" ou "não voltou" no cabeçalho do time, com **Trazer de volta** ao lado do último. Os times sem líder ficam no fim da lista, com **Abrir CTO**.
+- Um líder sem agente mostra "voltando…", "abrindo…" ou "não voltou" no cabeçalho do time, com **Trazer de volta** ao lado do último, também em "Para" na Central, no cartão e junto do campo do detalhe. Na demora, "Os líderes estão demorando a voltar", sem instrução; na falha, "Não deu para trazer os líderes de volta" e "Use “Trazer de volta” em cada time." Os times sem líder ficam no fim da lista, com **Abrir CTO**.
+
+## O mesmo em todas as telas
+
+- **Estado de um time:** esperando você, depois o da volta do líder, depois trabalhando (ele ou uma tarefa), depois parado. O que foi deixado para depois não conta como espera.
+- **Dois projetos com o mesmo nome** levam a pasta de cima: "site, em clienteB". No menu, esse nome quebra a linha em vez de ser cortado.
+- **Lendo:** "Lendo…". **Não leu:** o que houve, e onde tentar de novo. **Sem conexão:** o estado é o último que se sabia, e a tela diz isso.
+- **"Trazer de volta"** é só de líder. Um pedido adiado volta com "Voltar para a lista".
+
+## Novo líder
+
+- Uma caixa de até 40 rem, fundo `--fundo`, contorno `--linha`, canto `--canto`, com a janela escurecida atrás (`--veu`). O título e "Fechar" ficam; o resto rola.
+- As frentes, uma por linha: ícone, nome e uma frase do que faz, a marcada em `--destaque-leve`. "Nome da frente" só em Outra.
+- Cada projeto: quadrado, nome, situação e o botão à direita, que diz o que vai acontecer. "Abrindo…" e a falha ficam na linha do projeto. O motivo de os botões estarem presos aparece uma vez, na linha do título "Projeto".
+- "não achei a pasta" e "não consegui ler o time" ficam sem botão, com o que fazer.
+- Fechada antes da hora, o resultado aparece na barra de baixo: "CTO de horta aberto", com "Abrir terminal", ou por que não abriu. Nunca toma o foco.
 
 ## Central e Esperando você
 
 - Uma coluna de até 860 px, com uma linha fina entre um pedido e outro, sem cartão.
 - Central: o campo que escreve no alto, com os líderes a marcar em cima. Num pedido, o texto da pessoa em 600, o estado escrito à direita, a resposta e uma linha por tarefa, com o motivo sempre junto do que falhou. "Mostrar tudo" abre. Uma resposta tardia não reabre um concluído: a linha "Concluídos" e o menu dizem que há algo novo. Um pedido não sai do lugar ao ser aberto.
-- Esperando você: a tarefa e o time em 13, a pergunta em 16 e os botões. Quem espera há mais tempo vem primeiro.
+- Esperando você: a tarefa e o time em 13, a pergunta em 16 e os botões. Os pedidos vêm por tipo (perguntas, permissões, escolhas de modelo, erros) e, em cada tipo, quem espera há mais tempo primeiro. Quem ninguém sabe desde quando espera vai para o fim, sem hora. "Responder no terminal" é um botão comum. De um líder, só o nome do time.
 
 ## Menu
 
 - **No alto, sempre à vista:** o logo e o botão de recolher; a busca; Foco e Completo, um controle só de dois lados.
-- **No meio, só o que rola:** três grupos que abrem e fecham pelo título, com a seta à esquerda. **Telas:** Central, Esperando você, Times e Mapa. **Times:** a árvore. **Limites:** uma linha por modelo, sem barra, com o nome e "26%" ou "volta às 20:00", e no título o botão que abre o bloco.
+- **No meio, só o que rola:** três grupos que abrem e fecham pelo título, com a seta à esquerda. **Telas:** Central, Esperando você, Times e Mapa. **Times:** a árvore, com "+" no título, que abre Novo líder. **Limites:** uma linha por modelo, sem barra, com o nome e "26%" ou "volta às 20:00", e no título o botão que abre o bloco.
 - **Embaixo, depois de uma linha fina, sempre à vista:** Blocos e Aparência.
-- **Árvore:** um time abre em tarefas, e uma tarefa em papéis. O time leva ao grupo dele em Times, a tarefa à linha dela, e o papel ao terminal ou, sem ele, à linha da tarefa. A seta que abre é outro botão. O estado do time e do papel fica sempre numa segunda linha, embaixo do nome, com a cor dele; a tarefa tem só o nome. A altura é fixa por tipo de linha (com a letra normal, 45 px com estado e 29 sem), e o nome que não cabe termina em reticências, inteiro no `title`. Dois líderes do mesmo tipo no mesmo projeto têm o nome do terminal antes do estado, como no Mapa. A ordem é a alfabética: nada muda de lugar, abre ou toma o foco porque um dado chegou.
+- **Árvore:** um time abre em tarefas, e uma tarefa em papéis. O time leva ao grupo dele em Times, a tarefa à linha dela, e o papel ao terminal ou, sem ele, à linha da tarefa. A seta que abre é outro botão. O estado do time e do papel fica sempre numa segunda linha, embaixo do nome, com a cor dele; a tarefa tem só o nome. A altura é fixa por tipo de linha (com a letra normal, 45 px com estado e 29 sem), e o nome que não cabe termina em reticências, inteiro no `title`. Dois líderes do mesmo tipo no mesmo projeto têm o nome do terminal antes do estado, como no Mapa. A ordem é a alfabética, com os times sem líder no fim, e o botão de abrir desce para uma linha dele quando não cabe ao lado do nome. Nada muda de lugar, abre ou toma o foco porque um dado chegou.
 - **Contagens:** à direita do nome, em fundo `--sobre` de canto redondo. Só a de quem espera a pessoa tem cor, e zero não aparece. Um grupo fechado mostra no título quantos esperam a pessoa, sem os que ela deixou para depois.
 - **Escolhido:** a tela aberta e a tarefa escolhida têm uma barra de 3 px em `--destaque` na borda esquerda e `aria-current`. O fundo do item é `--sobre`; o da tarefa, `--destaque-leve`.
 - **Foco:** ficam os times que trabalham, esperam a pessoa ou têm retorno novo. Sem nenhum: "Ninguém trabalhando agora.", com **Ver todos**.
 - **Busca:** no nome do projeto, no tipo do líder e no nome das tarefas, sem ligar para acento nem maiúscula. Vale mais que o Foco, e um time achado por uma tarefa abre nela. Com texto nela, o grupo Times aparece aberto, e depois volta como estava. Sem nada: "Nada com esse nome." Esc limpa.
-- **Recolhido, ou numa janela com menos de 900 px:** uma faixa de 52 px com os ícones e as letras dos times; o nome fica no `title` e para leitores de tela.
+- **Recolhido, ou numa janela com menos de 900 px:** uma faixa de 52 px com os ícones, o "+" e as letras dos times; o nome fica no `title` e para leitores de tela.
 - Foco, recolhido e os grupos fechados ficam guardados, e "Voltar ao inicial" não mexe neles.
 
 ## Mapa
@@ -121,7 +137,7 @@ Uma faixa por líder aberto, separada por linha fina, com o time inteiro dele po
 
 | Estado | Nome do papel | Ícone | Escrito |
 |---|---|---|---|
-| Esperando você | 600, com contorno `--espera` | exclamação | "espera você" |
+| Esperando você | 600, com contorno `--espera` | exclamação | "esperando você" |
 | Trabalhando | 600 | anel | há quanto tempo |
 | Falhou | 600 | X | o motivo, em `--ruim` |
 | Aguardando | 400 | círculo tracejado | o motivo |

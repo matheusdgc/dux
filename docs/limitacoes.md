@@ -1,5 +1,22 @@
 # Limitações conhecidas
 
+## Ao começar o dia
+
+- O Dux só traz líderes de volta quando o núcleo ligou há menos de 10 minutos. Depois disso, use **Trazer de volta** em cada um.
+- **Trazer de volta** só escreve num terminal vazio. Com um prompt personalizado que não termina em `$`, `#`, `>` ou `%`, ele diz que o terminal não está vazio: abra o terminal e digite `claude --resume`.
+- Se você abrir o Claude à mão num terminal enquanto os líderes voltam, o comando de volta ainda pode ser digitado ali, por até um minuto.
+- Se o núcleo reiniciar, ou o Dux for fechado e aberto, no meio de um **Trazer de volta** ou de um líder abrindo, o comando pode ser digitado duas vezes.
+- Se o programa que traz os líderes travar, **Trazer de volta** e **Novo líder** ficam presos até você fechar e abrir o Dux.
+- Quando esse programa falha, o Dux diz que falhou, mas nem sempre o motivo.
+
+## Em Novo líder
+
+- A primeira mensagem de um líder numa pasta nova só segue depois que você confia na pasta, no terminal. Isso não foi visto com o Claude de verdade: só com um agente falso.
+- O aviso "Estes agentes estão trabalhando agora", ao atualizar o Dux Herdr, não lista um CMO ou líder de outra frente aberto pelo Dux. Confira em Times antes de atualizar.
+- Um atalho para a mesma pasta conta como outro projeto, como no painel do Herdr.
+- Uma primeira tarefa com mais de 30 mil letras é recusada, com o motivo.
+- A frente de uma subpasta que o Dux não conhece aparece como "sem time", mesmo que tenha um.
+
 ## Na Central
 
 - As respostas dependem de o líder seguir as regras que vão no fim da mensagem. Se ele não marcar a resposta, o cartão diz que ele parou sem marcar, e o texto fica só no terminal.
@@ -17,7 +34,6 @@
 - Um agente avulso, sem papel, só aparece se foi um líder que o abriu. Depois de reiniciar o Herdr, ele some do Mapa e continua nos terminais.
 - Num líder aberto numa worktree, um papel que roda numa subpasta dela, sem registro de quem o abriu, aparece no time do projeto principal.
 - As faixas ficam na ordem do nome. Com muitos times, uma falha pode estar fora da tela: role para ver.
-- Aberto pelo Mapa, o último cartão de Times pode ficar com a base um pouco cortada. Role para ver o resto.
 
 ## Nos modelos do Mapa
 
@@ -34,6 +50,8 @@
 
 ## No resto do app
 
+- No menu recolhido, um time que espera você não tem marca própria: veja o número em "Esperando você".
+- A cor de um projeto segue a ordem da lista. Tirar um projeto muda a cor dos que vieram depois dele.
 - Com o Dux aberto, o Windows não deixa renomear nem mover a pasta de um projeto observado. Feche o Dux, ou tire o projeto da lista (só sai um projeto sem líder aberto nem tarefa por terminar).
 - Tirar um projeto tira também as frentes dele, as subpastas diretas com um time próprio (`.herdr/team.md`). O que estiver mais fundo fica na lista.
 - A lista tem no máximo 8 tarefas ativas e 20 arquivadas, somando todos os projetos: é o corte do `herdr-runs`. As tarefas nas worktrees de um projeto tirado da lista não aparecem, mas ainda contam nas 8. Com 8 ativas, uma escolha de modelo não diz o time: outra tarefa com o mesmo nome pode estar fora da lista.
