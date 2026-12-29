@@ -435,7 +435,7 @@ test("uma falha nos itens não leva junto o menu Blocos nem a janela", async () 
 });
 
 test("um time montado e sem líder fica no fim da árvore, com Abrir CTO; o Foco e a faixa não o oferecem", async () => {
-  const equipes = [{ pasta: "C:/projetos/jardim", existe: true, time: "# Time" }];
+  const equipes = [{ pasta: "C:/projetos/jardim", existe: true, time: "# Time", erro: null }];
   const { de } = await montar({ ...loja, equipes, abrir_lider: () => { throw "O Herdr não respondeu."; }, aparencia: { menuFoco: false } });
   expect(times()?.map((t) => t?.split(",")[0])).toEqual(["loja", "jardim"]);
   expect(times()?.[1]).toBe("jardim, CTO, sem líder");
@@ -457,7 +457,7 @@ test("um time montado e sem líder fica no fim da árvore, com Abrir CTO; o Foco
 });
 
 test("dois projetos de mesmo nome dizem a pasta de cima, no item, no `title` e no botão", async () => {
-  const equipes = ["clienteA", "clienteB"].map((c) => ({ pasta: `C:/projetos/${c}/site`, existe: true, time: "# Time" }));
+  const equipes = ["clienteA", "clienteB"].map((c) => ({ pasta: `C:/projetos/${c}/site`, existe: true, time: "# Time", erro: null }));
   await montar({ terminais: [], equipes, aparencia: { menuFoco: false } });
   expect(times()).toEqual(["site, em clienteA, CTO, sem líder", "site, em clienteB, CTO, sem líder"]);
   expect(botao(/^site, em clienteB/).title).toBe("site, em clienteB (CTO)");
@@ -465,7 +465,7 @@ test("dois projetos de mesmo nome dizem a pasta de cima, no item, no `title` e n
 });
 
 test("com os líderes voltando, o motivo é um só embaixo da árvore, e vale para todos os botões", async () => {
-  const equipes = ["jardim", "horta"].map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time" }));
+  const equipes = ["jardim", "horta"].map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time", erro: null }));
   const { emitir } = await montar({ terminais: [], equipes, aparencia: { menuFoco: false } });
   await emitir("volta", { rodando: true, ate_ms: 0, erro: null });
   expect(menu().getAllByText("Espere os líderes voltarem.")).toHaveLength(1);

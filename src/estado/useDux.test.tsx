@@ -292,7 +292,7 @@ test("se nem dá para perguntar o estado, o erro aparece", async () => {
 });
 
 describe("um líder sem agente", () => {
-  const PARADA = { rodando: false, ate_ms: 0, erro: null };
+  const PARADA = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
   // O núcleo guarda o `turn` de antes do reinício.
   const velho = cto({ status: null, turn: 36, created_ms: AGORA - 600_000 });
   const estado = () => dux.ctx.semAgente!.get("t1");

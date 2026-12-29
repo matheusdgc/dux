@@ -20,9 +20,9 @@ beforeEach(() => {
 
 const LOJA = "C:/projetos/loja", JARDIM = "C:/projetos/jardim", HORTA = "C:/projetos/horta";
 const DEV = "# Time", MKT = "---\narea: marketing\n---\n";
-const equipe = (pasta: string, time: string | null = null, existe = true): Equipe => ({ pasta, existe, time });
+const equipe = (pasta: string, time: string | null = null, existe = true): Equipe => ({ pasta, existe, time, erro: null });
 const cto = terminal({ address: "t1", name: "cto-loja", template: "cto", status: "idle", cwd: LOJA, created_ms: 5 });
-const PARADA = { rodando: false, ate_ms: 0, erro: null };
+const PARADA = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
 const aberto = (l: Partial<LiderAberto> = {}): LiderAberto => ({ terminal: "t9", nome: "cto-jardim", created_ms: AGORA, ja_aberto: false, ...l });
 
 interface Inicio { terminais?: Terminal[]; equipes?: Equipe[] | (() => Promise<Equipe[]>); estado?: object; [comando: string]: unknown }

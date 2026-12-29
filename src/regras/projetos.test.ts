@@ -39,7 +39,7 @@ test("um desconhecido tem a última", () => {
 
 const LOJA = "C:/projetos/loja", JARDIM = "C:/projetos/jardim";
 const DEV = "# Loja", MKT = "---\narea: marketing\n---\n# Marca", VENDAS = "---\nfrente: Vendas\n---\n";
-const equipe = (pasta: string, time: string | null, existe = true): Equipe => ({ pasta, existe, time });
+const equipe = (pasta: string, time: string | null, existe = true): Equipe => ({ pasta, existe, time, erro: null });
 const cto = terminal({ address: "t1", name: "cto-loja", template: "cto", cwd: LOJA });
 const cmo = terminal({ address: "t2", name: "cmo-loja", template: "cmo", cwd: `${LOJA}/marketing` });
 

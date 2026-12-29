@@ -5,7 +5,7 @@ import { estadoLider, type ContextoTarefa } from "./tarefas";
 import { semAgente, voltando } from "./volta";
 
 const AGORA = 1_766_400_000_000, MIN = 60_000;
-const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null };
+const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
 const cto = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", created_ms: AGORA - 10 * MIN, ...t });
 
 interface Extra { esperando?: string[]; volta?: Volta | null; retomando?: string[]; agora?: number }

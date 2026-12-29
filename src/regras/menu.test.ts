@@ -20,7 +20,7 @@ const nova = (projeto: string, nome: string) => tarefa(projeto, nome, { roles: [
 function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false, semAgente, comTime = [] }: { /** Os projetos com o time de um CTO montado. */ comTime?: string[]; runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean; semAgente?: Map<string, SemAgente> }) {
   const itens = esperando(all, seguradas, new Set(), new Map(), new Map(), {});
   const ctx = { esperando: new Set(itens.flatMap((i) => i.terminal?.address ?? [])), pendentes: seguradas, agora: AGORA, semAgente };
-  const equipes = comTime.map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time" }));
+  const equipes = comTime.map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time", erro: null }));
   const lista = comPastaDeCima(comSemLider(times(runs, all, DESDE, ctx), semLider(equipes, all, {})), equipes);
   const nos = arvore(listaDeTimes(lista, itens, [], all).grupos, all, ctx, { busca, foco });
   for (const { time, estado } of nos) expect(estado).toBe(estadoNoMenu(time, ctx));

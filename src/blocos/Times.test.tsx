@@ -411,7 +411,7 @@ describe("tirar um projeto da lista", () => {
 
 describe("um time sem líder", () => {
   const LOJA = "C:/projetos/loja", JARDIM = "C:/projetos/jardim", MKT = "---\narea: marketing\n---\n";
-  const equipes = (...pastas: string[]) => pastas.map((pasta) => ({ pasta, existe: true, time: pasta.endsWith("/marketing") ? MKT : "# Time" }));
+  const equipes = (...pastas: string[]) => pastas.map((pasta) => ({ pasta, existe: true, time: pasta.endsWith("/marketing") ? MKT : "# Time", erro: null }));
   const aberto = { terminal: "t9", nome: "cto-loja", created_ms: AGORA, ja_aberto: false };
   /** O alto de um time: o estado e os botões. */
   const alto = (nome: string) => {

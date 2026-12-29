@@ -45,6 +45,16 @@ test("com a janela escondida ninguém é relido, e ao voltar é na hora", async 
   expect(chaves()).toEqual(["t3"]);
 });
 
+test("quem parou há 25 dias ou mais é lido na hora: o navegador corta um prazo negativo em 32 bits", async () => {
+  const DIA = 86_400_000, prazos = vi.spyOn(globalThis, "setTimeout");
+  const nucleo = nucleoFalso({
+    estado_atual: { ...tudoLido, terminais: [cto({ status: "idle", status_ms: AGORA - 30 * DIA }), cto({ address: "t4", status: null, created_ms: AGORA - 40 * DIA }), lado()] }, ler_tela: "",
+  });
+  await montar();
+  expect(prazos.mock.calls.map(([, ms]) => ms).filter((ms) => ms! < 0)).toEqual([]);
+  expect(nucleo.de("ler_tela").map((d) => d.terminal).sort()).toEqual(["t1", "t3", "t4"]);
+});
+
 test("sem conexão também não: cada leitura chamaria o hc à toa", async () => {
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto(), lado()] }, ler_tela: "" });
   await montar();

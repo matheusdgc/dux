@@ -49,7 +49,8 @@ export function leitorDeTelas(regra: {
   function agendar(l: Leitura) {
     clearTimeout(l.relogio);
     if (!l.alvo || !l.falta || l.lendo || ((regra.repete || l.falhou) && regra.pausado())) return;
-    l.relogio = setTimeout(ler, Math.max(regra.pronta(l.alvo), l.lidaEm + FOLGA) - Date.now(), l, l.alvo);
+    // Nunca negativo: o navegador guarda o prazo em 32 bits, e um muito negativo vira uma espera de dias.
+    l.relogio = setTimeout(ler, Math.max(0, Math.max(regra.pronta(l.alvo), l.lidaEm + FOLGA) - Date.now()), l, l.alvo);
   }
 
   async function ler(l: Leitura, t: Terminal) {

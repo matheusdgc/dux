@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null }, RODANDO = { ...PARADA, rodando: true };
+const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null }, RODANDO = { ...PARADA, rodando: true };
 /** O núcleo guarda o `turn` de antes do reinício. */
 const semStatus = { status: null, turn: 13, created_ms: AGORA - HORA };
 const loja = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", cwd: "C:/projetos/loja", ...semStatus, ...t });
