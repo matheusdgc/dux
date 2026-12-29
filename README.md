@@ -35,7 +35,8 @@ Funciona no Windows 11.
 
 | Versão do app | O que trouxe |
 |---|---|
-| **0.5.0** (atual) | **Trocar o modelo pelo Mapa:** quando o limite de um acaba, um clique põe outro no lugar, e o original volta sozinho |
+| **0.5.1** (atual) | um modelo pausado mais atrás na fila não esconde mais quem assume |
+| 0.5.0 | **Trocar o modelo pelo Mapa:** quando o limite de um acaba, um clique põe outro no lugar, e o original volta sozinho |
 | 0.4.0 | **Mapa do time:** quem trabalha, quem espera você, quem falhou e quem está livre, em todos os times de uma vez |
 | 0.3.0 | **Central:** escrever um pedido a um ou mais líderes e receber cada resposta no cartão dele, com um resumo por tarefa |
 | 0.2.0 | visual novo, menu lateral, pedidos e times numa tela só, um cartão por tarefa com as fases |
