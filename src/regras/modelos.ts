@@ -26,14 +26,14 @@ export interface ModeloNaFila {
 /** `null` no que ainda não foi lido. `agora` em segundos. */
 export interface Sabido { uso: unknown; conferidos: Conferidos | null; modelos: Modelo[] | null; agora: number }
 
-/** `pergunta`: o Herdr para nele antes de abrir qualquer um. Não olha se ele foi removido. */
-function situacao(template: string, { uso, conferidos, agora }: Sabido): { tipo: Tipo; texto: string; pergunta: boolean } {
+function situacao(template: string, { uso, conferidos, agora }: Sabido): { tipo: Tipo; texto: string } {
   const nome = template.replace(/-dev$/, "");
   const listado = modelosDe(uso).find((x) => x.nome === nome);
   const m = listado ?? {};
   const { janelas, cheia, pausada, corte } = janelasDe(m, agora);
+  // O Herdr para nele, na vez dele, até a pessoa escolher.
   const pergunta = !!pausada && cheia.usado < 100 && !((conferidos?.continuar[nome] ?? 0) > agora);
-  const e = (tipo: Tipo, texto: string = tipo) => ({ tipo, texto, pergunta });
+  const e = (tipo: Tipo, texto: string = tipo) => ({ tipo, texto });
 
   const visto = conferidos?.modelos[template];
   if (visto?.existe === false) return e("removido");
@@ -64,11 +64,8 @@ export function filaDe(templates: string[] | null, s: Sabido): ModeloNaFila[] {
   // A ordem do `herdr-delegate`: os perto do limite ficam para o fim.
   const proximo = tentados.find((m) => !perto(m)) ?? tentados.find(perto);
   const abre = proximo?.tipo === "livre" || (!!proximo && perto(proximo) && !!s.conferidos?.modelos[proximo.template]?.login);
-  const alguem = abre && fila[0].tipo !== "livre" && !fila.some((m) => m.pergunta);
-  return fila.map((m) => {
-    const { pergunta: _, ...linha } = m;
-    return { ...linha, assume: alguem && m === proximo };
-  });
+  const alguem = abre && fila[0].tipo !== "livre";
+  return fila.map((m) => ({ ...m, assume: alguem && m === proximo }));
 }
 
 /** Se há um motivo para o Herdr não começar por ele agora. */
@@ -92,12 +89,8 @@ export function depoisDaTroca(fila: ModeloNaFila[]): string {
   const [primeiro, segundo] = fila;
   if (segundo.assume) return `${segundo.nome} assume no lugar do ${primeiro.nome}.${primeiro.tipo === "removido" || primeiro.tipo === "sem login" ? "" : ` O ${primeiro.nome} volta sozinho.`}`;
   const ficou = `${segundo.nome} ficou em 2º`;
-  if (segundo.tipo === "livre") {
-    if (primeiro.tipo === "pausado") return `Quando o Herdr perguntar, a troca sugerida é o ${segundo.nome}.`;
-    const pausado = fila.find((m) => m.tipo === "pausado");
-    return pausado ? `${ficou}. O Herdr pergunta antes de começar, porque o ${pausado.nome} está pausado.` : `${ficou}.`;
-  }
-  if (segundo.tipo === "pausado") return `${ficou}. O Herdr pergunta antes de começar, porque ${primeiro.tipo === "pausado" ? `o ${primeiro.nome} e ele estão pausados` : "ele está pausado"}.`;
+  if (segundo.tipo === "livre") return primeiro.tipo === "pausado" ? `Quando o Herdr perguntar, a troca sugerida é o ${segundo.nome}.` : `${ficou}.`;
+  if (segundo.tipo === "pausado") return `${ficou}. Ele está pausado: na vez dele, o Herdr pergunta antes.`;
   const motivo = segundo.tipo === "sem saber" ? segundo.texto : `está ${segundo.tipo}`;
   const quem = fila.find((m) => m.assume);
   return `${ficou}${motivo && `, mas ${motivo}`}.${quem ? ` Quem assume agora é o ${quem.nome}.` : ""}`;

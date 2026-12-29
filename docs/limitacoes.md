@@ -22,8 +22,8 @@
 ## Nos modelos do Mapa
 
 - A situação dos modelos é relida a cada 5 minutos e ao abrir uma fila. Entre uma leitura e outra, um limite pode acabar sem a tela saber.
-- Se há um modelo pausado em qualquer lugar da fila, o Herdr pergunta antes de começar, mesmo com o primeiro livre. Por isso ninguém aparece com "assume agora" nesse caso.
-- Se um segundo modelo foi cadastrado pelo mesmo comando `codex`, o Codex original some da lista de limites do Herdr. Na fila, ele diz "não deu para saber a cota". Se ele estiver pausado e atrás de um livre, a tela pode dizer "assume agora" e o Herdr perguntar antes.
+- A fila conta com o Dux Herdr de 29/12/2026 ou mais novo, que só pergunta por um pausado na vez dele. Com um mais antigo, a tela pode dizer "assume agora" e o Herdr perguntar antes por um pausado mais atrás.
+- Se um segundo modelo foi cadastrado pelo mesmo comando `codex`, o Codex original some da lista de limites do Herdr. Na fila, ele diz "não deu para saber a cota".
 - Um modelo do OpenRouter cujo limite acabou de voltar pode aparecer livre até 10 minutos antes de o Herdr perceber.
 - Um login feito com o Mapa aberto só aparece ao abrir uma fila ou na leitura seguinte dos limites.
 - A troca vale para a próxima tarefa. Uma tarefa que já está à espera de um modelo continua com a pergunta dela.

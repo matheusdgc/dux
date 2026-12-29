@@ -2,6 +2,13 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.5.1
+
+Um modelo pausado no fim da fila não atrapalha mais quem está livre.
+
+- **"Assume agora" aparece mesmo com um pausado mais atrás.** O Herdr só pergunta por ele quando chega a vez dele.
+- Precisa do Dux Herdr de 29/12/2026 ou mais novo: no painel do Herdr, clique em **Atualizar**.
+
 ## 0.5.0
 
 Acabou o limite de um modelo? Troque o modelo do papel pelo Mapa.

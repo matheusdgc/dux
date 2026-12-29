@@ -149,11 +149,14 @@ describe("quem assume", () => {
     expect(quemAssume([SEM_COTA, semana("claude", 85)])).toEqual(["antigravity-dev"]);
     expect(quemAssume([semana("codex", 85)], { reservas: { codex: 80 } })).toEqual(["claude-dev"]);
   });
-  test("ninguém, com um pausado em qualquer lugar, mesmo removido: o Herdr pergunta antes", () => {
-    expect(quemAssume([SEM_COTA, semana("deepseek", 96)])).toEqual([]);
+  test("ninguém, se é a vez de um pausado: o Herdr pergunta antes. Atrás de um livre, ele não conta", () => {
     expect(quemAssume([semana("codex", 96)])).toEqual([]);
-    expect(quemAssume([SEM_COTA, semana("deepseek", 96)], so("deepseek-dev", REMOVIDO))).toEqual([]);
-    expect(quemAssume([SEM_COTA, semana("deepseek", 96)], { continuar: { deepseek: AGORA + HORA } })).toEqual(["claude-dev"]);
+    expect(quemAssume([SEM_COTA, semana("claude", 96)])).toEqual([]);
+    // O perto do limite vai para o fim: a vez do pausado vem antes.
+    expect(quemAssume([semana("codex", 85), semana("claude", 96)], { reservas: { codex: 80 } }, FILA.slice(0, 2))).toEqual([]);
+    expect(quemAssume([SEM_COTA, semana("deepseek", 96)])).toEqual(["claude-dev"]);
+    expect(quemAssume([semana("codex", 96)], so("codex-dev", REMOVIDO))).toEqual(["claude-dev"]);
+    expect(quemAssume([SEM_COTA, semana("claude", 96)], { continuar: { claude: AGORA + HORA } })).toEqual(["claude-dev"]);
     // Com outra janela no fim, ele não pergunta: pula.
     expect(quemAssume([uso("codex", [["5 horas", 100], ["semana", 96]])])).toEqual(["claude-dev"]);
   });
@@ -207,18 +210,16 @@ describe("o que dizer depois da troca", () => {
     expect(dizer([semana("codex", 96)])).toBe("Quando o Herdr perguntar, a troca sugerida é o Claude.");
     expect(dizer([semana("codex", 96), semana("claude", 100)])).toBe("Claude ficou em 2º, mas está sem cota.");
   });
-  test("um pausado mais atrás", () => {
-    expect(dizer([SEM_COTA, semana("deepseek", 96)])).toBe("Claude ficou em 2º. O Herdr pergunta antes de começar, porque o DeepSeek está pausado.");
+  test("um pausado mais atrás não muda nada", () => {
+    expect(dizer([SEM_COTA, semana("deepseek", 96)])).toBe("Claude assume no lugar do Codex. O Codex volta sozinho.");
+    expect(dizer([semana("deepseek", 96)])).toBe("Claude ficou em 2º.");
   });
   test("o 2º não assume: o motivo, e quem assume", () => {
     expect(dizer([SEM_COTA, semana("claude", 85)])).toBe("Claude ficou em 2º, mas está perto do limite. Quem assume agora é o Antigravity.");
   });
-  test("o 2º pausado: o Herdr pergunta por ele, e pelo 1º, se também está", () => {
-    const porEle = "Claude ficou em 2º. O Herdr pergunta antes de começar, porque ele está pausado.";
-    expect(dizer([SEM_COTA, semana("claude", 96)])).toBe(porEle);
-    // Mesmo com o 1º livre, ele confere a fila inteira antes.
-    expect(dizer([semana("claude", 96)])).toBe(porEle);
-    expect(dizer([semana("codex", 96), semana("claude", 96)])).toBe("Claude ficou em 2º. O Herdr pergunta antes de começar, porque o Codex e ele estão pausados.");
+  test("o 2º pausado: o Herdr pergunta na vez dele, esteja o 1º como estiver", () => {
+    for (const codex of [SEM_COTA, semana("codex", 0), semana("codex", 96)])
+      expect(dizer([codex, semana("claude", 96)])).toBe("Claude ficou em 2º. Ele está pausado: na vez dele, o Herdr pergunta antes.");
   });
   test("sem saber, nenhuma promessa", () => {
     expect(dizer([SEM_COTA], so("claude-dev", SEM_SABER))).toBe("Claude ficou em 2º, mas não deu para conferir o login.");

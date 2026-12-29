@@ -421,14 +421,14 @@ describe("Fazer o mesmo", () => {
     expect(fila().queryByText(/^Em arte/i)).toBeNull();
   });
 
-  test("só se o escolhido está livre, mesmo que outro pausado faça o Herdr perguntar", async () => {
+  test("só se o escolhido está livre, mesmo com outro pausado mais atrás", async () => {
     const { limites } = await montar({ ...COM, usos: [...uso().filter((m) => m.nome !== "claude"), usoDe("claude", "Claude", 100)] });
     await abrir();
     await apertar(usar("Claude"));
     expect(resultado()).toMatch(/^Claude ficou em 2º, mas está sem cota\./);
     expect(soltos()).toEqual(["Fechar", "Desfazer"]);
     await limites([...uso().filter((m) => m.nome !== "antigravity"), usoDe("antigravity", "Antigravity", 96)]);
-    expect(resultado()).toBe("Claude ficou em 2º. O Herdr pergunta antes de começar, porque o Antigravity está pausado.");
+    expect(resultado()).toBe("Claude assume no lugar do Codex. O Codex volta sozinho.");
     expect(oMesmo()).toBeTruthy();
   });
 
