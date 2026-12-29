@@ -20,7 +20,7 @@ O que foi decidido na construção, com o custo se a decisão estiver errada.
 13. **O escolhido vai para o 2º lugar, e não para o 1º.** O original continua na frente e volta sozinho. Custo: para trocar de vez, é preciso usar "Subir".
 14. **O Dux grava no arquivo que o Herdr vai abrir:** o do projeto, se existir; senão, o comum, que vale para todos os times. Custo: trocar um papel comum só num time pede um arquivo de papel nesse projeto.
 15. **"Assume agora" só aparece quando o Herdr abriria aquele modelo.** Quando o Dux não sabe a cota ou o login, ele diz isso. Custo: às vezes a tela não promete, e o modelo assumiria.
-16. **Um pausado só cala o "assume agora" quando é a vez dele** (mudou depois da 0.5.0). Antes, ele calava de qualquer lugar da fila, porque o Herdr conferia a fila inteira antes de abrir. O Herdr passou a conferir cada modelo na vez dele. Custo: com um Dux Herdr antigo, a tela diz "assume agora" e o Herdr pergunta antes.
+16. **Um pausado só cala o "assume agora" quando é a vez dele** (mudou na 0.5.1). Antes, ele calava de qualquer lugar da fila, porque o Herdr conferia a fila inteira antes de abrir. O Herdr passou a conferir cada modelo na vez dele. Custo: com um Dux Herdr antigo, a tela diz "assume agora" e o Herdr pergunta antes.
 17. **"Usar no lugar" também aparece nos modelos parados.** A frase depois diz o motivo, com "Desfazer" ao lado. Custo: um clique que não adianta.
 18. **"Fazer o mesmo" só aparece se o escolhido está livre.** Custo: nos outros casos, troca-se papel por papel.
 19. **O alcance vem antes dos botões, e o modelo de cada papel é sublinhado.** No desenho, o alcance vinha no fim e o modelo parecia texto. Custo: uma linha a mais no alto da fila.

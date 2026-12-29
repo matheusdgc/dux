@@ -4,7 +4,7 @@ O app para acompanhar os seus times de agentes: você escreve um pedido, vê que
 
 ![O Mapa do Dux no tema escuro, com times de exemplo e a fila de modelos do Front aberta](docs/dux.png)
 
-**Versão atual:** 0.5.0. Veja [o que mudou em cada versão](CHANGELOG.md).
+**Versão atual:** 0.5.1. Veja [o que mudou em cada versão](CHANGELOG.md).
 
 ## Instalar
 

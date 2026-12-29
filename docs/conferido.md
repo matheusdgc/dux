@@ -2,6 +2,11 @@
 
 22 a 28/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
 
+## Na 0.5.1
+
+- Os testes da tela, com um pausado na vez dele e mais atrás na fila.
+- A ordem da fila no script do Herdr, em 15 casos com um Herdr falso. Nenhuma tarefa de verdade.
+
 ## Na 0.5.0
 
 Com o app compilado, projetos inventados, um Herdr separado e pastas de papéis temporárias, antes da última leva de ajustes: 20 casos, com o arquivo comparado byte a byte depois de cada clique.
@@ -68,7 +73,7 @@ Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr se
 
 ## Não conferido
 
-- Atualizar da 0.2.0 até a 0.5.0 pelo botão.
+- Atualizar da 0.2.0 até a 0.5.1 pelo botão.
 - Trocar o modelo de um papel de verdade e ver a tarefa seguinte abrir com ele: só com um projeto inventado, sem abrir nenhum agente.
 - A fila de modelos com um leitor de tela de verdade.
 - O Mapa com um leitor de tela de verdade, com uma pasta de rede parada de verdade, e com mais de 5 times.
