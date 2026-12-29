@@ -233,12 +233,12 @@ describe("um relatório que não dá para formatar", () => {
   const cru = () => painel().querySelector("pre")?.textContent;
 
   // O arranjo guardado já traz o relatório: é o que acontece quando o Dux abre de novo.
+  // Uma lista também estoura a pilha, mas só com 2000 níveis, que levam 25 s para ler; a citação estoura em 2 s.
   test.each([
-    ["estoura a pilha do react-markdown", 2000],
-    ["o React desenha, mas derrubaria o WebView2", 60],
-  ])("uma lista funda demais (%s) aparece sem formatação, e os outros blocos seguem", async (_, niveis) => {
+    ["uma citação que estoura a pilha do react-markdown", ">".repeat(4000) + "fim"],
+    ["uma lista que o React desenha, mas derrubaria o WebView2", "- ".repeat(60) + "fim"],
+  ])("um texto fundo demais (%s) aparece sem formatação, e os outros blocos seguem", async (_, fundo) => {
     const registro = vi.spyOn(console, "error").mockImplementation(() => {});
-    const fundo = "- ".repeat(niveis) + "fim";
     const nucleo = await montar(fundo);
     registro.mockRestore();
     expect(cru()).toBe(fundo);
@@ -253,7 +253,7 @@ describe("um relatório que não dá para formatar", () => {
 
   test("acima de 100 KB nem tenta: o texto como ele é, sem nada ativo", async () => {
     const comeco = "# Título <script>1</script> [x](https://exemplo.test/)\n";
-    const grande = (comeco + "\nUma linha comum.\n".repeat(6000)).slice(0, 100 * 1024 + 1);
+    const grande = (comeco + "\n" + "Uma linha comum. ".repeat(6200)).slice(0, 100 * 1024 + 1);
     const nucleo = await montar(grande);
     expect(cru()).toBe(grande);
     expect(painel().textContent).toContain("mais de 100 KB");
@@ -295,7 +295,7 @@ describe("a tentativa fora da tela", () => {
     ["não dá", async (w) => { await w.diz("pronto"); await w.diz(false); }],
     ["um erro ao abrir", (w) => w.quebra()],
     ["um erro no meio", async (w) => { await w.diz("pronto"); await w.quebra(); }],
-    ["mais de 1 s", async (w) => { await w.diz("pronto"); await passar(1_000); }],
+    ["mais de 3 s", async (w) => { await w.diz("pronto"); await passar(3_000); }],
     ["um worker que nunca abre", () => passar(10_000)],
   ])("%s: o texto cru, e o worker encerrado", async (_, acontece) => {
     const { feitos } = await tentando();
@@ -304,11 +304,12 @@ describe("a tentativa fora da tela", () => {
     expect(painel().textContent).toContain("Não deu para formatar este relatório.");
   });
 
-  test("demorar para abrir não conta no prazo do texto", async () => {
+  // Com o computador ocupado, um texto comum passa de 1 s.
+  test("demorar para abrir não conta no prazo do texto, que vai até 3 s", async () => {
     const { feitos } = await tentando();
     await passar(9_000);
     await feitos[0].diz("pronto");
-    await passar(900);
+    await passar(2_900);
     expect(cru()).toBeUndefined();
     await feitos[0].diz(true);
     expect(formatado()).toBe(true);

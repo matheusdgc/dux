@@ -59,7 +59,7 @@ function Anteriores({ rodadas, quem, time }: { rodadas: Rodada[]; quem: string; 
   return (
     <>
       <div className="botoes">
-        <Botao nome={`Rodadas anteriores (${rodadas.length})`} de={`${quem}, ${time}`} quieto icone="relogio" expandido={aberto} aoClicar={() => setAberto(!aberto)} />
+        <Botao nome={`Rodadas anteriores (${rodadas.length})`} de={`${quem}, ${time}`} quieto expandido={aberto} aoClicar={() => setAberto(!aberto)} />
       </div>
       {aberto && (
         <ul className="rodadas">
@@ -69,8 +69,8 @@ function Anteriores({ rodadas, quem, time }: { rodadas: Rodada[]; quem: string; 
               <li key={n}>
                 <p className="menor">Rodada {n}, {horaDe(r, agora)}</p>
                 <div className="botoes">
-                  {pedido && <Botao nome="Pedido" de={de} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: pedido, titulo: `Pedido: ${titulo}`, time })} />}
-                  <Botao nome="Relatório" de={de} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: relatorio, titulo, time })} />
+                  {pedido && <Botao nome="Pedido" de={de} quieto aoClicar={() => abrirBloco("relatorio", { caminho: pedido, titulo: `Pedido: ${titulo}`, time })} />}
+                  <Botao nome="Relatório" de={de} quieto aoClicar={() => abrirBloco("relatorio", { caminho: relatorio, titulo, time })} />
                 </div>
               </li>
             );
@@ -113,8 +113,8 @@ function LinhaDoPapel({ papel: x, run, vivo, time }: { papel: Papel; run: Run; v
           {!x.task && !r && !t && !x.rodadas?.length && <p className="menor">Ainda não foi chamado.</p>}
           {(t || report) && (
             <div className="botoes">
-              {report && <Botao nome="Abrir relatório" de={de} quieto icone="relatorio" aoClicar={() => abrirBloco("relatorio", { caminho: report, titulo: quem, time })} />}
-              {t && <Botao nome="Abrir terminal" de={de} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
+              {report && <Botao nome="Abrir relatório" de={de} quieto aoClicar={() => abrirBloco("relatorio", { caminho: report, titulo: quem, time })} />}
+              {t && <Botao nome="Abrir terminal" de={de} quieto aoClicar={() => abrirBloco("terminal", alvoDe(t))} />}
             </div>
           )}
           {!!x.rodadas?.length && <Anteriores rodadas={x.rodadas} quem={quem} time={time} />}

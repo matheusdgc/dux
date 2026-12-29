@@ -96,26 +96,26 @@ export function Campo({ chave, rotulo, de, aoMudar, aoSair, motivo, foco, pronto
   return (
     <div className="campo">
       <label className="menor" htmlFor={`${id}-texto`}>{rotulo}</label>
-      <textarea
-        ref={campo}
-        id={`${id}-texto`}
-        aria-describedby={id}
-        rows={2}
-        value={texto}
-        readOnly={enviando}
-        onChange={(e) => {
-          setEnviou(false);
-          anotar(chave, { erro: undefined });
-          aoMudar(e.target.value);
-        }}
-        onKeyDown={aoTeclar}
-        onBlur={aoSair}
-      />
-      <div className="enviar">
-        <p className="menor" id={id} hidden={!!recado}>{motivo ?? "Enter envia. Shift+Enter pula uma linha."}</p>
-        <p className="menor" role="status">{recado}</p>
-        <Botao nome="Enviar" de={de} preso={!!motivo || enviando} porque={id} escreve aoClicar={() => void mandar()} />
+      <div className="com-seta">
+        <textarea
+          ref={campo}
+          id={`${id}-texto`}
+          aria-describedby={id}
+          rows={1}
+          value={texto}
+          readOnly={enviando}
+          onChange={(e) => {
+            setEnviou(false);
+            anotar(chave, { erro: undefined });
+            aoMudar(e.target.value);
+          }}
+          onKeyDown={aoTeclar}
+          onBlur={aoSair}
+        />
+        <Botao nome="Enviar" de={de} preso={!!motivo || enviando} porque={id} escreve principal icone="envia" aoClicar={() => void mandar()} />
       </div>
+      <p className="menor" id={id} hidden={!!recado}>{motivo ?? "Enter envia. Shift+Enter pula uma linha."}</p>
+      <p className="menor" role="status">{recado}</p>
       {erro && <Aviso titulo="Não deu para enviar. O texto continua aqui." erro={erro} />}
     </div>
   );

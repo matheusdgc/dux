@@ -3,13 +3,6 @@
   position: relative;
 }
 
-/* Uma coluna só, na ordem em que se lê. */
-.central > * {
-  box-sizing: border-box;
-  margin-inline: auto;
-  max-width: calc(52rem * var(--tamanho));
-}
-
 /* Escrever. */
 .escrever {
   margin-bottom: var(--e3);
@@ -33,47 +26,45 @@
   margin-bottom: calc(var(--e1) / 2);
 }
 
-.campo textarea {
+/* O contorno e o anel são da caixa: a seta fica dentro dela. */
+.com-seta {
+  align-items: end;
   background: var(--campo);
   border: var(--traco) solid var(--borda);
   border-radius: var(--canto);
+  display: flex;
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.com-seta:has(textarea:focus-visible) {
+  outline: var(--anel) solid var(--tinta);
+  outline-offset: var(--anel-fora);
+}
+
+.com-seta > button {
+  flex: none;
+  margin: var(--e1);
+}
+
+.com-seta > textarea {
+  background: none;
+  border: 0;
   box-sizing: border-box;
   color: var(--tinta);
-  display: block;
   /* Cresce com o texto, até um ponto em que o botão ainda se vê. */
   field-sizing: content;
+  flex: 1;
   font: inherit;
   max-height: 12lh;
-  min-height: calc(2lh + 2 * var(--e1));
-  padding: var(--e1) var(--e2);
-  resize: none;
-  width: 100%;
-}
-
-.campo textarea:read-only {
-  color: var(--tinta-2);
-}
-
-/* O botão fica no lugar dele, com qualquer texto ao lado. */
-.enviar {
-  align-items: start;
-  display: flex;
-  gap: var(--e1) var(--e2);
-  margin-top: var(--e1);
-}
-
-.enviar > p {
-  flex: 1;
   min-width: 0;
+  outline: none;
+  /* Com uma linha só, o texto fica na altura da seta. */
+  padding: calc(var(--e1) + (var(--controle) - 1lh) / 2) 0 calc(var(--e1) + (var(--controle) - 1lh) / 2) var(--e2);
+  resize: none;
 }
 
-.enviar > [role="status"]:empty {
-  display: none;
-}
-
-.enviar > button {
-  flex: none;
-  margin-inline-start: auto;
+.com-seta > textarea:read-only {
+  color: var(--tinta-2);
 }
 
 /* A linha do que acabou de acontecer, embaixo do que rola. */
@@ -89,7 +80,7 @@
   min-height: 0;
 }
 
-/* O lugar da barra de rolagem, haja ou não: a linha e os cartões começam no mesmo ponto. */
+/* O lugar da barra de rolagem, haja ou não: a linha e os pedidos terminam no mesmo ponto. */
 .com-situacao > :is(.bloco, .situacao) {
   scrollbar-gutter: stable;
 }
@@ -97,9 +88,8 @@
 .situacao {
   display: grid;
   font-size: var(--t-detalhe);
-  /* A mesma coluna dos cartões. */
-  grid-template-columns: minmax(0, calc(52rem * var(--tamanho)));
-  justify-content: center;
+  /* A mesma coluna dos pedidos. */
+  grid-template-columns: minmax(0, calc(53.75rem * var(--tamanho)));
   margin: 0;
   overflow: hidden;
 }
@@ -132,10 +122,13 @@
   margin-top: var(--e2);
 }
 
-/* Os cartões. */
-.cartoes {
+/* Os pedidos. */
+.do-pedido {
+  border-top: var(--traco) solid var(--linha);
   display: grid;
-  gap: var(--e2);
+  gap: var(--e1);
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--e3);
 }
 
 .central .cartoes ~ p,
@@ -143,8 +136,8 @@
   margin-block: var(--e3) var(--e1);
 }
 
-/* Só o alto do cartão abre: embaixo há texto para ler e outros botões. */
-.do-pedido .alto {
+/* Só o alto do pedido abre: embaixo há texto para ler e outros botões. */
+.do-pedido > .alto {
   position: relative;
 }
 
@@ -157,19 +150,35 @@
   max-width: min(100%, 70ch);
 }
 
-/* "Mostrar tudo", alinhado com o texto que ele abre. 8px: a folga de um botão quieto, igual em todo espaço. */
-.do-pedido .rodape > button {
-  margin-inline-start: calc(-8px - var(--traco));
+/* Uma tarefa: o ícone do estado, o nome e o estado; embaixo do nome, o que é dela. */
+.tarefa-do-pedido {
+  display: grid;
+  gap: calc(var(--e1) / 2);
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: calc(var(--e1) / 2);
 }
 
-/* Um nível abaixo do pedido. */
-.bloco .tarefa-do-pedido h4 {
-  font-size: var(--t-menu);
-  font-weight: var(--peso-forte);
+.tarefa-do-pedido > .alto {
+  align-items: baseline;
+  justify-content: start;
+  padding-inline-start: calc(var(--icone) + var(--e1));
 }
 
-.tarefa-do-pedido + .tarefa-do-pedido {
-  margin-top: var(--e2);
+/* Ao lado do nome, e não numa linha só dele, também num bloco estreito. */
+.tarefa-do-pedido > .alto > .lugar-do-icone {
+  margin-inline-start: calc(-1 * (var(--icone) + var(--e1)));
+}
+
+.bloco .tarefa-do-pedido > .alto > h4 {
+  flex: 0 1 auto;
+  font-weight: inherit;
+  max-width: 100%;
+  /* Os estados de uma tarefa e outra ficam um embaixo do outro. */
+  min-width: min(12rem * var(--tamanho), 60%);
+}
+
+.tarefa-do-pedido > :not(.alto) {
+  margin-inline-start: calc(var(--icone) + var(--e1));
 }
 
 .bloco .tarefa-do-pedido h4 > button {
@@ -177,6 +186,8 @@
   font-size: inherit;
   font-weight: inherit;
   margin-inline-start: calc(-1 * var(--e1) - var(--traco));
+  /* A parte que passa para fora não conta na largura do nome. */
+  max-width: calc(100% + 2 * (var(--e1) + var(--traco)));
   padding-inline: var(--e1);
 }
 
@@ -184,14 +195,13 @@
   background: none;
 }
 
-/* O cartão já dá a folga dos lados. */
+/* O pedido já dá a folga dos lados. */
 .tarefa-do-pedido :is(.trecho, .papeis > li, .parte > :not(.papeis)) {
   margin-inline: 0;
 }
 
 /* O nome do líder leva a linha, e o que é dele fica junto no fim. */
-.parte-do-lider > .alto,
-.tarefa-do-pedido > .alto {
+.parte-do-lider > .alto {
   align-items: center;
 }
 
@@ -200,20 +210,12 @@
 }
 
 .parte-do-lider,
-.tarefa-do-pedido,
 .recusada,
 .conversa,
 .conversa > li {
   display: grid;
   gap: var(--e1);
   grid-template-columns: minmax(0, 1fr);
-}
-
-.parte-do-lider,
-.conversa,
-.conversa > li + li {
-  border-top: var(--traco) solid var(--linha);
-  padding-top: var(--e1);
 }
 
 .parte-do-lider .menor b,

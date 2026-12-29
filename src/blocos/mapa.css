@@ -19,29 +19,27 @@
   font-weight: 400;
 }
 
-/* A cor da linha de uma etapa, da caixa e do ícone de um papel: `--borda` para quem aguarda, entregou ou está parado. */
-.mapa [data-estado] {
-  --cor: var(--borda);
+/* Uma faixa por líder. */
+.mapa > .time {
+  border-top: var(--traco) solid var(--linha);
+  margin-top: 0;
+  padding-block: var(--e3);
 }
 
-.mapa [data-estado="esperando você"] {
-  --cor: var(--espera);
+.mapa .nome-time {
+  align-items: baseline;
 }
 
-.mapa [data-estado="trabalhando"] {
-  --cor: var(--roda);
-}
-
-.mapa [data-estado="falhou"] {
-  --cor: var(--ruim);
-}
-
-/* Contorno por dentro, e não borda: na linha que quebra, ela empurraria as etapas. */
-.mapa .nome-time > .estado[data-estado="esperando você"] {
+/* Quem espera a pessoa é o único com contorno. Por fora, e não borda: ele não tira nada do lugar. */
+.mapa .nome-time > .estado[data-estado="esperando você"],
+.elenco > [data-estado="esperando você"] {
   border-radius: var(--canto-menor);
-  outline: var(--anel) solid var(--espera);
-  outline-offset: calc(-1 * var(--anel));
-  padding-inline: calc(var(--ponto) + var(--traco));
+  outline: var(--traco) solid var(--espera);
+  outline-offset: calc(var(--e1) / 2);
+}
+
+.mapa .nome-time > .estado[data-estado="esperando você"] {
+  margin-inline: calc(var(--e1) / 2);
 }
 
 .mapa .time > p {
@@ -50,11 +48,11 @@
 
 /* Uma conta, e não um `@container`, porque o limite depende de quantas etapas são. */
 .etapas {
-  --vaos: calc((var(--etapas) - 1) * var(--e2));
+  --vaos: calc((var(--etapas) - 1) * var(--e3));
   --coluna: calc((100% - var(--vaos)) / var(--etapas) - 1px);
   --falta: calc(var(--etapas) * 130px * var(--tamanho) + var(--vaos) - 100%);
   display: grid;
-  gap: var(--e2);
+  gap: var(--e3);
   grid-template-columns: repeat(auto-fill, minmax(clamp(var(--coluna), var(--falta) * 999, 100%), 1fr));
 }
 
@@ -63,72 +61,76 @@
   container: etapa / inline-size;
 }
 
-.etapas > li {
-  border-top: var(--anel) solid var(--cor);
-  padding-top: calc(var(--e1) / 2);
-  transition: border-color var(--fase);
-}
-
 .etapas h3 {
   color: var(--tinta-2);
   font-size: var(--t-detalhe);
-  margin-bottom: calc(var(--e1) / 2);
-}
-
-.etapas > li:is([data-estado="esperando você"], [data-estado="trabalhando"]) > h3 {
-  color: var(--tinta);
+  margin-bottom: var(--e2);
 }
 
 .elenco {
+  display: grid;
+  gap: var(--e2);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Quem entregou ou está parado fica quieto. O nome vem depois do lugar do ícone, e o resto, embaixo do nome. */
+.elenco > li {
+  color: var(--tinta-2);
+  display: grid;
+  font-size: var(--t-detalhe);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.elenco > .caixa {
+  color: var(--tinta);
+}
+
+.elenco > li > :not(.nome, :first-child) {
+  margin-inline-start: calc(var(--icone) + var(--e1));
+}
+
+.bloco .elenco > li > :first-child {
   align-items: start;
   display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--e1) / 2) var(--e2);
+  font-size: var(--t-menu);
+  gap: var(--e1);
 }
 
-/* Parado e entregue: só o nome, pequeno, e o modelo. */
-.elenco > li {
-  border: var(--traco) solid transparent;
-  border-radius: var(--canto-menor);
-  color: var(--tinta-2);
-  display: flex;
-  flex-direction: column;
-  font-size: var(--t-detalhe);
-  margin-inline: calc(-1 * var(--traco));
-  min-width: 0;
-  transition: background-color var(--fase), border-color var(--fase);
+.elenco > :is([data-estado="esperando você"], [data-estado="trabalhando"], [data-estado="falhou"]) > :first-child {
+  font-weight: var(--peso-forte);
 }
 
-.elenco > li:not(.caixa) > p {
-  align-items: center;
-  display: flex;
-  gap: calc(var(--e1) / 2);
-}
-
-.elenco > [data-estado="entregou"] {
-  color: var(--ok);
-}
-
-/* O modelo do papel: o texto alinha com o nome, e o fundo do mouse passa para fora. */
-.bloco .elenco button[data-tipo] {
-  align-self: start;
-  font-size: var(--t-detalhe);
-  margin-inline-start: calc(var(--e1) / -2 - var(--traco));
+/* Os botões de um papel: o texto alinha com o que está em cima, e o fundo do mouse passa para fora. */
+.bloco .elenco button[data-quieto] {
+  --folga: calc(var(--e1) / 2 + var(--traco));
+  justify-self: start;
+  margin-inline-start: calc(-1 * var(--folga));
   /* A parte que passa para fora não conta na largura do papel. */
-  max-width: calc(100% + var(--e1) / 2 + var(--traco));
+  max-width: calc(100% + var(--folga));
   min-height: 24px;
+  /* Por fora, o anel cobriria o texto de baixo. */
+  outline-offset: calc(-1 * var(--anel));
   padding: 0 calc(var(--e1) / 2);
-  /* Sem ele, o botão parece só um texto. */
+}
+
+.bloco .elenco > li > button[data-quieto]:not(:first-child) {
+  margin-inline-start: calc(var(--icone) + var(--e1) - var(--folga));
+  max-width: calc(100% - var(--icone) - var(--e1) + var(--folga));
+}
+
+.bloco .elenco button[data-quieto]:not(:first-child),
+.bloco .elenco li button[data-quieto] {
+  font-size: var(--t-detalhe);
+}
+
+/* Sem o sublinhado, o botão do modelo parece só um texto. */
+.elenco button[data-tipo] {
   text-decoration: underline var(--borda);
   text-underline-offset: 3px;
 }
 
 .bloco .elenco button[data-tipo][aria-expanded="true"] {
   background: var(--sobre);
-}
-
-.bloco .elenco > .caixa > button[data-tipo] {
-  margin-inline-start: 0;
 }
 
 /* O Herdr perguntaria, ou o deixaria para o fim. */
@@ -143,68 +145,13 @@
   color: var(--ruim);
 }
 
-.elenco > .caixa {
-  align-items: stretch;
-  border-color: var(--cor);
+.bloco .caixa button[data-quieto]:not([data-tipo], :hover) {
   color: var(--tinta);
-  flex: 1 1 calc(10rem * var(--tamanho));
-  flex-direction: column;
-  gap: 0;
-  margin-inline: 0;
-  max-width: calc(16rem * var(--tamanho));
-  padding: calc(var(--e1) / 2);
-}
-
-/* Dobra o contorno sem mexer em nada. */
-.elenco > .caixa[data-estado="esperando você"] {
-  outline: var(--traco) solid var(--cor);
-}
-
-/* Numa coluna em que não cabem duas, a caixa é da largura dela. */
-@container etapa (width < 23em) {
-  .elenco > .caixa {
-    flex-basis: 100%;
-    max-width: none;
-  }
-}
-
-.bloco .caixa button[data-quieto],
-.caixa p {
-  border: var(--traco) solid transparent;
-  font-size: var(--t-detalhe);
-  padding-inline: calc(var(--e1) / 2);
-}
-
-.bloco .caixa > :is(button:first-child, .nome) {
-  align-items: center;
-  color: var(--tinta);
-  display: flex;
-  font-size: var(--t-menu);
-  font-weight: var(--peso-forte);
-  gap: calc(var(--e1) / 2);
-}
-
-.bloco .caixa li > button {
-  color: var(--tinta);
-  width: 100%;
-}
-
-/* Por fora, o anel cobriria o texto de baixo. */
-.caixa button {
-  outline-offset: calc(-1 * var(--anel));
 }
 
 /* Cada tarefa junto do estado dela, e longe da próxima. */
-.caixa li > button + p {
-  margin-top: calc(var(--e1) / -2);
-}
-
 .caixa li + li {
   margin-top: calc(var(--e1) / 2);
-}
-
-.caixa > :is(button, .nome) > .icone {
-  color: var(--cor);
 }
 
 .mapa .cortado {
@@ -224,10 +171,9 @@
 }
 
 .bloco .fila {
-  border: var(--traco) solid var(--linha);
-  border-radius: var(--canto-menor);
+  border-block: var(--traco) solid var(--linha);
   margin-top: var(--e2);
-  padding: var(--e1) var(--e2) var(--e2);
+  padding-block: var(--e1) var(--e2);
 }
 
 .fila > .cabecalho {
@@ -261,7 +207,6 @@
 .fila > :is(ol, ul) {
   display: grid;
   grid-template-columns: auto fit-content(14rem) 1fr auto;
-  margin-inline: calc(var(--e1) / -2);
   max-width: calc(50rem * var(--tamanho));
 }
 
@@ -279,7 +224,6 @@
   min-height: calc(var(--controle) + var(--e1) / 2);
   /* O anel cabe na folga entre uma linha e outra. */
   outline-offset: 0;
-  padding-inline: calc(var(--e1) / 2);
 }
 
 .fila li + li {

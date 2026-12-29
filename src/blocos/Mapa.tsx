@@ -6,15 +6,14 @@ import { useModelos } from "../estado/useModelos";
 import { usePapeisDosTimes } from "../estado/usePapeisDosTimes";
 import { ha } from "../regras/datas";
 import { pastaDe } from "../regras/espera";
-import { mapa, type Etapa, type EstadoNoMapa, type Faixa, type Linha, type PapelNoMapa } from "../regras/mapa";
+import { mapa, type Etapa, type Faixa, type Linha, type PapelNoMapa } from "../regras/mapa";
 import { filaDe, semRepetir, temMotivo } from "../regras/modelos";
 import { leaderType } from "../regras/painel";
 import type { PapelDoTime } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, lerDeNovo, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, IconeDoEstado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { chavesDaFila, FilaDoPapel } from "./FilaDoPapel";
-import { Icone, type NomeDoIcone } from "./Icone";
 import "./mapa.css";
 import { alvoDe } from "./registro";
 import { useIrALinha } from "./Times";
@@ -22,8 +21,6 @@ import { useIrALinha } from "./Times";
 /** Quantas tarefas de um papel aparecem antes do "e mais". */
 const LINHAS = 3;
 const SEM_TIME = "Time não identificado";
-
-const ICONES: Partial<Record<EstadoNoMapa, NomeDoIcone>> = { "esperando você": "atencao", trabalhando: "seta", falhou: "erro", entregou: "certo" };
 
 function Situacao({ estado, motivo, desde }: Linha) {
   const { agora } = useDux();
@@ -59,10 +56,9 @@ function Papel({ nome, estado, linhas, time, doTime, modelos }: Omit<PapelNoMapa
   const irAosPedidos = useIrAosPedidos();
   const irALinha = useIrALinha();
   const [todas, setTodas] = useState(false);
-  const icone = ICONES[estado];
-  const rotulo = <>{icone && <Icone nome={icone} />}{nome}</>;
+  const rotulo = <><span className="lugar-do-icone"><IconeDoEstado estado={estado} /></span>{nome}</>;
   const modelo = doTime && modelos && <BotaoDoModelo papel={doTime} time={time} {...modelos} />;
-  if (!linhas.length) return <li data-estado={estado}><p>{rotulo}<span className="so-leitor">, {estado}</span></p>{modelo}</li>;
+  if (!linhas.length) return <li data-estado={estado}><p className="nome">{rotulo}<span className="so-leitor">, {estado}</span></p>{modelo}</li>;
 
   const abre = (l: Linha) => l.pedido || l.terminal;
   // A primeira linha pode ser a de uma falha, e a caixa ter a cor de quem trabalha.
@@ -116,7 +112,7 @@ function EtapaDaFaixa({ nome, estado, papeis, time, modelos }: Etapa & { time: s
 }
 
 /** `leitura`: a da lista de papéis deste time. */
-function FaixaDoTime({ chave, nome, terminal, lider, estado, pedido, etapas, avulsos, resumo, erro, leitura, reler, modelos, fila }: Faixa & { leitura: "lendo" | "lida" | "falhou"; reler(): void; modelos: Modelos; fila: ReactNode }) {
+function FaixaDoTime({ chave, nome, pasta, terminal, lider, estado, pedido, etapas, avulsos, resumo, erro, leitura, reler, modelos, fila }: Faixa & { leitura: "lendo" | "lida" | "falhou"; reler(): void; modelos: Modelos; fila: ReactNode }) {
   const { abrirBloco } = useArranjo();
   const irAosPedidos = useIrAosPedidos();
   const id = useId();
@@ -128,14 +124,15 @@ function FaixaDoTime({ chave, nome, terminal, lider, estado, pedido, etapas, avu
   return (
     <section className="time" data-chave={chave} tabIndex={-1} aria-labelledby={id}>
       <div className="cabecalho">
+        <LetraDoProjeto pasta={pasta} nome={nome} />
         <div className="nome-time">
           <h2 id={id}>{nome}{terminal && <small>, {terminal}</small>}</h2>
-          {lider && <span className="menor">líder</span>}
+          {lider && <span className="so-leitor">líder</span>}
           <Estado texto={estado} />
           {resumo && <p className="menor">{resumo}</p>}
         </div>
         {pedido ? <Botao nome="Ver o que ele espera" de={time} aoClicar={() => irAosPedidos(pedido)} />
-          : lider && <Botao nome="Abrir terminal" de={time} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
+          : lider && <Botao nome="Abrir terminal" de={time} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
       </div>
       {erro && <Aviso titulo="Não deu para ler os papéis deste time" erro={erro} tentar={reler} />}
       {leitura === "lendo" && <p className="menor">Lendo os papéis…</p>}

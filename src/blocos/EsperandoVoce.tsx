@@ -3,12 +3,12 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { useDux, type Dux } from "../estado/useDux";
 import { ha, proxima } from "../regras/datas";
-import { idDoPedido, mensagemDe, nomeDaTarefa, nomeDoModelo, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
+import { idDoPedido, mensagemDe, nomeDaTarefa, nomeDoModelo, pastaDe, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
 import { rotuloDoModelo } from "../regras/limites";
-import { donoDaSegurada } from "../regras/times";
+import { donoDaSegurada, runDaSegurada } from "../regras/times";
 import type { Modelo } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, lerDeNovo, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
 import { alvoDe, BLOCOS } from "./registro";
 import { useIrALinha } from "./Times";
 
@@ -85,6 +85,7 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
   const adiado = dux.adiados.includes(item), resposta = dux.respostas[idDoPedido(item)], preso = !!resposta?.preso;
   const dono = p && donoDaSegurada(p.terminal, dux.runs ?? [], dux.terminais ?? [], dux.ctx);
   const time = dono?.time ?? item.time, tarefa = dono?.tarefa ?? nomeDaTarefa(item, dux.runs ?? []);
+  const run = p && runDaSegurada(p.terminal, dux.runs ?? []), pasta = t ? pastaDe(t) : run && (run.project || run.folder);
   const de = [item.papel ? `${item.papel}, ${tarefa}` : item.titulo, time].filter(Boolean).join(", ");
 
   const mandar = (comando: string, dados: InvokeArgs) => dux.escrever(item, () =>
@@ -111,9 +112,11 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
       }}
     >
       <div className="quem">
-        <Estado texto={adiado ? "Para depois" : "Esperando você"} />
+        {!naTarefa && time && pasta !== undefined && <LetraDoProjeto pasta={pasta} nome={time} />}
+        {/* Fora da tarefa, o bloco inteiro é de quem espera. */}
+        {(naTarefa || adiado) && <Estado texto={adiado ? "Para depois" : "Esperando você"} />}
         <h3 className="menor">{(naTarefa ? [comComplemento && tarefa, item.papel ?? item.titulo] : [time, tarefa ?? item.titulo, item.papel]).filter(Boolean).join(", ")}</h3>
-        {inicio !== null && <p className="menor">{ha(dux.agora - inicio)}</p>}
+        {inicio !== null && <p className="menor hora">{ha(dux.agora - inicio)}</p>}
       </div>
       <p className="pergunta">{motivoInteiro(item)}</p>
       {/* Um pedido novo troca os botões: um clique começado no velho não vale para ele. */}
@@ -122,8 +125,8 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
         {item.tipo === "pergunta" && item.opcoes.map((rotulo, i) => (
           <Botao key={i} nome={rotulo} de={de} preso={preso} escreve principal={RECOMENDADA.test(rotulo)} aoClicar={() => responder(i + 1, rotulo)} />
         ))}
-        {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} quieto icone="terminal" aoClicar={abrir} />}
-        {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={de} escreve quieto icone={adiado ? undefined : "relogio"} aoClicar={adiar} />}
+        {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} quieto={item.tipo !== "permissao"} aoClicar={abrir} />}
+        {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={de} escreve quieto aoClicar={adiar} />}
         {p && p.tipo !== "sem-modelo" && (
           <>
             <Botao nome={p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar"} de={de} preso={preso} escreve aoClicar={() => escolher("continuar")} />
@@ -327,7 +330,7 @@ export function EsperandoVoce({ api }: Pick<IDockviewPanelProps, "api">) {
 
   return (
     <>
-      <div className="bloco" {...foco} onClickCapture={aoClicar}>
+      <div className="bloco coluna" {...foco} onClickCapture={aoClicar}>
         {dux.erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={dux.erro} />}
         {dux.conexao?.ok === false && (
           <>

@@ -2,8 +2,7 @@ import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
-import { DuxProvider, useDux, useTimes } from "../estado/useDux";
-import { papeisDe } from "../regras/papeis";
+import { DuxProvider, useTimes } from "../estado/useDux";
 import { nomeDoRun } from "../regras/times";
 import type { Run, Terminal } from "../tipos";
 import { Fases } from "./Fases";
@@ -14,13 +13,12 @@ beforeEach(() => void vi.useFakeTimers({ now: AGORA }));
 const cto = terminal({ address: "t1", name: "cto-loja", template: "cto", status: "working" });
 const doCto = { cto: { address: "t1", name: "cto-loja" } };
 const pronta = run({ run: "vitrine", grupo: "vitrine", objetivo: "Trocar a vitrine", mtime: SEG - 7200, roles: [entregou("back")], ...doCto });
-const falhou = run({ run: "login", grupo: "login", objetivo: "Arrumar o login", mtime: SEG - 300, roles: [entregou("qa", { label: "QA", phase: "Revisão", verdict: "REPROVADO" })], ...doCto });
 
-/** A linha de fases de cada tarefa, com os mesmos papéis que a Central lhe dá. */
+/** A linha de fases de cada tarefa, como na Central. */
 function Todas() {
-  const { terminais } = useDux(), times = useTimes();
+  const times = useTimes();
   return times?.flatMap((t) => t.cartoes).map((c) => (
-    <section key={c.chave} aria-label={nomeDoRun(c.runs[0])}><Fases papeis={papeisDe(c.runs, terminais ?? [])} atual={c.runs.reduce((a, b) => (b.mtime > a.mtime ? b : a))} /></section>
+    <section key={c.chave} aria-label={nomeDoRun(c.runs[0])}><Fases run={c.runs[0]} /></section>
   ));
 }
 async function montar({ runs, terminais = [cto] }: { runs: Run[]; terminais?: Terminal[] }) {
@@ -69,19 +67,6 @@ describe("a linha de fases", () => {
     expect(fases("Trocar a vitrine")).toEqual(["ok: Back, entregou", "espera: Front, esperando você"]);
   });
 
-  test("de todos os runs do cartão, sem repetir papel: vale o do mais novo", async () => {
-    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [papel("front"), papel("qa", qa)] });
-    const base = com(entregou("front"), entregou("po", { label: "PO", phase: "Produto" }));
-    await montar({ runs: [base, fotos], terminais: [cto, vivo("front", "working", "vitrine-fotos")] });
-    expect(fases("Trocar a vitrine")).toEqual(["ok: PO, entregou", "roda: Front, trabalhando", "falta: QA, sem relatório"]);
-  });
-
-  test("quem ainda trabalha na parte antiga aparece trabalhando, mesmo já tendo entregado na nova", async () => {
-    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [entregou("front")] });
-    await montar({ runs: [com(papel("front")), fotos], terminais: [cto, vivo("front", "working")] });
-    expect(fases("Trocar a vitrine")).toEqual(["roda: Front, trabalhando"]);
-  });
-
   test("duas tarefas de mesmo nome em projetos diferentes: o papel acende só na do líder que o abriu", async () => {
     const PADARIA = "C:/projetos/padaria";
     const daLoja = com(papel("front"));
@@ -90,20 +75,6 @@ describe("a linha de fases", () => {
     await montar({ runs: [daLoja, daPadaria], terminais: [cto, outroCto, { ...vivo("front", "working"), parent: "t9", cwd: PADARIA }] });
     expect(fases("Trocar o balcão")).toEqual(["roda: Front, trabalhando"]);
     expect(fases("Trocar a vitrine")).toEqual(["ruim: Front, parou sem entregar"]);
-  });
-
-  test("quem parou numa tarefa mais velha que a do estado do cartão não aparece como falha de agora", async () => {
-    const fotos = run({ ...pronta, run: "vitrine-fotos", dir: "f", mtime: SEG - 100, roles: [entregou("back")] });
-    await montar({ runs: [com(entregou("back"), papel("qa", qa)), fotos] });
-    expect(fases("Trocar a vitrine")).toEqual(["ok: Back, entregou", "falta: QA, rodada anterior"]);
-  });
-
-  test("a falha de uma parte antiga não é a de agora, também com alguém dela esperando a pessoa", async () => {
-    const antiga = run({ ...falhou, roles: [papel("front"), ...falhou.roles] });
-    const nova = run({ ...falhou, run: "login-fotos", mtime: SEG - 100, roles: [papel("back")] });
-    const terminais = [cto, terminal({ address: "t2", name: "login-front-claude", status: "blocked" }), terminal({ address: "t3", name: "login-fotos-back-claude", status: "working" })];
-    await montar({ runs: [nova, antiga], terminais });
-    expect(fases("Arrumar o login")).toEqual(["roda: Back, trabalhando", "espera: Front, esperando você", "falta: QA, rodada anterior"]);
   });
 
   test("o estado de cada fase não depende da cor: um ícone por estado e o nome dele com o mouse em cima", async () => {

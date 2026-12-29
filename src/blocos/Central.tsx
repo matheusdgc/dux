@@ -44,7 +44,7 @@ export function Central() {
 
   return (
     <div className="com-situacao">
-      <div className="bloco central" {...foco} onClickCapture={aoClicar}>
+      <div className="bloco coluna central" {...foco} onClickCapture={aoClicar}>
         {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
         {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
         {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}

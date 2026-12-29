@@ -20,14 +20,14 @@ export function Botao({ nome, de, preso, porque, escreve, principal, quieto, ico
   principal?: boolean;
   /** Sem fundo nem contorno: abre ou adia, e pesa menos que o que está em volta. */
   quieto?: boolean;
+  /** No lugar do texto, que só leitores de tela e o mouse em cima dizem: um botão com texto não tem ícone. */
   icone?: NomeDoIcone;
   expandido?: boolean;
   aoClicar(): void;
 }) {
   return (
-    <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-describedby={porque} aria-expanded={expandido} data-escreve={escreve} data-principal={principal || undefined} data-quieto={quieto} onClick={() => preso || aoClicar()}>
-      {icone && <Icone nome={icone} />}
-      {nome}
+    <button type="button" aria-label={`${nome}: ${de}`} title={icone && nome} aria-disabled={preso} aria-describedby={porque} aria-expanded={expandido} data-escreve={escreve} data-principal={principal || undefined} data-quieto={quieto || undefined} data-so-icone={icone && true} onClick={() => preso || aoClicar()}>
+      {icone ? <Icone nome={icone} /> : nome}
     </button>
   );
 }

@@ -3,7 +3,6 @@ import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { ha, quando } from "../regras/datas";
 import { norm, roleLabel } from "../regras/painel";
-import { papeisDe } from "../regras/papeis";
 import { grupoDe, semCodigo, situacaoDaTarefa, vivoDe, type CartaoPedido as Cartao, type ParteDoLider } from "../regras/pedidos";
 import { corrido, retornos } from "../regras/retornos";
 import { nomeDoRun } from "../regras/times";
@@ -11,7 +10,7 @@ import type { ItemEspera } from "../regras/espera";
 import { faltaResumo, vivosDoRun } from "../regras/tarefas";
 import type { Copia, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, IconeDoEstado, Novo, SEM_CONEXAO } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { useIrAosPedidos } from "./EsperandoVoce";
 import { Fases } from "./Fases";
@@ -66,10 +65,11 @@ function Tarefa({ run, chave, time, lider, acima, dito, abre, sozinha }: {
   return (
     <div className="tarefa-do-pedido">
       <div className="alto">
+        <span className="lugar-do-icone"><IconeDoEstado estado={estado} /></span>
         <h4>{abre ? <button type="button" aria-expanded={aberta} onClick={() => abrirCartao(chave, !aberta)}>{nome}</button> : nome}</h4>
         {estado !== acima && <Estado texto={estado} />}
       </div>
-      <Fases papeis={papeisDe([run], run.archived ? [] : terminais ?? [])} atual={run} />
+      <Fases run={run} />
       {motivo && motivo !== dito && <p>{motivo}</p>}
       {aberta ? <TarefaAberta run={run} time={time} lider={lider} /> : (
         <>
@@ -152,7 +152,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
           {!lider && conexao?.ok && ", não achei este líder aberto"}
         </p>
         {varios && <Estado texto={estado} />}
-        {varios && lider && <Botao nome="Terminal" de={de} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
+        {varios && lider && <Botao nome="Terminal" de={de} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
       </div>
       {dito && <p className={estado === "Esperando você" ? "pergunta" : undefined}>{dito}</p>}
       {recusadas.map((m, i) => (
@@ -274,38 +274,34 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
   }
 
   return (
-    <li className="tarefa do-pedido" data-chave={id} data-pedido={id} tabIndex={-1}>
-      <div className="linha">
-        <div className="alto">
-          <h3><button type="button" aria-expanded={aberto} onClick={alternar}>{aberto ? <span className="fala">{texto}</span> : <span ref={medir} className="cortado">{comeco(texto)}</span>}</button></h3>
-          <Estado texto={cartao.estado} />
-        </div>
-        {aberto && <Conversa pedido={pedido} partes={partes} />}
-        {partes.map((parte) => <Parte key={parte.destino.codigo} cartao={cartao} parte={parte} aberto={aberto} seguido={seguido} titulo={titulo} semConexao={motivo} />)}
-        {falando && (
-          <Campo
-            chave={id}
-            rotulo={`Mensagem para ${new Intl.ListFormat("pt-BR").format((abertas.length ? abertas : partes).map((p) => nomeDe(p, partes)))}`}
-            de={titulo}
-            aoMudar={(texto) => anotar(id, { texto })}
-            motivo={semQuem ?? (fala.trim() ? undefined : "Escreva a mensagem.")}
-            foco={pediu}
-            enviar={falar}
-          />
-        )}
-        {erro && <Aviso titulo={concluido ? "Não deu para desfazer" : "Não deu para concluir"} erro={erro} />}
-        <div className="rodape">
-          {temMais && <Botao nome={aberto ? "Mostrar menos" : "Mostrar tudo"} de={titulo} quieto expandido={aberto} aoClicar={alternar} />}
-          {semQuem && <p className="menor" id={motivo}>{semQuem}</p>}
-          <div className="botoes">
-            <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} aoClicar={() => { setPediu(true); anotar(id, { falando: !falando }); }} />
-            {partes.length === 1 && abertas.map(({ destino, lider }) => (
-              <Botao key={destino.codigo} nome="Terminal" de={`${destino.nome}, ${titulo}`} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
-            ))}
-            <Botao nome={concluido ? "Desfazer" : "Concluir"} de={titulo} escreve quieto icone={concluido ? undefined : "certo"} aoClicar={concluir} />
-          </div>
-        </div>
+    <li className="do-pedido" data-chave={id} data-pedido={id} tabIndex={-1}>
+      <div className="alto">
+        <h3><button type="button" aria-expanded={aberto} onClick={alternar}>{aberto ? <span className="fala">{texto}</span> : <span ref={medir} className="cortado">{comeco(texto)}</span>}</button></h3>
+        <Estado texto={cartao.estado} />
       </div>
+      {aberto && <Conversa pedido={pedido} partes={partes} />}
+      {partes.map((parte) => <Parte key={parte.destino.codigo} cartao={cartao} parte={parte} aberto={aberto} seguido={seguido} titulo={titulo} semConexao={motivo} />)}
+      {falando && (
+        <Campo
+          chave={id}
+          rotulo={`Mensagem para ${new Intl.ListFormat("pt-BR").format((abertas.length ? abertas : partes).map((p) => nomeDe(p, partes)))}`}
+          de={titulo}
+          aoMudar={(texto) => anotar(id, { texto })}
+          motivo={semQuem ?? (fala.trim() ? undefined : "Escreva a mensagem.")}
+          foco={pediu}
+          enviar={falar}
+        />
+      )}
+      {erro && <Aviso titulo={concluido ? "Não deu para desfazer" : "Não deu para concluir"} erro={erro} />}
+      <div className="botoes">
+        {temMais && <Botao nome={aberto ? "Mostrar menos" : "Mostrar tudo"} de={titulo} quieto expandido={aberto} aoClicar={alternar} />}
+        <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} quieto aoClicar={() => { setPediu(true); anotar(id, { falando: !falando }); }} />
+        {partes.length === 1 && abertas.map(({ destino, lider }) => (
+          <Botao key={destino.codigo} nome="Terminal" de={`${destino.nome}, ${titulo}`} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
+        ))}
+        <Botao nome={concluido ? "Desfazer" : "Concluir"} de={titulo} escreve quieto aoClicar={concluir} />
+      </div>
+      {semQuem && <p className="menor" id={motivo}>{semQuem}</p>}
     </li>
   );
 }

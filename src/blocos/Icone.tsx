@@ -12,16 +12,13 @@ const DESENHOS = {
   recolher: PAINEL,
   lupa: <><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></>,
   mais: <path d="M12 5v14M5 12h14" />,
-  terminal: <path d="m5 8 4 4-4 4M12 16h7" />,
-  relatorio: <><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4M10 12h5M10 16h5" /></>,
+  envia: <path d="M12 19V5M6 11l6-6 6 6" />,
   seta: <path d="m9 6 6 6-6 6" />,
   roda: <path d="M12 4a8 8 0 1 1-7 4" />,
   espera: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4.5M12 15.8v.2" /></>,
   fila: <circle cx="12" cy="12" r="8" strokeDasharray="2.5 3.8" />,
   certo: <path d="m6 12.5 4 4 8-9" />,
   erro: <path d="m7 7 10 10M17 7 7 17" />,
-  atencao: <path d="M12 5v9M12 18.5v.5" />,
-  relogio: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></>,
 };
 export type NomeDoIcone = keyof typeof DESENHOS;
 

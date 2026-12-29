@@ -24,6 +24,12 @@
   padding: 0;
 }
 
+/* Uma coluna só, na ordem em que se lê: Central e Esperando você. */
+.coluna > * {
+  box-sizing: border-box;
+  max-width: calc(53.75rem * var(--tamanho));
+}
+
 .menor {
   color: var(--tinta-2);
   font-size: var(--t-detalhe);
@@ -60,8 +66,8 @@
   gap: var(--e1);
 }
 
-/* Sem fundo, o que se vê é o ícone ou o texto: ele alinha com o que está em cima. */
-:is(.pedido, .papeis) .botoes > button[data-quieto]:first-child,
+/* Sem fundo, o que se vê é o texto: ele alinha com o que está em cima. */
+:is(.pedido, .papeis, .do-pedido) .botoes > button[data-quieto]:first-child,
 :is(.lista .cabecalho, .do-lider, .volta) > button[data-quieto] {
   margin-inline-start: calc(-1 * var(--e1));
 }
@@ -80,44 +86,27 @@
   margin-top: var(--e1);
 }
 
-/* O estado sempre está escrito: o ponto e a cor só reforçam. */
+/* O estado sempre está escrito: a cor só reforça. */
 .estado {
-  --cor: var(--borda);
   color: var(--tinta-2);
   font-size: var(--t-detalhe);
   white-space: nowrap;
 }
 
-.estado::before,
-.novo::before {
-  background: var(--cor);
-  border-radius: 50%;
-  content: "";
-  display: inline-block;
-  height: var(--ponto);
-  margin-inline-end: calc(var(--ponto) / 2);
-  vertical-align: 0.1em;
-  width: var(--ponto);
-}
-
 .estado:is([data-estado="rodando"], [data-estado="trabalhando"], [data-estado="refazendo"], [data-estado="em revisão"]) {
-  --cor: var(--roda);
   color: var(--roda);
 }
 
 .estado:is([data-estado="entregue"], [data-estado="entregou"]) {
-  --cor: var(--ok);
   color: var(--ok);
 }
 
 /* "entregou e reprovou", "entregou e bloqueou". */
 .estado:is([data-estado="falhou"], [data-estado="não enviado"], [data-estado^="entregou e"]) {
-  --cor: var(--ruim);
   color: var(--ruim);
 }
 
 .estado[data-estado="esperando você"] {
-  --cor: var(--espera);
   color: var(--espera);
 }
 
@@ -179,14 +168,6 @@
   width: var(--icone);
 }
 
-/* A etiqueta de uma tarefa e de um pedido. */
-:is(.alto, .quem) > .estado {
-  border: var(--traco) solid var(--linha);
-  border-radius: var(--canto-menor);
-  flex: none;
-  padding-inline: calc(var(--ponto) - var(--traco));
-}
-
 /* Esperando você. */
 .grupo {
   position: relative;
@@ -212,28 +193,25 @@
 }
 
 .pedido {
-  border: var(--traco) solid var(--linha);
-  border-radius: var(--canto);
   display: grid;
   gap: var(--e1);
-  padding: var(--e2) calc(var(--e1) * 2);
-  transition: background-color var(--rapido);
+  padding-block: var(--e3);
+}
+
+.pedido:first-child {
+  padding-top: var(--e1);
 }
 
 .pedido + .pedido {
-  margin-top: var(--e2);
+  border-top: var(--traco) solid var(--linha);
 }
 
 .pedido.abre {
   cursor: pointer;
 }
 
-.pedido.abre:hover {
-  background: var(--menu);
-}
-
 .quem {
-  align-items: center;
+  align-items: baseline;
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--e1) / 2) var(--e1);
@@ -241,6 +219,25 @@
 
 .quem > * {
   min-width: 0;
+}
+
+/* A hora fica no fim da linha. */
+.quem > h3 {
+  flex: 1 1 calc(10rem * var(--tamanho));
+}
+
+/* O quadrado fica ao lado do nome, e não numa linha só dele, também num bloco estreito. */
+.quem:has(> .letra-do-projeto) {
+  padding-inline-start: calc(var(--icone) + var(--e1));
+}
+
+.quem > .letra-do-projeto {
+  margin-inline-start: calc(-1 * (var(--icone) + var(--e1)));
+}
+
+.quem > .letra-do-projeto + h3 {
+  max-width: 100%;
+  color: var(--tinta);
 }
 
 .pergunta {
@@ -254,15 +251,14 @@
 }
 
 .recusa {
-  background: var(--fundo);
-  border: var(--traco) solid var(--tinta);
+  background: var(--sobre);
   border-radius: var(--canto-menor);
   font-weight: var(--peso-forte);
   inset: var(--e1) var(--e1) auto;
   margin: 0;
   padding: var(--e1) var(--e2);
   position: absolute;
-  /* Um cartão também é posicionado, e vem depois. */
+  /* O alto de um pedido também é posicionado, e vem depois. */
   z-index: 1;
 }
 
@@ -272,7 +268,6 @@
 
 /* Continua na árvore, sem cobrir nada. */
 .recusa:empty {
-  border: 0;
   padding: 0;
 }
 
@@ -311,10 +306,12 @@
   font-variant-numeric: tabular-nums;
   gap: calc(var(--e1) / 2) var(--e2);
   justify-content: space-between;
+  max-width: calc(53.75rem * var(--tamanho));
+  padding-block: var(--e2);
 }
 
 .modelo + .modelo {
-  margin-top: var(--e3);
+  border-top: var(--traco) solid var(--linha);
 }
 
 .modelo .nome {
@@ -356,29 +353,6 @@
   font-weight: var(--peso-forte);
 }
 
-.tarefa {
-  border: var(--traco) solid var(--linha);
-  border-radius: var(--canto);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  transition: background-color var(--rapido), border-color var(--rapido);
-}
-
-.tarefa:hover {
-  border-color: var(--borda);
-}
-
-/* O nome é o botão que abre, e o cartão fechado inteiro vale o clique. */
-.linha {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--e1);
-  padding: var(--e2) var(--e2) var(--e1);
-  position: relative;
-}
-
 .alto {
   align-items: start;
   display: flex;
@@ -387,7 +361,7 @@
   justify-content: space-between;
 }
 
-/* A etiqueta desce antes de a maior palavra do nome quebrar no meio, e só quebra a que não cabe na linha inteira. */
+/* O estado desce antes de a maior palavra do nome quebrar no meio, e só quebra a que não cabe na linha inteira. */
 .alto > :is(h3, h4) {
   flex: 1 1 min-content;
   font-weight: var(--peso-forte);
@@ -407,18 +381,19 @@
   padding: 0;
 }
 
-.linha h3 > button::after {
-  border-radius: var(--canto);
+/* O alto inteiro abre, e o anel vai em volta dele. */
+.alto > h3 > button::after {
+  border-radius: var(--canto-menor);
   content: "";
   inset: 0;
   position: absolute;
 }
 
-.linha h3 > button:focus-visible {
+.alto > h3 > button:focus-visible {
   outline: none;
 }
 
-.linha h3 > button:focus-visible::after {
+.alto > h3 > button:focus-visible::after {
   outline: var(--anel) solid var(--tinta);
   outline-offset: var(--anel-fora);
 }
@@ -426,45 +401,19 @@
 .fases {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--e1) calc(var(--e1) / 2);
+  gap: calc(var(--e1) / 2) var(--e2);
 }
 
-/* Todas da mesma largura, e nenhuma menor que o nome dela: as que não cabem descem. */
 .fases > li {
   align-items: center;
-  border-top: var(--anel) solid var(--borda);
   color: var(--tinta-2);
   display: flex;
-  flex: 1 1 0;
   font-size: var(--t-detalhe);
   gap: calc(var(--e1) / 2);
-  min-width: fit-content;
-  padding-top: calc(var(--e1) / 2);
-  /* A cor da fase quando um papel entrega. */
-  transition: border-color var(--fase);
 }
 
-.fases .icone {
-  height: calc(var(--icone) * 0.75);
-  width: calc(var(--icone) * 0.75);
-}
-
-.fases > [data-fase="ok"] {
-  border-color: var(--ok);
-}
-
-.fases > [data-fase="roda"] {
-  border-color: var(--roda);
+.fases > :is([data-fase="roda"], [data-fase="espera"], [data-fase="ruim"]) {
   color: var(--tinta);
-}
-
-.fases > [data-fase="espera"] {
-  border-color: var(--espera);
-  color: var(--tinta);
-}
-
-.fases > [data-fase="ruim"] {
-  border-color: var(--ruim);
 }
 
 /* Até três linhas: o texto inteiro fica a um clique. */
@@ -484,28 +433,11 @@
   font-weight: var(--peso-forte);
 }
 
-.tarefa .rodape {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--e1);
-  margin-top: auto;
-  min-height: var(--controle);
-}
-
-/* Por cima do clique que abre o cartão. */
-.tarefa .rodape > .botoes {
-  gap: 0;
-  margin-inline-start: auto;
-  position: relative;
-}
-
-.bloco :is(.tarefa, .papeis) button[data-quieto] {
+.bloco :is(.do-pedido, .papeis) button[data-quieto] {
   font-size: var(--t-detalhe);
 }
 
 .novo {
-  --cor: var(--tinta);
   color: var(--tinta);
   font-size: var(--t-detalhe);
   font-weight: var(--peso-forte);
@@ -586,11 +518,6 @@
   background: var(--menu);
 }
 
-/* O ícone ao lado já é a marca do estado. */
-.papel .estado::before {
-  display: none;
-}
-
 .papel .hora {
   margin-inline-start: auto;
 }
@@ -659,7 +586,6 @@
 
 .bloco .texto pre {
   background: var(--sobre);
-  border: var(--traco) solid var(--linha);
   border-radius: var(--canto-menor);
   padding: var(--e2);
 }
@@ -673,7 +599,7 @@
 }
 
 .bloco .texto :is(th, td) {
-  border: var(--traco) solid var(--linha);
+  border-bottom: var(--traco) solid var(--linha);
   font-variant-numeric: tabular-nums;
   min-width: 6ch;
   padding: calc(var(--e1) / 2) var(--e1);
@@ -765,9 +691,14 @@
   margin-top: var(--e1);
 }
 
+/* A folga é do fundo do mouse: o texto começa onde começa o do nome do ajuste. */
+.opcoes {
+  gap: 0 var(--e1);
+  margin-inline-start: calc(-1 * var(--e1));
+}
+
 .opcoes label {
   align-items: center;
-  border: var(--traco) solid var(--borda);
   border-radius: var(--canto-menor);
   box-sizing: border-box;
   cursor: pointer;
@@ -775,8 +706,8 @@
   font-size: var(--t-menu);
   gap: var(--e1);
   min-height: var(--controle);
-  padding: calc(var(--e1) / 2) var(--e2);
-  transition: background-color var(--rapido), border-color var(--rapido);
+  padding: calc(var(--e1) / 2) var(--e1);
+  transition: background-color var(--rapido);
 }
 
 .opcoes label:hover {
@@ -785,11 +716,6 @@
 
 .opcoes label:active {
   background: var(--linha);
-}
-
-/* Uma escolha marcada não espera ninguém: não usa o destaque. */
-.opcoes label:has(:checked) {
-  border-color: var(--tinta);
 }
 
 .opcoes input {

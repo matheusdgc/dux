@@ -98,6 +98,12 @@ describe("escrever", () => {
     expect(central().queryByText(/^Pedido criado/)).toBeNull();
   });
 
+  test("o botão que envia é só uma seta, com o nome para leitores de tela e para o mouse", async () => {
+    await montar({ rascunho: { texto: "Trocar a vitrine", para: ["t1|1"] }, terminais: [loja({ created_ms: 1 })] });
+    const enviar = botao("Enviar: novo pedido");
+    expect([enviar.textContent, enviar.title, !!enviar.querySelector("svg"), enviar.dataset.principal]).toEqual(["", "Enviar", true, "true"]);
+  });
+
   test("sem texto ou sem líder, Enviar fica indisponível, com o motivo escrito, e não faz nada", async () => {
     const { de, emitir } = await montar();
     const enviar = botao(/^Enviar/);

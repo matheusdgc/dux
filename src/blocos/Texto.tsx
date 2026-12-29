@@ -7,8 +7,11 @@ import { FORMATO } from "./formatador";
 
 /** shortcut: um texto que passa na tentativa ainda é formatado na tela, formatar só no worker se isso incomodar. */
 const MAXIMO_FORMATADO = 100 * 1024;
-/** Quanto a tentativa pode levar, em ms, e quanto o worker pode levar para abrir, que não é culpa do texto. */
-const PRAZO = 1_000;
+/**
+ * Quanto a tentativa pode levar, em ms, e quanto o worker pode levar para abrir, que não é culpa do texto. O prazo é
+ * folgado porque uma tabela de 100 KB leva 1,3 s, e um texto comum leva quase isso com o computador ocupado.
+ */
+const PRAZO = 3_000;
 const PRAZO_PARA_ABRIR = 10_000;
 
 type AoFalhar = (link: ComponentProps<typeof AvisoDoLink>) => void;

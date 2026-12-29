@@ -187,6 +187,12 @@ button[aria-disabled="true"]:not([class]) {
   cursor: default;
 }
 
+button[data-so-icone]:not([class]) {
+  justify-content: center;
+  padding: 0;
+  width: var(--controle);
+}
+
 .icone {
   fill: none;
   flex: none;
@@ -224,17 +230,8 @@ meter::-webkit-meter-optimum-value {
   background: var(--tinta-2);
 }
 
-/* O mesmo aviso dentro e fora dos blocos. */
-[role="alert"] {
-  border: var(--traco) solid var(--linha);
-  border-radius: var(--canto);
-  margin: 0 0 var(--e2);
+/* O mesmo aviso dentro e fora dos blocos. Sem caixa: quem o diz é o título em negrito, acima do que falhou. O dockview deixa um vazio, para leitores de tela. */
+[role="alert"]:not(:empty) {
+  margin: 0 0 var(--e3);
   overflow-wrap: anywhere;
-  padding: var(--e2);
-}
-
-/* O dockview deixa um vazio, para leitores de tela. */
-[role="alert"]:empty {
-  border: 0;
-  padding: 0;
 }

@@ -452,10 +452,8 @@
   padding-inline-start: calc(var(--e3) - var(--e2));
 }
 
-/* A que está à vista tem o traço, também quando é uma só. */
 .dockview-theme-dux .dv-tabs-container > .dv-active-tab {
-  border-block: var(--anel) solid transparent;
-  border-bottom-color: var(--tinta);
+  font-weight: var(--peso-forte);
 }
 
 /* Relatórios, terminais e Aparência. */

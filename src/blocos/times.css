@@ -179,7 +179,7 @@
   margin-top: var(--e1);
 }
 
-/* O pedido aqui já está na tarefa dele: não precisa de caixa. */
+/* O pedido aqui já está na tarefa dele: não precisa de linha. */
 .detalhe .pedido {
   border: 0;
   padding: 0;
@@ -187,11 +187,6 @@
 
 .detalhe .pedido + .pedido {
   margin-top: var(--e3);
-}
-
-.detalhe :is(.quem, .alto) > .estado {
-  border: 0;
-  padding: 0;
 }
 
 .detalhe :is(.trecho, .parte > :not(.papeis), .papeis > li) {

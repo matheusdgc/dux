@@ -109,7 +109,7 @@ function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, 
       </div>
       <div className="do-lider">
         <p className="menor"><Estado texto={lider ? estadoVivo(lider, ctx.esperando) : "líder fechado"} />{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
-        {lider && <Botao nome="Abrir terminal" de={nome} quieto icone="terminal" aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
+        {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
         {aoTirar && <Tirar projeto={projeto} de={nome} aoTirar={aoTirar} />}
       </div>
       {linhas.length > 0 && lista(linhas)}
@@ -208,7 +208,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
         <div className="lista" ref={coluna}>
           <div className="cabecalho">
             <p aria-live="polite" className="menor">{desdeQuando(ultima, agora / 1000)}</p>
-            {!!lista?.length && <Botao nome="Marcar como visto" de="as entregas dos times" escreve quieto icone="certo" preso={marcando} aoClicar={marcar} />}
+            {!!lista?.length && <Botao nome="Marcar como visto" de="as entregas dos times" escreve quieto preso={marcando} aoClicar={marcar} />}
           </div>
           {lista && cortou && <p>Mostrando só as {MAXIMO_DE_TAREFAS} tarefas mais novas. Pode haver outras mais antigas.</p>}
           {faltam.map((pasta) => (

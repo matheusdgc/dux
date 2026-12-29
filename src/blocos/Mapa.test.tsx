@@ -85,6 +85,16 @@ describe("a faixa", () => {
     semBotao(/QA/);
   });
 
+  test("cada estado tem o seu ícone, o do MASTER.md; quem está parado não tem nenhum", async () => {
+    const caiu = tarefa("vitrine", [entregou("qa", { phase: "Revisão", verdict: "REPROVADO" })]);
+    const falta = tarefa("busca", [entregou("back"), papel("front"), papel("po", { phase: "Produto" })]), espera = tarefa("frete", [papel("security", { phase: "Revisão" })]);
+    await montar({ terminais: [cto(), vivo("busca-front-claude"), vivo("frete-security-claude", "blocked")], runs: [caiu, falta, espera], papeis: papeisLidos([papeisDoTime({ Produto: ["po"], Design: ["uiux"], Construção: ["back", "front"], Revisão: ["qa", "security"] })]) });
+    const papeis = [...document.querySelectorAll<HTMLElement>(".elenco > li")];
+    expect(Object.fromEntries(papeis.map((li) => [li.dataset.estado, li.querySelector<HTMLElement>("[data-icone]")?.dataset.icone]))).toEqual({
+      aguardando: "fila", parado: undefined, entregou: "certo", trabalhando: "roda", falhou: "erro", "esperando você": "espera",
+    });
+  });
+
   test("dois líderes iguais no mesmo projeto têm uma faixa cada, com o nome do terminal", async () => {
     await montar({ terminais: [cto(), cto({ address: "t3", name: "cto-loja-2", created_ms: 5 })] });
     expect(faixas().map((f) => f.querySelector("h2")!.textContent)).toEqual(["loja (CTO), cto-loja", "loja (CTO), cto-loja-2"]);
