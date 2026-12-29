@@ -482,7 +482,7 @@ test("o time diz o mesmo no menu e em Times, com a tarefa rodando e com o pedido
   await emitir("terminais", [cto, front()]);
   expect([botao(/^loja/).textContent, emTimes()]).toEqual([expect.stringContaining("esperando você"), expect.stringMatching(/^esperando você/)]);
   await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: /^Responder depois/ })[0]); });
-  expect([botao(/^loja/).textContent, emTimes()]).toEqual([expect.stringContaining("parado"), expect.stringMatching(/^parado/)]);
+  expect([botao(/^loja/).textContent, emTimes()]).toEqual([expect.stringContaining("parado"), "parado"]);
   await clicar("Foco");
   expect(arvore()?.textContent ?? "").not.toContain("loja");
   // O que o líder tem de seu continua escrito em Times.

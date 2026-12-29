@@ -58,10 +58,10 @@ const ESTADOS: [EstadoTarefa, string, string][] = [
 const ordem = (c: CartaoTime) => ESTADOS.findIndex(([estado]) => estado === c.situacao.estado);
 
 const contar = (n: number, um: string, varios: string) => (n ? [`${n} ${n === 1 ? um : varios}`] : []);
-/** ["3 novos", "1 falhou", "2 entregues"]: os retornos novos e as tarefas em cada estado. */
-export const resumo = (lista: CartaoTime[]) => [
+/** ["3 novos", "1 falhou", "2 entregues"]: os retornos novos e as tarefas em cada estado, sem o pedido que ficou para depois. */
+export const resumo = (lista: CartaoTime[], paraDepois: (c: CartaoTime) => boolean = () => false) => [
   ...contar(lista.flatMap((c) => c.retornos).filter((r) => r.novo).length, "novo", "novos"),
-  ...ESTADOS.flatMap(([estado, um, varios]) => contar(lista.filter((c) => c.situacao.estado === estado).length, um, varios)),
+  ...ESTADOS.flatMap(([estado, um, varios]) => contar(lista.filter((c) => c.situacao.estado === estado && !(estado === "Esperando você" && paraDepois(c))).length, um, varios)),
 ];
 
 interface Dono {

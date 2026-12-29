@@ -132,7 +132,7 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
         <h2 id={id}>{nome}</h2>
       </div>
       <div className="do-lider">
-        <p className="menor"><EstadoDoLider texto={estado} />{doLider && estado !== (semAgente ?? doLider) && <span>, {doLider}</span>}{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
+        <p className="menor"><EstadoDoLider texto={estado} />{doLider && estado !== (semAgente ?? doLider) && <span>, {doLider}</span>}{cartoes.length > 0 && <span className="resumo">{resumo(cartoes, (c) => linhas.some((l) => l.paraDepois && l.cartao === c)).join(", ")}</span>}</p>
         {lider && <TrazerLider lider={lider} de={nome} />}
         {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
         {alvo && <><AbrirLider alvo={alvo} de={projeto} /><Andamento alvo={alvo} /></>}
