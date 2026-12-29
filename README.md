@@ -42,6 +42,19 @@ Não abre líderes nem times, não cadastra modelos, não muda a versão nem o e
 
 Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, o que ficou para depois e a aparência; e `pedidos.json`, com os seus pedidos, as respostas e o rascunho. Ele também escreve `~/.config/dux/pedidos.md`, as regras que o líder lê para responder no cartão certo, e, quando você troca um modelo pelo Mapa, a linha `chain:` do arquivo daquele papel. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se um deles estragar, o Dux guarda uma cópia (`.ruim`), começa do zero e avisa.
 
+## Feito em Tauri e Rust, para ser leve
+
+O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **8 MB** (medido na 0.5.1).
+
+| Parte | Tecnologia | O que faz |
+|---|---|---|
+| Janela e instalador | **Tauri 2** | abre o app, instala sem administrador e atualiza com assinatura conferida |
+| Motor | **Rust**, com Tokio | conversa com o Herdr, acompanha os arquivos dos times e guarda o que é seu |
+| Telas | React 19 e TypeScript, com Vite | o menu, a Central, os Times e o Mapa |
+| Blocos | dockview | arrastar, dividir e fechar cada bloco |
+| Terminal | xterm.js | mostrar o terminal de cada agente |
+| Agentes | Herdr core e scripts em Python (Dux Herdr) | manter os agentes vivos, os papéis e a troca de modelo |
+
 ## Mexer no código
 
-Tauri 2, Rust e React. Comece por [docs/desenvolver.md](docs/desenvolver.md). O que já foi testado, e o que não foi, está em [docs/conferido.md](docs/conferido.md).
+Comece por [docs/desenvolver.md](docs/desenvolver.md). O que já foi testado, e o que não foi, está em [docs/conferido.md](docs/conferido.md).
