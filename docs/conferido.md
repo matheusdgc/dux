@@ -1,6 +1,22 @@
 # O que foi conferido no Dux
 
-22 a 28/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+22 a 29/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+
+## Na 0.6.0
+
+Com o app compilado, um Herdr separado, projetos inventados e um Claude falso:
+
+- Com o núcleo parado, abrir o Dux: ele ligou o núcleo, e o líder voltou em 17 segundos, com a mesma conversa e sem mensagem repetida.
+- Um líder aberto pelo Dux voltou depois de dois desligamentos simulados seguidos.
+- Fechar o Dux no meio da volta, pelo X e encerrando o processo: os líderes voltaram do mesmo jeito. Fechar, abrir e trocar o executável: o núcleo e os líderes continuaram.
+- Parar o núcleo com o Dux aberto: ele ficou parado, com o motivo na tela, e "Tentar de novo" ligou.
+- Clique duplo em "Abrir CTO", com seis intervalos: um líder em cada. Dois cliques em "Trazer de volta": um comando.
+- A primeira tarefa com aspas, `$HOME`, crase, `%PATH%`, acento, emoji e quebra de linha chegou igual.
+- Um líder que voltou parado numa pergunta de confiança apareceu em "Esperando você". Três papéis interrompidos não viraram pedido.
+- A janela de escolher pasta abriu, e fechá-la não mudou nada.
+- Os dois temas, com a barra da janela, e as telas em 1280 e 640 px com a maior letra. Dois projetos de mesmo nome, em todas as telas.
+
+Na tela, com dados inventados: contraste, foco, só pelo teclado, movimento reduzido, e larguras de 320 a 1280 px.
 
 ## Na 0.5.1
 
@@ -74,6 +90,9 @@ Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr se
 ## Não conferido
 
 - Atualizar da 0.2.0 até a 0.5.1 pelo botão.
+- Na 0.6.0, abrir um líder com o Claude de verdade numa pasta nova, confiar nela e ver a primeira mensagem seguir. E a volta dos líderes depois de desligar o PC de verdade.
+- Escolher uma pasta de verdade pela janela do Windows em "Outra pasta".
+- As telas da 0.6.0 com um leitor de tela de verdade.
 - Trocar o modelo de um papel de verdade e ver a tarefa seguinte abrir com ele: só com um projeto inventado, sem abrir nenhum agente.
 - A fila de modelos com um leitor de tela de verdade.
 - O Mapa com um leitor de tela de verdade, com uma pasta de rede parada de verdade, e com mais de 5 times.

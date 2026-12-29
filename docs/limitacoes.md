@@ -15,6 +15,8 @@
 - O aviso "Estes agentes estão trabalhando agora", ao atualizar o Dux Herdr, não lista um CMO ou líder de outra frente aberto pelo Dux. Confira em Times antes de atualizar.
 - Um atalho para a mesma pasta conta como outro projeto, como no painel do Herdr.
 - Uma primeira tarefa com mais de 30 mil letras é recusada, com o motivo.
+- Duas barras invertidas seguidas chegam ao líder como uma: `\\servidor` vira `\servidor`. Escreva caminhos de rede depois, pela Central.
+- Nos primeiros 3 minutos depois de o núcleo ligar, **Novo líder** pode responder "Espere os líderes voltarem.", mesmo com todos já de volta.
 - A frente de uma subpasta que o Dux não conhece aparece como "sem time", mesmo que tenha um.
 
 ## Na Central
@@ -50,6 +52,7 @@
 
 ## No resto do app
 
+- Com três blocos lado a lado numa janela de 640 px e a letra "Muito maior", os títulos de Times quebram no meio da palavra.
 - No menu recolhido, um time que espera você não tem marca própria: veja o número em "Esperando você".
 - A cor de um projeto segue a ordem da lista. Tirar um projeto muda a cor dos que vieram depois dele.
 - Com o Dux aberto, o Windows não deixa renomear nem mover a pasta de um projeto observado. Feche o Dux, ou tire o projeto da lista (só sai um projeto sem líder aberto nem tarefa por terminar).
