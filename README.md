@@ -18,6 +18,19 @@
 
 O app usa os times do Dux Herdr. O Dux Herdr funciona sozinho, com o painel do Herdr.
 
+## Feito em Tauri e Rust, para ser leve
+
+O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **8 MB** (medido na 0.5.1).
+
+| Parte | Tecnologia | O que faz |
+|---|---|---|
+| Janela e instalador | **Tauri 2** | abre o app, instala sem administrador e atualiza com assinatura conferida |
+| Motor | **Rust**, com Tokio | conversa com o Herdr, acompanha os arquivos dos times e guarda o que é seu |
+| Telas | React 19 e TypeScript, com Vite | o menu, a Central, os Times e o Mapa |
+| Blocos | dockview | arrastar, dividir e fechar cada bloco |
+| Terminal | xterm.js | mostrar o terminal de cada agente |
+| Agentes | Herdr core e scripts em Python (Dux Herdr) | manter os agentes vivos, os papéis e a troca de modelo |
+
 ## Instalar
 
 1. **Dux Herdr** (cerca de 15 minutos, com os programas já instalados): siga o [guia](docs/dux-herdr.md#instalar-cerca-de-15-minutos-com-os-programas-já-instalados).
