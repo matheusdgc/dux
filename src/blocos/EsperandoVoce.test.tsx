@@ -1143,3 +1143,7 @@ describe("sem itens", () => {
     await waitFor(() => expect(bloco().getByText(VAZIO)).toBeTruthy());
   });
 });
+
+test("o item que abre com um clique muda de fundo com o mouse em cima", () => {
+  expect(readFileSync("src/blocos/bloco.css", "utf8")).toMatch(/\.pedido\.abre:hover \{\s*background: var\(--menu\);/);
+});

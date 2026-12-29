@@ -27,11 +27,16 @@ function App() {
     );
   }
 
-  // Com o arquivo ilegível, salvar falha com o mesmo texto.
-  const avisos = new Set([estado?.erro, erro].filter(Boolean));
   return (
     <main>
-      {[...avisos].map((aviso) => <p key={aviso} role="alert">{aviso}</p>)}
+      {estado?.erro && <Aviso titulo="Um problema com o arquivo de ajustes do Dux" erro={estado.erro} />}
+      {/* Com o arquivo ilegível, salvar falha com o mesmo texto. */}
+      {erro && erro !== estado?.erro && (
+        <Aviso
+          titulo={estado ? "Não deu para guardar o arranjo das telas. Ele vale até você fechar o Dux." : "A tela não conseguiu falar com o Dux. Feche e abra de novo."}
+          erro={erro}
+        />
+      )}
       {estado && (
         <Amparo falhou={(e, tentar) => <Aviso titulo="A tela do Dux falhou." erro={e} tentar={tentar} />}>
           <AparenciaProvider salva={estado.aparencia}>

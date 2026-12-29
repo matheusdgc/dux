@@ -1,3 +1,5 @@
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -36,7 +38,8 @@ test("o que houve com o arquivo do Dux aparece ao abrir, e salvar não apaga o a
     salvar();
   });
   render(<App />);
-  expect((await screen.findByText(erro)).getAttribute("role")).toBe("alert");
+  const aviso = (await screen.findByText(erro)).closest("[role=alert]")!;
+  expect(aviso.querySelector(".titulo")!.textContent).toBe("Um problema com o arquivo de ajustes do Dux");
   fireEvent.click(await screen.findByRole("button", { name: "Fechar Times" }));
   await waitFor(() => expect(salvar).toHaveBeenCalled());
   expect(screen.getByText(erro)).toBeTruthy();
@@ -67,6 +70,12 @@ test("uma falha fora dos blocos mostra o erro e deixa tentar de novo, em vez de 
   calar.mockRestore();
 });
 
+test("sem o estado inicial, diz que a tela não falou com o Dux", async () => {
+  mockIPC(() => { throw "sem resposta"; });
+  render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toBe("A tela não conseguiu falar com o Dux. Feche e abra de novo.sem resposta");
+});
+
 test("diz quando não deu para salvar, e some quando volta a dar", async () => {
   let falha = true;
   mockIPC((comando) => {
@@ -76,8 +85,12 @@ test("diz quando não deu para salvar, e some quando volta a dar", async () => {
   });
   render(<App />);
   const aviso = await screen.findByText("Não deu para salvar.");
-  expect(aviso.getAttribute("role")).toBe("alert");
+  expect(aviso.closest("[role=alert]")!.querySelector(".titulo")!.textContent).toBe("Não deu para guardar o arranjo das telas. Ele vale até você fechar o Dux.");
   falha = false;
   fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
   await waitFor(() => expect(screen.queryByText("Não deu para salvar.")).toBeNull());
+});
+
+test("um aviso direto na janela tem o espaço de um bloco", () => {
+  expect(readFileSync("src/estilo.css", "utf8")).toMatch(/main > \[role="alert"\]:not\(:empty\) \{\s*padding: var\(--e2\) var\(--e3\) 0;/);
 });

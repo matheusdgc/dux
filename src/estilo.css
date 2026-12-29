@@ -235,3 +235,12 @@ meter::-webkit-meter-optimum-value {
   margin: 0 0 var(--e3);
   overflow-wrap: anywhere;
 }
+
+/* Fora de um bloco, o espaço que o bloco daria. */
+main > [role="alert"]:not(:empty) {
+  padding: var(--e2) var(--e3) 0;
+}
+
+main > [role="alert"] p {
+  margin: 0;
+}

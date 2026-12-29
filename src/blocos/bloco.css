@@ -210,6 +210,12 @@
   cursor: pointer;
 }
 
+/* A sombra leva o fundo além do texto, sem mudar a largura. */
+.pedido.abre:hover {
+  background: var(--menu);
+  box-shadow: calc(-1 * var(--e1)) 0 var(--menu), var(--e1) 0 var(--menu);
+}
+
 .quem {
   align-items: baseline;
   display: flex;

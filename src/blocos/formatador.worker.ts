@@ -1,5 +1,5 @@
-/** Tenta um relatório fora da tela. Só responde se dá: quem formata para mostrar é a tela. */
-import { daParaFormatar } from "./formatador";
+/** Lê um texto fora da tela, que recebe só o que desenhar. */
+import { lerTexto } from "./formatador";
 
-self.onmessage = ({ data }: MessageEvent<string>) => self.postMessage(daParaFormatar(data));
+self.onmessage = ({ data }: MessageEvent<string>) => self.postMessage(lerTexto(data));
 self.postMessage("pronto");

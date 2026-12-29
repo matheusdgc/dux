@@ -6,6 +6,7 @@ import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
 import { DuxProvider } from "../estado/useDux";
 import { Arranjo } from "./Arranjo";
+import { lerTexto } from "./formatador";
 
 const caminho = "C:\\projetos\\Padaria Ção\\.herdr\\runs\\vitrine\\qa.md";
 
@@ -278,24 +279,23 @@ describe("a tentativa fora da tela", () => {
     return { nucleo, feitos };
   }
 
-  test("enquanto ela roda diz Carregando…, com o cabeçalho e os botões; com o ok, formata", async () => {
+  test("enquanto ela roda o texto já aparece como é, sem aviso de falha, com o cabeçalho e os botões; lido, formata", async () => {
     const { feitos } = await tentando();
-    expect(painel().textContent).toContain("Carregando…");
-    expect([cru(), formatado()]).toEqual([undefined, false]);
+    expect([cru(), formatado()]).toEqual([texto, false]);
+    expect(painel().textContent).not.toContain("Não deu");
     expect(bloco().getByRole("heading", { level: 2, name: "QA, vitrine" })).toBeTruthy();
     expect(bloco().getByRole("button", { name: /^Recarregar/ }).getAttribute("aria-disabled")).not.toBe("true");
     await feitos[0].diz("pronto");
     expect(feitos[0].recebidos).toEqual([texto]);
-    await feitos[0].diz(true);
+    await feitos[0].diz(lerTexto(texto));
     expect([cru(), formatado(), feitos[0].encerrado]).toEqual([undefined, true, true]);
-    expect(painel().textContent).not.toContain("Carregando…");
   });
 
   test.each<[string, (w: ReturnType<typeof workerFalso>[number]) => Promise<unknown>]>([
-    ["não dá", async (w) => { await w.diz("pronto"); await w.diz(false); }],
+    ["não dá", async (w) => { await w.diz("pronto"); await w.diz(null); }],
     ["um erro ao abrir", (w) => w.quebra()],
     ["um erro no meio", async (w) => { await w.diz("pronto"); await w.quebra(); }],
-    ["mais de 3 s", async (w) => { await w.diz("pronto"); await passar(3_000); }],
+    ["mais de 10 s", async (w) => { await w.diz("pronto"); await passar(10_000); }],
     ["um worker que nunca abre", () => passar(10_000)],
   ])("%s: o texto cru, e o worker encerrado", async (_, acontece) => {
     const { feitos } = await tentando();
@@ -304,14 +304,14 @@ describe("a tentativa fora da tela", () => {
     expect(painel().textContent).toContain("Não deu para formatar este relatório.");
   });
 
-  // Com o computador ocupado, um texto comum passa de 1 s.
-  test("demorar para abrir não conta no prazo do texto, que vai até 3 s", async () => {
+  // Com o computador ocupado, um texto comum passa de 3 s.
+  test("demorar para abrir não conta no prazo do texto, que vai até 10 s", async () => {
     const { feitos } = await tentando();
     await passar(9_000);
     await feitos[0].diz("pronto");
-    await passar(2_900);
-    expect(cru()).toBeUndefined();
-    await feitos[0].diz(true);
+    await passar(9_900);
+    expect(painel().textContent).not.toContain("Não deu");
+    await feitos[0].diz(lerTexto(texto));
     expect(formatado()).toBe(true);
     await passar(20_000);
     expect(formatado()).toBe(true);
@@ -336,18 +336,18 @@ describe("a tentativa fora da tela", () => {
     nucleo.respostas.ler_relatorio = "# Outro";
     await clicar(/^Recarregar/);
     expect(feitos.map((w) => w.encerrado)).toEqual([true, false]);
-    await feitos[0].diz(true);
-    expect(painel().textContent).toContain("Carregando…");
+    await feitos[0].diz(lerTexto(texto));
+    expect([cru(), formatado()]).toEqual(["# Outro", false]);
     await feitos[1].diz("pronto");
     expect(feitos[1].recebidos).toEqual(["# Outro"]);
-    await feitos[1].diz(true);
+    await feitos[1].diz(lerTexto("# Outro"));
     expect(bloco().getByRole("heading", { name: "Outro" })).toBeTruthy();
   });
 
   test("o mesmo texto nunca é tentado de novo, nem com o relógio, os eventos ou Recarregar", async () => {
     const { nucleo, feitos } = await tentando();
     await feitos[0].diz("pronto");
-    await feitos[0].diz(false);
+    await feitos[0].diz(null);
     await passar(15_000);
     await nucleo.emitir("tarefas", { runs: [run()] });
     await clicar(/^Recarregar/);

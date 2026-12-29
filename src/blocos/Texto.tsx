@@ -3,16 +3,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { memo, useEffect, useState, type ComponentProps } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { Amparo, AvisoDoLink } from "./comum";
-import { FORMATO } from "./formatador";
+import type { No } from "./formatador";
 
-/** shortcut: um texto que passa na tentativa ainda é formatado na tela, formatar só no worker se isso incomodar. */
 const MAXIMO_FORMATADO = 100 * 1024;
-/**
- * Quanto a tentativa pode levar, em ms, e quanto o worker pode levar para abrir, que não é culpa do texto. O prazo é
- * folgado porque uma tabela de 100 KB leva 1,3 s, e um texto comum leva quase isso com o computador ocupado.
- */
-const PRAZO = 3_000;
-const PRAZO_PARA_ABRIR = 10_000;
+/** Quanto o worker pode levar, em ms, para abrir e depois para ler. É folgado porque a tela segue livre, com o texto cru. */
+const PRAZO = 10_000;
 
 type AoFalhar = (link: ComponentProps<typeof AvisoDoLink>) => void;
 
@@ -27,7 +22,7 @@ const Cru = ({ aviso, texto }: { aviso: string; texto: string }) => <><p>{aviso}
  * vira a descrição dela e um link só abre no navegador. O link é um botão, sem `href`, para nenhum tipo de clique
  * tirar a janela do Dux.
  */
-const Texto = memo(function Texto({ texto, titulos, aoFalhar }: { texto: string; titulos: Components; aoFalhar: AoFalhar }) {
+const Texto = memo(function Texto({ arvore, titulos, aoFalhar }: { arvore: No; titulos: Components; aoFalhar: AoFalhar }) {
   const componentes: Components = {
     a: ({ href, children }) => (href && /^https?:\/\//i.test(href)
       ? <button type="button" role="link" title={href} onClick={() => openUrl(href).catch((e) => aoFalhar({ endereco: href, erro: String(e) }))}>{children}</button>
@@ -38,14 +33,15 @@ const Texto = memo(function Texto({ texto, titulos, aoFalhar }: { texto: string;
   };
   return (
     <div className="texto">
-      <Markdown {...FORMATO} components={componentes}>{texto}</Markdown>
+      {/* Sem texto: o react-markdown só desenha a árvore que já veio lida. */}
+      <Markdown rehypePlugins={[() => () => arvore as never]} components={componentes} />
     </div>
   );
 });
 
-/** Se dá para formatar este texto, tentado num worker: um texto feito para isso prenderia a tela por minutos. */
-function useTentativa(texto: string) {
-  const [da, setDa] = useState<boolean>();
+/** O texto lido num worker, ou `null` se não deu: um texto feito para isso prenderia a tela por minutos. */
+function useLido(texto: string) {
+  const [lido, setLido] = useState<No | null>();
   useEffect(() => {
     let worker: Worker | undefined;
     let prazo: ReturnType<typeof setTimeout> | undefined;
@@ -53,33 +49,33 @@ function useTentativa(texto: string) {
       clearTimeout(prazo);
       worker?.terminate();
     };
-    const acabar = (resultado: boolean) => {
+    const acabar = (resultado: No | null) => {
       parar();
-      setDa(resultado);
+      setLido(resultado);
     };
     try {
       worker = new Worker(new URL("./formatador.worker.ts", import.meta.url), { type: "module" });
     } catch {
-      return acabar(false);
+      return acabar(null);
     }
-    prazo = setTimeout(acabar, PRAZO_PARA_ABRIR, false);
-    worker.onerror = () => acabar(false);
+    prazo = setTimeout(acabar, PRAZO, null);
+    worker.onerror = () => acabar(null);
     worker.onmessage = ({ data }) => {
       if (data !== "pronto") return acabar(data);
       clearTimeout(prazo);
-      prazo = setTimeout(acabar, PRAZO, false);
+      prazo = setTimeout(acabar, PRAZO, null);
       worker.postMessage(texto);
     };
     return parar;
   }, [texto]);
-  return da;
+  return lido;
 }
 
 function Tentado({ texto, nome, titulos, aoFalhar }: { texto: string; nome: string; titulos: Components; aoFalhar: AoFalhar }) {
-  const da = useTentativa(texto);
-  if (da === undefined) return <p>Carregando…</p>;
+  const lido = useLido(texto);
+  if (lido === undefined) return <pre className="cru">{texto}</pre>;
   const cru = <Cru aviso={`Não deu para formatar este ${nome}. O texto está como o agente gravou.`} texto={texto} />;
-  return da ? <Amparo falhou={() => cru}><Texto texto={texto} titulos={titulos} aoFalhar={aoFalhar} /></Amparo> : cru;
+  return lido ? <Amparo falhou={() => cru}><Texto arvore={lido} titulos={titulos} aoFalhar={aoFalhar} /></Amparo> : cru;
 }
 
 interface Props {

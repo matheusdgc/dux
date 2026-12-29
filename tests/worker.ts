@@ -1,6 +1,6 @@
 import { act } from "@testing-library/react";
 import { vi } from "vitest";
-import { daParaFormatar } from "../src/blocos/formatador";
+import { lerTexto } from "../src/blocos/formatador";
 
 /** O jsdom não tem Worker. Este responde na hora, com a função de verdade; com `mudo`, só diz o que o teste mandar. */
 export function workerFalso({ mudo = false } = {}) {
@@ -16,7 +16,7 @@ export function workerFalso({ mudo = false } = {}) {
     }
     postMessage(texto: string) {
       this.recebidos.push(texto);
-      if (!mudo) queueMicrotask(() => this.onmessage?.({ data: daParaFormatar(texto) }));
+      if (!mudo) queueMicrotask(() => this.onmessage?.({ data: structuredClone(lerTexto(texto)) }));
     }
     terminate() {
       this.encerrado = true;
