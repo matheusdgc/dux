@@ -194,6 +194,21 @@ impl Painel {
         .await
     }
 
+    /// Se dá para abrir um líder agora. O erro vai para a tela.
+    fn pode_abrir(&self) -> Result<(), String> {
+        let conexao = self.atual().conexao;
+        // Sem a conexão, a lista de terminais é a de antes, e pode faltar nela um líder que já está aberto.
+        if conexao["ok"] != true {
+            let erro = conexao["erro"].as_str();
+            return Err(erro.unwrap_or("Sem conexão com o Herdr.").into());
+        }
+        // Digitariam no líder novo.
+        if self.voltando() || self.trazendo.todos() {
+            return Err(ESPERE.into());
+        }
+        Ok(())
+    }
+
     /// Abre o líder de um projeto conhecido, ou devolve o que já está aberto ali.
     pub async fn abrir_lider(
         &self,
@@ -202,19 +217,10 @@ impl Painel {
         pedido: NovoLider,
     ) -> Result<LiderAberto, String> {
         let _vez = self.abrindo.lock().await;
-        let atual = self.atual();
-        // Sem a conexão, a lista de terminais é a de antes, e pode faltar nela um líder que já está aberto.
-        if atual.conexao["ok"] != true {
-            let erro = atual.conexao["erro"].as_str();
-            return Err(erro.unwrap_or("Sem conexão com o Herdr.").into());
-        }
-        // Digitariam no líder novo.
-        if self.voltando() || self.trazendo.todos() {
-            return Err(ESPERE.into());
-        }
         let conhecidos = guarda.estado().projetos;
         let lista = self.terminais.subscribe();
-        lider::abrir(&self.ligacao, lista, &conhecidos, core, pedido).await
+        let pode = || self.pode_abrir();
+        lider::abrir(&self.ligacao, pode, lista, &conhecidos, core, pedido).await
     }
 
     fn publicar_projetos(&self, projetos: Value, emitir: &impl Fn(&str, &Value)) {
@@ -415,7 +421,7 @@ pub(crate) mod tests {
     use crate::dados::pedidos::Vivo;
     use crate::dados::pedidos::teste::{caixa, copia, lider, marcas, na_tela};
     use crate::dados::projetos::{acrescentar, devolver, tirar};
-    use crate::dados::teste::Pasta;
+    use crate::dados::teste::{Pasta, gravar};
     use crate::hc::ligacao::teste::{falso, registro};
     use crate::volta::teste::{chamadas, falso as falso_retomar, mandar};
 
@@ -723,6 +729,61 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             assert!(!depois.contains(&ESPERE.to_owned()), "{depois:?}");
         })
         .await;
+    }
+
+    /// O núcleo reinicia enquanto o `abrir_lider` espera pelos espaços: antes de o Dux saber, com ele perguntando a
+    /// idade, com o script rodando, e depois dos 5 minutos dele.
+    #[tokio::test]
+    async fn com_os_lideres_voltando_na_espera_nao_se_abre_um() {
+        let ligado = json!({"ok": true, "erro": null});
+        let parada = json!({"rodando": false, "ate_ms": 0, "erro": null});
+        let rodando = json!({"rodando": true, "ate_ms": 0, "erro": null});
+        let mut fins = vec![];
+        for (conexao, volta, vivo) in [
+            (json!({"ok": false, "erro": "caiu"}), &parada, false),
+            (ligado.clone(), &json!(null), false),
+            (ligado.clone(), &rodando, false),
+            (ligado.clone(), &parada, true),
+        ] {
+            let pasta = Pasta::nova();
+            gravar(
+                pasta.join("core/templates/cto.md"),
+                "---\ncommand: claude\n---\n",
+            );
+            let painel = Painel::novo(falso(&pasta, json!({"mudo": "doc.get"})));
+            let guarda = Guarda::abrir(pasta.join("estado.json"));
+            let loja = pasta.to_str().unwrap();
+            let conhecer = |e: &mut EstadoDux| acrescentar(&mut e.projetos, loja);
+            painel
+                .mudar_projetos(&guarda, &|_, _| {}, conhecer)
+                .unwrap();
+            let por = |conexao: &Value, volta: &Value| {
+                let mut atual = painel.atual.lock().unwrap();
+                (atual.conexao, atual.volta) = (conexao.clone(), volta.clone());
+            };
+            por(&ligado, &parada);
+            let reiniciar = async {
+                let espera = || registro(&pasta).iter().any(|l| l.starts_with("doc.get"));
+                ate("a espera pelos espaços", espera).await;
+                por(&conexao, volta);
+                let marca = vivo.then(|| painel.trazendo.marcar(TODOS));
+                tokio::time::pause();
+                tokio::time::advance(PRAZO + Duration::from_millis(1)).await;
+                tokio::time::resume();
+                marca
+            };
+            let pedido = NovoLider {
+                pasta: loja.into(),
+                ..um_cto()
+            };
+            let core = pasta.join("core");
+            let abrir = painel.abrir_lider(&guarda, &core, pedido);
+            let (fim, _marca) = tokio::join!(abrir, reiniciar);
+            let abriu = registro(&pasta).iter().any(|l| l.starts_with("run "));
+            fins.push((fim.map(|l| l.nome), abriu));
+        }
+        let recusa = |motivo: &str| (Err(motivo.to_owned()), false);
+        assert_eq!(fins, ["caiu", ESPERE, ESPERE, ESPERE].map(recusa));
     }
 
     /// O script só tenta uma vez: fechar o Dux no meio não pode pará-lo.
