@@ -93,6 +93,11 @@
   order: 1;
 }
 
+/* Como a de um pedido: uma linha vazia ainda abriria espaço. */
+p.nao-voltou:empty {
+  position: absolute;
+}
+
 /* O estado sempre está escrito: a cor só reforça. */
 .estado {
   color: var(--tinta-2);

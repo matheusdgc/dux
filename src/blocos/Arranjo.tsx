@@ -11,6 +11,7 @@ import {
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FunctionComponent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import "dockview-react/dist/styles/dockview.css";
+import { AbrirLiderProvider } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
 import { BlocoAparencia } from "./Aparencia";
 import "./arranjo.css";
@@ -22,6 +23,7 @@ import { Icone } from "./Icone";
 import { Lateral } from "./Lateral";
 import { Limites } from "./Limites";
 import { Mapa } from "./Mapa";
+import { NovoLider } from "./NovoLider";
 import { Relatorio } from "./Relatorio";
 import { BlocoTerminal } from "./Terminal";
 import { Times } from "./Times";
@@ -32,6 +34,8 @@ interface ControleArranjo {
   api?: DockviewApi;
   /** Abre, ou mostra o que já está aberto, e leva o foco para ele. */
   abrirBloco: AbrirBloco;
+  /** Abre a caixa de Novo líder. */
+  novoLider(): void;
 }
 
 const Contexto = createContext<ControleArranjo | null>(null);
@@ -204,6 +208,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
   const [api, setApi] = useState<DockviewApi>();
   /** O arranjo de antes de voltar ao inicial; se foram duas vezes, o de antes da primeira. */
   const [antes, setAntes] = useState<SerializedDockview>();
+  const [novo, setNovo] = useState(false);
   const atualizacao = useAtualizacao();
   const raiz = useRef<HTMLDivElement>(null);
   const avisar = useRef(aoMudar);
@@ -220,9 +225,15 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
         // Já desenhado, para o foco ter onde cair.
         focar(flushSync(() => abrir(api, tipo, params)));
       },
+      novoLider: () => setNovo(true),
     }),
     [api],
   );
+  function fecharNovoLider() {
+    // Já fora da tela, para o foco que se perdeu com ela aparecer: o botão que a abriu pode ter sumido com a chegada de um time.
+    flushSync(() => setNovo(false));
+    if (document.activeElement === document.body && api?.activePanel) focar(api.activePanel);
+  }
   function voltarAoInicial() {
     setAntes(antes ?? api?.toJSON());
     api?.fromJSON(arranjoInicial());
@@ -253,27 +264,30 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
 
   return (
     <Contexto value={controle}>
-      <div className="arranjo" ref={raiz} onKeyDownCapture={semBackspace}>
-        <Lateral>
-          <Menu api={api} voltarAoInicial={voltarAoInicial} atualizacao={atualizacao} />
-        </Lateral>
-        <DockviewReact
-          components={COMPONENTES}
-          messages={MENSAGENS}
-          onReady={aoPronto}
-          theme={TEMA}
-        />
-        <footer>
-          <Ligacao />
-          <div aria-live="polite">
-            {antes && <>Arranjo inicial aplicado. <Botao nome="Desfazer" de="arranjo inicial" aoClicar={desfazer} /></>}
-            {atualizacao.baixando && " No fim, o Dux fecha e abre de novo. Os agentes continuam."}
-            {atualizacao.falha && ` ${atualizacao.falha}`}
-          </div>
-          <BotaoAtualizar {...atualizacao} />
-          {atualizacao.versoes && <p>Dux {atualizacao.versoes.atual}</p>}
-        </footer>
-      </div>
+      <AbrirLiderProvider>
+        <div className="arranjo" ref={raiz} onKeyDownCapture={semBackspace}>
+          <Lateral>
+            <Menu api={api} voltarAoInicial={voltarAoInicial} atualizacao={atualizacao} />
+          </Lateral>
+          <DockviewReact
+            components={COMPONENTES}
+            messages={MENSAGENS}
+            onReady={aoPronto}
+            theme={TEMA}
+          />
+          <footer>
+            <Ligacao />
+            <div aria-live="polite">
+              {antes && <>Arranjo inicial aplicado. <Botao nome="Desfazer" de="arranjo inicial" aoClicar={desfazer} /></>}
+              {atualizacao.baixando && " No fim, o Dux fecha e abre de novo. Os agentes continuam."}
+              {atualizacao.falha && ` ${atualizacao.falha}`}
+            </div>
+            <BotaoAtualizar {...atualizacao} />
+            {atualizacao.versoes && <p>Dux {atualizacao.versoes.atual}</p>}
+          </footer>
+        </div>
+        {novo && <NovoLider aoFechar={fecharNovoLider} />}
+      </AbrirLiderProvider>
     </Contexto>
   );
 }

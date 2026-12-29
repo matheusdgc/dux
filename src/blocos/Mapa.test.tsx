@@ -288,6 +288,12 @@ describe("Mostrar parados", () => {
   });
 });
 
+test("sem nenhum time aberto, Novo líder abre a caixa", async () => {
+  await montar({ terminais: [] });
+  await act(async () => { fireEvent.click(botao("Novo líder: Mapa")); });
+  expect(screen.getByRole("dialog", { name: "Novo líder" })).toBeTruthy();
+});
+
 describe("os avisos", () => {
   const NADA = "Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr.";
   const SEM_PAPEIS = "Este time ainda não tem papéis.";

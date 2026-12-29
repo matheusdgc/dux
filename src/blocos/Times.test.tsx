@@ -291,7 +291,7 @@ describe("a última visita", () => {
     const { chamadas, emitir } = await montar({ runs: [pronta] });
     for (let i = 0; i < 5; i++) await emitir("tarefas", { runs: [pronta] });
     await passar(120_000);
-    expect(chamadas.map(([c]) => c).filter((c) => !c.startsWith("plugin:event|")).sort()).toEqual(["estado_atual", "procurar_atualizacao"]);
+    expect([...new Set(chamadas.map(([c]) => c))].filter((c) => !c.startsWith("plugin:event|")).sort()).toEqual(["equipes", "estado_atual", "procurar_atualizacao"]);
   });
 });
 
@@ -406,6 +406,82 @@ describe("tirar um projeto da lista", () => {
     await montar({ runs: [pronta], terminais: [], tirar_projeto: () => { throw "Disco cheio."; } });
     await clicar(TIRAR);
     expect(bloco().getByRole("alert").textContent).toContain("Disco cheio.");
+  });
+});
+
+describe("um time sem líder", () => {
+  const LOJA = "C:/projetos/loja", JARDIM = "C:/projetos/jardim", MKT = "---\narea: marketing\n---\n";
+  const equipes = (...pastas: string[]) => pastas.map((pasta) => ({ pasta, existe: true, time: pasta.endsWith("/marketing") ? MKT : "# Time" }));
+  const aberto = { terminal: "t9", nome: "cto-loja", created_ms: AGORA, ja_aberto: false };
+  /** O alto de um time: o estado e os botões. */
+  const alto = (nome: string) => {
+    const time = bloco().getByRole("region", { name: nome });
+    return [time.querySelector(".estado")!.textContent, ...[...time.querySelectorAll(".do-lider button")].map((b) => b.textContent)];
+  };
+  const times = () => bloco().getAllByRole("region").map((r) => r.querySelector("h2")?.textContent).filter((n) => n?.includes("("));
+
+  test("o que tem tarefas ganha o botão no próprio cabeçalho; os outros ficam no fim, sem líder", async () => {
+    await montar({ runs: [pronta], terminais: [], equipes: equipes(JARDIM, `${JARDIM}/marketing`, LOJA) });
+    expect(times()).toEqual(["loja (CTO)", "jardim (CTO)", "jardim/marketing (CMO)"]);
+    expect(times().map((t) => alto(t!))).toEqual([
+      ["líder fechado", "Abrir CTO", "Tirar da lista"], ["sem líder", "Abrir CTO", "Tirar da lista"], ["sem líder", "Abrir CMO em marketing/", "Tirar da lista"],
+    ]);
+    expect(within(bloco().getByRole("region", { name: "jardim (CTO)" })).queryByText(/^Sem tarefas/)).toBeNull();
+  });
+
+  test("abre direto, sem caixa nem primeira tarefa, uma vez só, e no fim leva ao terminal", async () => {
+    const { de } = await montar({ runs: [pronta], terminais: [], equipes: equipes(LOJA), abrir_lider: aberto, ler_tela: "" });
+    const abre = botao("Abrir CTO: loja");
+    expect(abre.hasAttribute("data-escreve")).toBe(true);
+    await act(async () => { fireEvent.click(abre); fireEvent.click(abre); });
+    expect(de("abrir_lider")).toEqual([{ pedido: expect.objectContaining({ pasta: LOJA, sub: null, tipo: "cto", nome: "cto-loja", mensagem: expect.stringContaining("Depois, espere a primeira tarefa da pessoa.") }) }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Terminal: cto-loja" }));
+  });
+
+  test("a falha fica embaixo do botão, e o clique que já estava a caminho é recusado", async () => {
+    const { de } = await montar({ terminais: [], equipes: equipes(JARDIM), abrir_lider: () => { throw "O Herdr não respondeu."; } });
+    await act(async () => { fireEvent.click(botao("Abrir CTO: jardim"), { detail: 1 }); });
+    expect(de("abrir_lider")).toEqual([]);
+    await clicar("Abrir CTO: jardim");
+    expect(within(bloco().getByRole("region", { name: "jardim (CTO)" })).getByRole("alert").textContent).toBe("O Herdr não respondeu.");
+  });
+
+  test("o de um líder que não voltou tem líder: oferece Trazer de volta, e nunca Abrir CTO", async () => {
+    await montar({ terminais: [terminal({ ...cto, status: null, created_ms: AGORA - 600_000 })], equipes: equipes(LOJA) });
+    expect(alto("loja (CTO)")).toEqual(["não voltou", "Trazer de volta", "Abrir terminal"]);
+  });
+
+  test("preso enquanto os líderes voltam, com o motivo ao lado", async () => {
+    await montar({ terminais: [], equipes: equipes(JARDIM), estado_atual: { ...tudoLido, tarefas: { runs: [], lido_em: SEG }, volta: { rodando: true, ate_ms: 0, erro: null } } });
+    const abre = botao("Abrir CTO: jardim");
+    expect([abre.getAttribute("aria-disabled"), document.getElementById(abre.getAttribute("aria-describedby")!)?.textContent]).toEqual(["true", "Espere os líderes voltarem."]);
+  });
+
+  test("tirado, some, com o Desfazer e o foco nele", async () => {
+    const { emitir } = await montar({ terminais: [], equipes: equipes(JARDIM) });
+    const TIRAR = "Tirar da lista: jardim e frentes, jardim (CTO)";
+    botao(TIRAR).focus();
+    await clicar(TIRAR);
+    await emitir("tirados", { "c:/projetos/jardim": AGORA });
+    expect(times()).toEqual([]);
+    expect(document.activeElement).toBe(botao("Desfazer: jardim"));
+  });
+
+  test("sem nenhum time, Novo líder abre a caixa, e o foco volta a ele", async () => {
+    const { emitir } = await montar({ terminais: [] });
+    expect(bloco().queryByRole("button", { name: VISTO })).toBeNull();
+    const novo = botao("Novo líder: Times");
+    novo.focus();
+    await clicar("Novo líder: Times");
+    expect(screen.getByRole("dialog", { name: "Novo líder" })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar: Novo líder" })); });
+    expect(document.activeElement).toBe(novo);
+    // O botão que abriu a caixa sumiu com a chegada de um time: o foco não se perde.
+    await clicar("Novo líder: Times");
+    await emitir("terminais", [cto]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar: Novo líder" })); });
+    expect(document.activeElement).not.toBe(document.body);
   });
 });
 

@@ -33,9 +33,9 @@ const front = (t: Partial<Terminal> = {}) => terminal({
 });
 const pronta = run({ run: "vitrine", grupo: "vitrine", objetivo: "Trocar a vitrine", mtime: SEG - 60, roles: [entregou("back", { report: "C:/projetos/loja/back.md", report_em: SEG - 60 })], cto: { address: "t1", name: "cto-loja" }, ...daLoja });
 
-interface Inicio { terminais?: Terminal[]; runs?: Run[]; lista?: PedidoDaCentral[]; limites?: unknown; salvo?: unknown; aparencia?: Partial<Aparencia> }
-async function montar({ terminais = [cto], runs = [], lista = [], limites = semLimites, salvo = null, aparencia = {} }: Inicio = {}) {
-  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG }, pedidos: { lista, rascunho: { texto: "", para: [] }, erro: null }, limites } });
+interface Inicio { terminais?: Terminal[]; runs?: Run[]; lista?: PedidoDaCentral[]; limites?: unknown; salvo?: unknown; aparencia?: Partial<Aparencia>; [comando: string]: unknown }
+async function montar({ terminais = [cto], runs = [], lista = [], limites = semLimites, salvo = null, aparencia = {}, ...respostas }: Inicio = {}) {
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG }, pedidos: { lista, rascunho: { texto: "", para: [] }, erro: null }, limites }, ...respostas });
   await act(async () => { render(<AparenciaProvider salva={{ ...INICIAL, ...aparencia }}><DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   return nucleo;
 }
@@ -305,7 +305,7 @@ test("recolher deixa os ícones e as letras, com o nome de cada um, fica guardad
   expect(screen.getByRole("navigation", { name: "Menu" }).hasAttribute("data-faixa")).toBe(true);
   expect(menu().queryByRole("searchbox")).toBeNull();
   // Sem os títulos não haveria como abrir um grupo: na faixa, tudo aparece.
-  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Central", "Esperando você", "Times", "Mapa", "loja (CTO), espera você", "Limites", "Blocos", "Aparência"]);
+  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Central", "Esperando você", "Times", "Mapa", "Novo líder", "loja (CTO), espera você", "Limites", "Blocos", "Aparência"]);
   await clicar("Limites");
   expect(abas()).toContain("Limites");
   await comTeclado("Abrir o menu");
@@ -432,4 +432,37 @@ test("uma falha nos itens não leva junto o menu Blocos nem a janela", async () 
   expect(menu().getByRole("alert").textContent).toContain("dado estranho");
   expect(botao("Blocos")).toBeTruthy();
   expect(botao("Aparência")).toBeTruthy();
+});
+
+test("um time montado e sem líder fica no fim da árvore, com Abrir CTO; o Foco e a faixa não o oferecem", async () => {
+  const equipes = [{ pasta: "C:/projetos/jardim", existe: true, time: "# Time" }];
+  const { de } = await montar({ ...loja, equipes, abrir_lider: () => { throw "O Herdr não respondeu."; }, aparencia: { menuFoco: false } });
+  expect(times()?.map((t) => t?.split(",")[0])).toEqual(["loja", "jardim"]);
+  expect(times()?.[1]).toBe("jardim, CTO, sem líder");
+  await act(async () => { fireEvent.click(botao("Abrir CTO: jardim"), { detail: 1 }); });
+  expect([de("abrir_lider"), menu().getByText("Espere um instante e clique de novo.")]).toEqual([[], expect.anything()]);
+  await clicar("Abrir CTO: jardim");
+  expect(de("abrir_lider")).toHaveLength(1);
+  expect(menu().getByRole("alert").textContent).toBe("O Herdr não respondeu.");
+  // O nome leva ao grupo dele em Times.
+  await clicar(/^jardim,/);
+  expect((document.activeElement as HTMLElement).dataset.time).toBe("c:/projetos/jardim|CTO");
+  await clicar("Foco");
+  expect(menu().queryByRole("button", { name: "Abrir CTO: jardim" })).toBeNull();
+  await clicar("Completo");
+  await clicar("Recolher o menu");
+  expect(menu().queryByRole("button", { name: "Abrir CTO: jardim" })).toBeNull();
+  await clicar("Novo líder: Times");
+  expect(screen.getByRole("dialog", { name: "Novo líder" })).toBeTruthy();
+});
+
+test("com os líderes voltando, o motivo é um só embaixo da árvore, e vale para todos os botões", async () => {
+  const equipes = ["jardim", "horta"].map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time" }));
+  const { emitir } = await montar({ terminais: [], equipes, aparencia: { menuFoco: false } });
+  await emitir("volta", { rodando: true, ate_ms: 0, erro: null });
+  expect(menu().getAllByText("Espere os líderes voltarem.")).toHaveLength(1);
+  for (const p of ["jardim", "horta"]) {
+    const b = botao(`Abrir CTO: ${p}`);
+    expect([b.getAttribute("aria-disabled"), document.getElementById(b.getAttribute("aria-describedby")!)?.textContent]).toEqual(["true", "Espere os líderes voltarem."]);
+  }
 });

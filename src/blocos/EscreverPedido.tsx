@@ -4,6 +4,7 @@ import { useDux } from "../estado/useDux";
 import { destinoDe } from "../regras/pedidos";
 import { motivoSemAgente } from "../regras/volta";
 import type { Pedidos, Terminal } from "../tipos";
+import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, SEM_CONEXAO } from "./comum";
 
 /** O que está escrito num campo e o envio dele. */
@@ -133,6 +134,7 @@ const certas = (para: string[]) => para.filter((marca) => /\|\d+$/.test(marca));
 /** `rascunho`: só o do primeiro momento em que o quadro aparece. Depois, quem manda é o que a pessoa escreveu. */
 export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) {
   const { lideres, terminais, conexao, ctx, enviarPedido, salvarRascunho } = useDux();
+  const { novoLider } = useArranjo();
   useState(() => escritas.has(NOVO) || escritas.set(NOVO, { ...rascunho }));
   const { texto, para, enviando, naoGuardou } = useEscrita(NOVO);
   const porGuardar = useRef(false);
@@ -226,6 +228,7 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
         pronto="Pedido criado. O cartão dele mostra quando chegar."
         enviar={enviar}
       />
+      {conexao?.ok && terminais && !lideres.length && <Botao nome="Novo líder" de="Central" aoClicar={novoLider} />}
       {naoGuardou && <Aviso titulo="Não deu para guardar o que você escreveu. O texto vale até o Dux fechar." erro={naoGuardou} />}
     </section>
   );

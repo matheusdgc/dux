@@ -12,6 +12,8 @@ const DESENHOS = {
   recolher: PAINEL,
   lupa: <><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></>,
   mais: <path d="M12 5v14M5 12h14" />,
+  codigo: <><path d="m8 8-4 4 4 4M16 8l4 4-4 4" /><path d="m13.5 6-3 12" /></>,
+  megafone: <><path d="M4 10v4h3l9 4V6l-9 4z" /><path d="m8 14.5 1 4.5h2l-.8-3.5M19 10.5v3" /></>,
   envia: <path d="M12 19V5M6 11l6-6 6 6" />,
   seta: <path d="m9 6 6 6-6 6" />,
   roda: <path d="M12 4a8 8 0 1 1-7 4" />,

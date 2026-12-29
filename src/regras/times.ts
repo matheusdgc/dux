@@ -2,6 +2,7 @@
 import type { Run, Terminal } from "../tipos";
 import { lideresVivos, nomeDoProjeto, nomeDoTime, pastaDe, type Lider } from "./espera";
 import { leaderKind, leaderType, LEADERS, norm } from "./painel";
+import type { SemLider } from "./projetos";
 import { retornos, type Retorno } from "./retornos";
 import {
   cartoes, chaveDoCartao, desdeUltimaVisita, estadoCartao, estadoVivo, type ContextoTarefa, type EstadoTarefa, type SituacaoTarefa,
@@ -31,6 +32,8 @@ export interface Time {
   tiravel: boolean;
   /** Vivo; sem ele, o líder deste time fechou. */
   lider?: Terminal;
+  /** O time está montado e sem líder: dá para abrir um. Ver `comSemLider`. */
+  vaga?: SemLider;
   cartoes: CartaoTime[];
   /** As entregas que a pessoa já viu, da mais nova à mais velha. */
   vistas: CartaoTime[];

@@ -2,16 +2,19 @@ import { invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { useDux, useTimes } from "../estado/useDux";
+import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
+import { useDux } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
 import { listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
 import { norm } from "../regras/painel";
+import { alvoDoTime, estadoSemLider } from "../regras/projetos";
 import { estadoLider } from "../regras/tarefas";
 import { listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
+import { AbrirLider } from "./NovoLider";
 import { alvoDe } from "./registro";
 import "./times.css";
 
@@ -102,7 +105,7 @@ const Tirar = ({ projeto, de, aoTirar }: { projeto: string; de: string; aoTirar(
   <Botao nome="Tirar da lista" de={`${projeto} e frentes, ${de}`} quieto aoClicar={aoTirar} />;
 
 /** `completo`: nenhuma tarefa ficou sem ler. `aoTirar`: só se dá para tirar. */
-function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, vistas, mostrando, aoMostrar, completo, atual, escolher, aoTirar }: GrupoDaLista & {
+function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, escolher, aoTirar }: GrupoDaLista & {
   vistas: Linha[];
   mostrando: boolean;
   aoMostrar(): void;
@@ -111,7 +114,9 @@ function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, 
   escolher(chave: string): void;
   aoTirar?(): void;
 }) {
+  const { chave, nome, projeto, pasta, lider, vaga, cartoes } = time;
   const { ctx } = useDux();
+  const { equipes } = useAbrirLider();
   const { abrirBloco } = useArranjo();
   const id = useId();
   const lista = (linhas: Linha[]) => <ul>{linhas.map((l) => <LinhaDaLista key={l.chave} linha={l} atual={l.chave === atual} escolher={escolher} />)}</ul>;
@@ -123,13 +128,14 @@ function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, 
         <h2 id={id}>{nome}</h2>
       </div>
       <div className="do-lider">
-        <p className="menor"><EstadoDoLider texto={lider ? estadoLider(lider, ctx) : "líder fechado"} />{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
+        <p className="menor"><EstadoDoLider texto={lider ? estadoLider(lider, ctx) : estadoSemLider(time)} />{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
         {lider && <TrazerLider lider={lider} de={nome} />}
         {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
+        {vaga && <AbrirLider alvo={alvoDoTime(vaga, equipes)} de={projeto} />}
         {aoTirar && <Tirar projeto={projeto} de={nome} aoTirar={aoTirar} />}
       </div>
       {linhas.length > 0 && lista(linhas)}
-      {!linhas.length && !vistas.length && completo && <p className="menor">Sem tarefas desde a última visita.</p>}
+      {lider && !linhas.length && !vistas.length && completo && <p className="menor">Sem tarefas desde a última visita.</p>}
       {vistas.length > 0 && (
         <div className="vistas">
           <p className="menor">{vistas.length === 1 ? "1 entrega já vista" : `${vistas.length} entregas já vistas`}</p>
@@ -156,7 +162,8 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
   /** Onde só cabe um dos dois, é o detalhe que está na tela. */
   const [abriu, setAbriu] = useState(false);
   const separado = useNoArranjo(containerApi, (api) => !!api.getPanel("esperando"));
-  const lista = useTimes();
+  const { novoLider } = useArranjo();
+  const lista = useTimesDaTela();
   const faltam = ausentes.filter((p) => !(norm(p) in tirados));
   const cortou = !!runs && listaCortada(runs);
   const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false);
@@ -224,7 +231,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
         <div className="lista" ref={coluna}>
           <div className="cabecalho">
             <p aria-live="polite" className="menor">{desdeQuando(ultima, agora / 1000)}</p>
-            {!!lista?.length && <Botao nome="Marcar como visto" de="as entregas dos times" escreve quieto preso={marcando} aoClicar={marcar} />}
+            {lista?.some((t) => t.lider || t.cartoes.length || t.vistas.length) && <Botao nome="Marcar como visto" de="as entregas dos times" escreve quieto preso={marcando} aoClicar={marcar} />}
           </div>
           {lista && cortou && <p>Mostrando só as {MAXIMO_DE_TAREFAS} tarefas mais novas. Pode haver outras mais antigas.</p>}
           {faltam.map((pasta) => (
@@ -249,7 +256,8 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {conexao?.ok === false && lista && <p>O estado dos agentes é o último que se sabia.</p>}
           {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
           {lista?.every((t) => !t.lider && !t.cartoes.length) && completo && (
-            <p>{runs?.length ? "Nada novo desde a última visita." : "Nenhum time ainda. Ele aparece quando um líder abre no Herdr."}</p>
+            runs?.length ? <p>Nada novo desde a última visita.</p>
+              : !lista.length && <p>Nenhum time ainda. Ele aparece quando um líder abre no Herdr. <Botao nome="Novo líder" de="Times" aoClicar={novoLider} /></p>
           )}
           {soltos.length > 0 && (
             <section className="time" aria-labelledby="outros-agentes">

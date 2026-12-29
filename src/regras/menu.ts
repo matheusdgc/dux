@@ -3,6 +3,7 @@ import type { Terminal } from "../tipos";
 import { nomeDaLinha, type GrupoDaLista, type Linha } from "./lista";
 import { norm, phases, roleLabel, runOrder } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel } from "./papeis";
+import { estadoSemLider } from "./projetos";
 import { estadoVivo, type ContextoTarefa } from "./tarefas";
 import { timeEspera, type Time } from "./times";
 
@@ -29,7 +30,7 @@ export function estadoNoMenu(t: Time, ctx: ContextoTarefa): string {
   const semAgente = t.lider && ctx.semAgente?.get(t.lider.address);
   if (semAgente) return semAgente;
   if (t.cartoes.some((c) => RODANDO.includes(c.situacao.estado)) || (t.lider && estadoVivo(t.lider, ctx.esperando) === "trabalhando")) return "trabalhando";
-  return t.lider ? "parado" : "líder fechado";
+  return t.lider ? "parado" : estadoSemLider(t);
 }
 
 /** "CTO": o que o nome do time tem a mais que o projeto, sem os parênteses. */
@@ -52,19 +53,20 @@ function papeisDaLinha({ cartao }: Linha, all: Terminal[], ctx: ContextoTarefa):
   });
 }
 
-/** Em ordem alfabética, e não na de Times, que muda quando alguém passa a esperar. A busca vale mais que o Foco. */
+/** Em ordem alfabética, e não na de Times, que muda quando alguém passa a esperar; os sem líder, no fim. A busca vale mais que o Foco. */
 export function arvore(grupos: GrupoDaLista[], all: Terminal[], ctx: ContextoTarefa, { busca, foco }: { busca: string; foco: boolean }): NoDoTime[] {
+  const noFim = (t: Time) => +(!t.lider && estadoSemLider(t) === "sem líder");
   const procura = busca.trim(), iguais = new Map<string, number>();
   return grupos.map(({ time, linhas }) => {
     const { nome, lider } = time, repetido = grupos.some((g) => g.time !== time && g.time.nome === nome);
     const terminal = repetido && lider ? lider.name ?? lider.address : undefined;
     return { time, linhas, terminal, nome: terminal ? `${nome}, ${terminal}` : nome };
-  }).sort((a, b) => alfabetica(a.nome, b.nome) || alfabetica(a.time.chave, b.time.chave)).flatMap(({ time, linhas, nome, terminal }) => {
+  }).sort((a, b) => noFim(a.time) - noFim(b.time) || alfabetica(a.nome, b.nome) || alfabetica(a.time.chave, b.time.chave)).flatMap(({ time, linhas, nome, terminal }) => {
     // Contados antes de o Foco e a busca tirarem alguém.
     const igual = `${norm(time.pasta)}|${tipoDoLider(time)}`, n = iguais.get(igual) ?? 0;
     iguais.set(igual, n + 1);
     const estado = estadoNoMenu(time, ctx), novos = time.cartoes.flatMap((c) => c.retornos).filter((r) => r.novo).length;
-    if (!procura && foco && !novos && (estado === "parado" || estado === "líder fechado")) return [];
+    if (!procura && foco && !novos && ["parado", "líder fechado", "sem líder"].includes(estado)) return [];
     const inteiro = achaTime(time, procura), achadas = linhas.filter((l) => inteiro || tem(nomeDaLinha(l), procura));
     if (!inteiro && !achadas.length) return [];
     return [{ time, nome, ...(terminal && { terminal }), ramo: `${igual}|${n}`, estado, novos, tarefas: achadas.map((linha) => ({ linha, papeis: papeisDaLinha(linha, all, ctx) }))

@@ -4,6 +4,7 @@ import type { Pendente, Run, Terminal } from "../tipos";
 import { esperando } from "./espera";
 import { listaDeTimes, nomeDaLinha } from "./lista";
 import { achaTime, arvore, estadoNoMenu } from "./menu";
+import { comSemLider, semLider } from "./projetos";
 import { times } from "./times";
 import type { SemAgente } from "./volta";
 
@@ -16,10 +17,10 @@ const tarefa = (projeto: string, nome: string, r: Partial<Run> = {}) => run({
 /** Uma entrega que a pessoa ainda não viu. */
 const nova = (projeto: string, nome: string) => tarefa(projeto, nome, { roles: [entregou("back", { report_em: AGORA - 500 })] });
 
-function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false, semAgente }: { runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean; semAgente?: Map<string, SemAgente> }) {
+function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false, semAgente, comTime = [] }: { /** Os projetos com o time de um CTO montado. */ comTime?: string[]; runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean; semAgente?: Map<string, SemAgente> }) {
   const itens = esperando(all, seguradas, new Set(), new Map(), new Map(), {});
   const ctx = { esperando: new Set(itens.flatMap((i) => i.terminal?.address ?? [])), pendentes: seguradas, agora: AGORA, semAgente };
-  const lista = times(runs, all, DESDE, ctx);
+  const lista = comSemLider(times(runs, all, DESDE, ctx), semLider(comTime.map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time" })), all, {}));
   const nos = arvore(listaDeTimes(lista, itens, [], all).grupos, all, ctx, { busca, foco });
   for (const { time, estado } of nos) expect(estado).toBe(estadoNoMenu(time, ctx));
   return nos;
@@ -156,6 +157,25 @@ describe("Foco", () => {
     expect(nomes(montar({ ...cena, foco: true }))).toEqual([
       ["jardim (CTO)", "trabalhando", 0], ["loja (CTO)", "espera você", 0], ["oficina (CTO)", "líder fechado", 1], ["padaria (CTO)", "parado", 1],
     ]);
+  });
+});
+
+describe("um time montado e sem líder", () => {
+  const cena = { all: [cto("loja")], runs: [nova("horta", "canteiro")], comTime: ["jardim", "loja", "horta"] };
+
+  test("fica no fim, dizendo isso; o que tem tarefas continua no lugar, como líder fechado", () => {
+    expect(nomes(montar(cena))).toEqual([["horta (CTO)", "líder fechado", 1], ["loja (CTO)", "parado", 0], ["jardim (CTO)", "sem líder", 0]]);
+    expect(montar(cena).map((n) => n.time.vaga?.projeto)).toEqual(["horta", undefined, "jardim"]);
+  });
+
+  test("com o Foco ligado não aparece, e a busca o acha", () => {
+    expect(nomes(montar({ ...cena, foco: true })).map(([nome]) => nome)).toEqual(["horta (CTO)"]);
+    expect(nomes(montar({ ...cena, foco: true, busca: "jardim" })).map(([nome]) => nome)).toEqual(["jardim (CTO)"]);
+  });
+
+  test("o ramo é o mesmo quando o líder abre", () => {
+    const jardim = (all: Terminal[]) => montar({ ...cena, all }).find((n) => n.time.projeto === "jardim")!.ramo;
+    expect(jardim([cto("jardim")])).toBe(jardim([]));
   });
 });
 
