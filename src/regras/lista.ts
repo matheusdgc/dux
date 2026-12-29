@@ -51,10 +51,14 @@ export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEs
     return { chave: cartao.chave, cartao, pedidos, paraDepois: paraDepois(pedidos) };
   };
   return {
-    grupos: times.map((time) => ({
-      time,
-      linhas: [...(doLider.get(time) ?? []), ...[...time.cartoes, ...time.vistas.filter((c) => doCartao.has(c))].map(linha)],
-    })),
+    grupos: times.map((time) => {
+      const deles = doLider.get(time) ?? [];
+      return { time, linhas: [
+        ...deles.filter((l) => !l.paraDepois),
+        ...[...time.cartoes, ...time.vistas.filter((c) => doCartao.has(c))].map(linha),
+        ...deles.filter((l) => l.paraDepois),
+      ] };
+    }),
     soltos,
   };
 }

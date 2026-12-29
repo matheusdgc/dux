@@ -45,7 +45,16 @@ test.each(["sem relatório", "reprovou na rodada anterior", "rodada anterior", "
   expect(container.querySelector("svg")).toBeNull();
 });
 
+/** Uma animação no ar, até `acabar` ou `interromper`, como ao sair da vista no meio. */
+function animando() {
+  let acabar!: () => void, interromper!: () => void;
+  const finished = new Promise<void>((sim, nao) => { [acabar, interromper] = [sim, nao]; });
+  vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([{ finished }] as unknown as Animation[]);
+  return { acabar, interromper };
+}
+
 test("o anel vira certo só quando o estado muda na tela, nunca ao aparecer nem vindo de outro estado", () => {
+  animando();
   const { container, rerender } = render(<IconeDoEstado estado="Entregue" />);
   const virou = () => container.querySelector("[data-icone=certo]")!.hasAttribute("data-entregou");
   expect(virou()).toBe(false);
@@ -59,6 +68,21 @@ test("o anel vira certo só quando o estado muda na tela, nunca ao aparecer nem 
   const certo = container.querySelector("svg");
   rerender(<IconeDoEstado estado="Entregue" />);
   expect(container.querySelector("svg")).toBe(certo);
+});
+
+test.each(["acabar", "interromper"] as const)("a marca do anel que virou certo sai ao %s: a linha que sai da vista e volta não o repete", async (fim) => {
+  const animacao = animando();
+  const { container, rerender } = render(<IconeDoEstado estado="Rodando" />);
+  rerender(<IconeDoEstado estado="Entregue" />);
+  expect(container.querySelector("[data-entregou]")).toBeTruthy();
+  await act(async () => animacao[fim]());
+  expect([container.querySelector("[data-entregou]"), !!container.querySelector("[data-icone=certo]")]).toEqual([null, true]);
+});
+
+test("sem animação, com menos movimento ou com a linha fora da vista, a marca do anel não fica", async () => {
+  const { container, rerender } = render(<IconeDoEstado estado="Rodando" />);
+  await act(async () => rerender(<IconeDoEstado estado="Entregue" />));
+  expect([container.querySelector("[data-entregou]"), !!container.querySelector("[data-icone=certo]")]).toEqual([null, true]);
 });
 
 test("o anel para com menos movimento, no Windows ou no Dux: os dois tempos dele viram zero", () => {

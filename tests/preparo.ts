@@ -30,5 +30,8 @@ if (typeof window !== "undefined") globalThis.matchMedia ??= () => ({ matches: f
 // O jsdom não desenha: nunca há nada em ponto nenhum.
 if (typeof window !== "undefined") document.elementFromPoint ??= () => null;
 
+// Nem anima.
+if (typeof window !== "undefined") Element.prototype.getAnimations ??= () => [];
+
 // O xterm mede cores e letras num canvas, que o jsdom não tem, e sabe seguir sem ele.
 if (typeof window !== "undefined") HTMLCanvasElement.prototype.getContext = () => null;

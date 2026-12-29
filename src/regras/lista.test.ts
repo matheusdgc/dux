@@ -94,6 +94,12 @@ describe("a lista de Times", () => {
     });
   });
 
+  test("o pedido do líder que ficou para depois desce para baixo das tarefas; o que espera continua no alto", () => {
+    const all = [cto({ status: "idle" }), bloqueado("t2", "login-front-claude", { parent: "t1" })];
+    const ordem = (depois: string[]) => montar({ runs: [login()], all, perguntas: [["t1", "Posso publicar?"]], depois }).grupos[0].slice(1).map(([chave]) => chave);
+    expect([ordem([]), ordem(["t1"])]).toEqual([["pedido:t1", LOGIN], [LOGIN, "pedido:t1"]]);
+  });
+
   test("uma entrega já vista só entra na lista com um pedido", () => {
     const vista = login({ mtime: 10, roles: [entregou("front")] });
     expect(montar({ runs: [vista], all: [cto()] }).grupos).toEqual([["loja (CTO)"]]);

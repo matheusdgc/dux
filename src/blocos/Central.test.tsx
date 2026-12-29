@@ -7,6 +7,7 @@ import { DuxProvider } from "../estado/useDux";
 import type { PedidoDaCentral, Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
 import { esquecerEscritas } from "./EscreverPedido";
+import { BLOCOS, type TipoBloco } from "./registro";
 
 /** Um minuto depois de sair o pedido de `exemplos`. Em ms, e o mesmo em segundos. */
 const AGORA = 1_060_000, SEG = AGORA / 1000;
@@ -20,15 +21,15 @@ const loja = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto
 const padaria = (t: Partial<Terminal> = {}) => terminal({ address: "t5", name: "cmo-padaria", template: "cmo", status: "working", status_ms: AGORA - 1000, cwd: "C:/projetos/padaria", ...t });
 const nenhum = { texto: "", para: [] as string[] };
 
-interface Inicio { terminais?: Terminal[]; runs?: Run[]; lista?: PedidoDaCentral[]; rascunho?: typeof nenhum; conexao?: unknown; respostas?: Record<string, unknown>; estado?: object }
-async function montar({ terminais = [loja()], runs = [], lista = [], rascunho = nenhum, conexao = conectado, respostas = {}, estado = {} }: Inicio = {}) {
+interface Inicio { terminais?: Terminal[]; runs?: Run[]; lista?: PedidoDaCentral[]; rascunho?: typeof nenhum; conexao?: unknown; respostas?: Record<string, unknown>; estado?: object; salvo?: object | null }
+async function montar({ terminais = [loja()], runs = [], lista = [], rascunho = nenhum, conexao = conectado, respostas = {}, estado = {}, salvo = null }: Inicio = {}) {
   const nucleo = nucleoFalso({
     estado_atual: { ...tudoLido, conexao, terminais, tarefas: { runs, lido_em: SEG }, pedidos: { lista, rascunho, erro: null }, ...estado },
     enviar_pedido: "n0v0",
     ...respostas,
   });
   let tela!: ReturnType<typeof render>;
-  await act(async () => { tela = render(<DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider>); });
+  await act(async () => { tela = render(<DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider>); });
   return { ...nucleo, ...tela, chegam: (lista: PedidoDaCentral[]) => nucleo.emitir("pedidos", { lista, rascunho, erro: null }) };
 }
 
@@ -491,6 +492,33 @@ describe("um cartão", () => {
     await clicar(/^Ver o que ele espera/);
     expect(document.activeElement?.matches("li.pedido[data-chave='t1']")).toBe(true);
     expect(document.querySelector(".linha-do-time:has([aria-current])")!.textContent).toContain("para depois");
+  });
+
+  describe("com Times e o bloco Esperando você à vista", () => {
+    /** Times primeiro: a cópia do pedido no detalhe dele vem antes na página. */
+    const tres = ["times", "esperando", "central"];
+    const salvo = {
+      grid: { orientation: "HORIZONTAL", width: 1500, height: 800, root: { type: "branch", size: 800, data: tres.map((id) => ({ type: "leaf", size: 500, data: { id, views: [id], activeView: id } })) } },
+      panels: Object.fromEntries(tres.map((id) => [id, { id, contentComponent: id, title: BLOCOS[id as TipoBloco] }])), activeGroup: "central",
+    };
+    const pergunta = loja({ status: "blocked", status_kind: "question", status_msg: "answer: [pedido r8d3] Posso publicar? (Sim · Não)", turn: 3 });
+
+    test("Ver o que ele espera leva o foco ao pedido do bloco que abriu, e não à cópia de Times", async () => {
+      await montar({ terminais: [pergunta], lista: [pedido()], salvo });
+      expect([...document.querySelectorAll("li.pedido[data-chave='t1']")].map((li) => !!li.closest(".times"))).toEqual([true, false]);
+      await clicar(/^Ver o que ele espera/);
+      const focado = document.activeElement!;
+      expect([focado.matches("li.pedido[data-chave='t1']"), !!focado.closest(".times")]).toEqual([true, false]);
+    });
+
+    test("o que ficou para depois leva ao título “para depois”, e não à cópia de Times", async () => {
+      const rolou = vi.fn();
+      Element.prototype.scrollIntoView = function (this: Element) { rolou(this.id); };
+      await montar({ terminais: [pergunta], lista: [pedido()], salvo });
+      await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: /^Responder depois/ })[0]); });
+      await clicar(/^Ver o que ele espera/);
+      expect([rolou.mock.calls, document.activeElement!.matches("li.pedido")]).toEqual([[["adiados"]], false]);
+    });
   });
 
   test("um papel de uma tarefa do pedido que espera leva até ele, sem confundir com uma tarefa de nome parecido", async () => {

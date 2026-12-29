@@ -9,7 +9,7 @@ import { ANTERIOR, horaDe } from "../regras/retornos";
 import { estadoTarefa, type SituacaoTarefa } from "../regras/tarefas";
 import { nomeDoRun, type CartaoTime, type Time } from "../regras/times";
 import type { Run } from "../tipos";
-import { Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
+import { Amparo, Aviso, Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { Pedido } from "./EsperandoVoce";
 import { TarefaAberta } from "./TarefaAberta";
@@ -88,8 +88,13 @@ function Conteudo({ linha, time }: { linha: Linha; time?: Time }) {
       <div className="corpo">
         <h2 tabIndex={-1}>{nomeDaLinha(linha)}</h2>
         <p className="menor">{onde.filter(Boolean).join(", ")}</p>
-        {pedidos.length > 0 ? <ul>{pedidos.map((i) => <Pedido key={i.chave} item={i} naTarefa />)}</ul> : <OQueVoltou {...cartao!} />}
-        {cartao && time && <Partes runs={cartao.runs} time={time} />}
+        {pedidos.length > 0 ? <ul>{pedidos.map((i) => <Pedido key={i.chave} item={i} naTarefa comComplemento={!!cartao && cartao.runs.length > 1} />)}</ul> : <OQueVoltou {...cartao!} />}
+        {cartao && time && (
+          // Um dado estranho numa parte não pode levar junto a lista e os botões de resposta.
+          <Amparo falhou={(erro, tentar) => <Aviso titulo="Não deu para mostrar os detalhes desta tarefa." erro={erro} tentar={tentar} />}>
+            <Partes runs={cartao.runs} time={time} />
+          </Amparo>
+        )}
       </div>
       {cartao && time && <FalarComOLider chave={chave} run={cartao.runs[0]} time={time} />}
     </>

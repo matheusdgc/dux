@@ -73,8 +73,11 @@ function EscolherModelo({ cadeia, uso, de, preso, escolher }: { cadeia: string[]
   );
 }
 
-/** A pergunta, os botões e a resposta de um pedido. `naTarefa`: dentro da tarefa dele, que já diz o time e o nome dela. */
-export function Pedido({ item, naTarefa }: { item: ItemEspera; naTarefa?: boolean }) {
+/**
+ * A pergunta, os botões e a resposta de um pedido. `naTarefa`: dentro da tarefa dele, que já diz o time e o nome dela, e
+ * onde só os botões clicam. `comComplemento`: a tarefa tem mais de uma parte, e ele diz de qual é.
+ */
+export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; naTarefa?: boolean; comComplemento?: boolean }) {
   const dux = useDux();
   const { abrirBloco } = useArranjo();
   const { pendente: p, terminal: t } = item;
@@ -101,15 +104,15 @@ export function Pedido({ item, naTarefa }: { item: ItemEspera; naTarefa?: boolea
       data-chave={item.chave}
       data-pedido={`${idDoPedido(item)} ${item.vez}`}
       tabIndex={-1}
-      className={t ? "pedido abre" : "pedido"}
+      className={t && !naTarefa ? "pedido abre" : "pedido"}
       onClick={(e) => {
         // Com o teclado, é o botão que abre o terminal. Selecionar o texto do motivo não é um clique no item.
-        if (t && !(e.target as Element).closest("button") && getSelection()?.isCollapsed !== false) abrir();
+        if (!naTarefa && !(e.target as Element).closest("button") && getSelection()?.isCollapsed !== false) abrir();
       }}
     >
       <div className="quem">
         <Estado texto={adiado ? "Para depois" : "Esperando você"} />
-        <h3 className="menor">{naTarefa ? item.papel ?? item.titulo : [time, tarefa ?? item.titulo, item.papel].filter(Boolean).join(", ")}</h3>
+        <h3 className="menor">{(naTarefa ? [comComplemento && tarefa, item.papel ?? item.titulo] : [time, tarefa ?? item.titulo, item.papel]).filter(Boolean).join(", ")}</h3>
         {inicio !== null && <p className="menor">{ha(dux.agora - inicio)}</p>}
       </div>
       <p className="pergunta">{motivoInteiro(item)}</p>
@@ -148,7 +151,9 @@ export function useIrAosPedidos() {
     if (!chave) return;
     const linha = [...document.querySelectorAll<HTMLElement>("[data-pedidos]")].find((li) => li.dataset.pedidos!.split("\n").includes(chave));
     if (!separado && linha) irALinha(linha.dataset.chave!);
-    const item = [...document.querySelectorAll<HTMLElement>(".pedido[data-chave]")].find((li) => li.dataset.chave === chave);
+    // Com os dois blocos à vista, o mesmo pedido está nos dois.
+    const bloco = api?.getPanel(separado ? "esperando" : "times")?.view.content.element;
+    const item = [...bloco?.querySelectorAll<HTMLElement>(".pedido[data-chave]") ?? []].find((li) => li.dataset.chave === chave);
     // O que ficou para depois está atrás do "Mostrar".
     if (item) item.focus();
     else if (separado) document.getElementById("adiados")?.scrollIntoView();

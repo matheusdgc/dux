@@ -16,6 +16,7 @@ beforeEach(() => void vi.useFakeTimers({ now: AGORA }));
 afterEach(() => {
   esquecerEscritas();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const cto = terminal({ address: "t1", name: "cto-loja", template: "cto", status: "working" });
@@ -29,10 +30,10 @@ const LOGIN = "c:/projetos/loja|login", VITRINE = "c:/projetos/loja|vitrine";
 /** Só o bloco Times na janela. */
 const soTimes = { grid: { orientation: "HORIZONTAL", width: 1000, height: 800, root: { type: "branch", size: 800, data: [{ type: "leaf", size: 1000, data: { id: "times", views: ["times"], activeView: "times" } }] } }, panels: { times: { id: "times", contentComponent: "times", title: BLOCOS.times } }, activeGroup: "times" };
 
-async function montar({ runs = [pronta, login], terminais = [cto, front()], ...respostas }: { runs?: Run[]; terminais?: Terminal[]; [comando: string]: unknown } = {}) {
+async function montar({ runs = [pronta, login], terminais = [cto, front()], emAndamento, ...respostas }: { runs?: Run[]; terminais?: Terminal[]; emAndamento?: string[]; [comando: string]: unknown } = {}) {
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG } }, marcar_visto: ({ ate }: { ate: number }) => ate, ler_relatorio: "", enviar_pedido: "r8d3", ...respostas });
   await act(async () => {
-    render(<DuxProvider responderDepois={{}} ultimaVisita={ONTEM}><Arranjo salvo={soTimes} aoMudar={vi.fn()} /></DuxProvider>);
+    render(<DuxProvider responderDepois={{}} ultimaVisita={ONTEM} emAndamento={emAndamento}><Arranjo salvo={soTimes} aoMudar={vi.fn()} /></DuxProvider>);
   });
   return nucleo;
 }
@@ -109,6 +110,34 @@ describe("a escolha é da pessoa", () => {
 });
 
 describe("o pedido no detalhe", () => {
+  /** De quem é cada pedido. */
+  const quem = () => [...document.querySelectorAll(".detalhe .pedido h3")].map((h) => h.textContent);
+
+  test("com um complemento, dois pedidos do mesmo papel dizem de que tarefa são", async () => {
+    const tela = run({ ...login, run: "login-tela", objetivo: "Trocar a tela", dir: "C:/projetos/loja/.herdr/runs/login-tela", mtime: SEG - 200, roles: [papel("front")] });
+    await montar({ runs: [login, tela], terminais: [cto, front(pergunta), front({ address: "t3", name: "login-tela-front-claude", ...pergunta })] });
+    expect(quem().sort()).toEqual(["Arrumar o login, Front", "Trocar a tela, Front"]);
+  });
+
+  test("clicar no texto dele não faz nada: só o botão abre o terminal", async () => {
+    await montar({ terminais: [cto, front(pergunta)] });
+    await act(async () => { fireEvent.click(detalhe().getByText("Qual cor?")); });
+    expect([screen.getAllByRole("tab").length, document.querySelector(".detalhe .pedido.abre")]).toEqual([1, null]);
+    expect(detalhe().getByRole("button", { name: /^Abrir terminal/ })).toBeTruthy();
+  });
+
+  test("uma parte da tarefa que quebra diz isso, e a lista, o pedido e o campo seguem de pé", async () => {
+    // O React registra todo erro que um limite segura.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { de } = await montar({ runs: [pronta, { ...login, etapas: "Construção" as never }], terminais: [cto, front(pergunta)], responder_opcao: { enviado: true, incerto: false, motivo: null } });
+    expect([chaves(), detalhe().getByRole("alert").textContent, !!campo()]).toEqual([[LOGIN, VITRINE], expect.stringContaining("Não deu para mostrar os detalhes desta tarefa."), true]);
+    await clicar(/^Verde/);
+    expect(de("responder_opcao")).toHaveLength(1);
+    // O erro não acompanha a pessoa para outra tarefa.
+    await escolher(VITRINE);
+    expect(detalhe().queryByRole("alert")).toBeNull();
+  });
+
   test("a resposta manda o mesmo comando do bloco Esperando você, e o segundo clique não manda nada", async () => {
     const { de } = await montar({ terminais: [cto, front(pergunta)], responder_opcao: { enviado: true, incerto: false, motivo: null } });
     // A hora é a da espera, e não a da tarefa.
@@ -184,7 +213,7 @@ describe("o pedido no detalhe", () => {
   test("a escolha de um modelo, e dois pedidos na mesma tarefa", async () => {
     const { de } = await montar({ runs: [login], terminais: [cto, front({ name: "login-back-claude", ...pergunta })], estado_atual: { ...tudoLido, terminais: [cto, front({ name: "login-back-claude", ...pergunta })], tarefas: { runs: [login], lido_em: SEG }, limites: { ...semLimites, pendentes: [pendente()] } }, escolher_modelo: { enviado: true, incerto: false, motivo: null } });
     expect(linha(LOGIN).textContent).toContain("Front e Back esperam você");
-    expect(detalhe().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Back", "Front"]);
+    expect(quem()).toEqual(["Back", "Front"]);
     await clicar(/^Continuar/);
     expect(de("escolher_modelo")).toEqual([{ terminal: "login-front", em: 500, escolha: "continuar" }]);
   });
@@ -219,6 +248,31 @@ describe("uma entrega não lida continua para a próxima visita", () => {
     await emitir("tarefas", { runs: [run({ ...pronta, mtime: SEG, roles: [entregou("back", { report_em: SEG })] }), login], lido_em: SEG });
     await olhar();
     expect(ultima(de)).toEqual([login.dir, pronta.dir]);
+  });
+
+  test("sem ser lida em duas visitas seguidas, continua até alguém ler, mesmo com a hora já antiga", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const antiga = run({ ...pronta, run: "precos", grupo: "precos", objetivo: "Rever os preços", dir: "C:/projetos/loja/.herdr/runs/precos", mtime: ONTEM - 900, roles: [entregou("back", { report_em: ONTEM - 900 })] });
+    const { de } = await montar({ runs: [pronta, antiga, login], emAndamento: [antiga.dir] });
+    expect(nome()).toBe("Trocar a vitrine");
+    await olhar();
+    expect(ultima(de)).toEqual([login.dir, antiga.dir]);
+    await escolher("c:/projetos/loja|precos");
+    await olhar();
+    expect(ultima(de)).toEqual([login.dir]);
+  });
+
+  test("com um por vez e só a lista na tela, a escolhida não é lida", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private aoMudar: (vistos: object[]) => void) {}
+      observe(target: Element) { this.aoMudar([{ target, isIntersecting: !target.matches(".detalhe") }]); }
+      disconnect() {}
+    });
+    const { de } = await montar();
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await olhar();
+    expect([nome(), ultima(de)]).toEqual(["Trocar a vitrine", [login.dir, pronta.dir]]);
   });
 
   test("com a janela sem o foco, escolhida não é lida", async () => {

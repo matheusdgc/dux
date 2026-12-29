@@ -1,7 +1,7 @@
 /** As peças que os blocos dividem. */
 import { invoke } from "@tauri-apps/api/core";
 import { Icone, type NomeDoIcone } from "./Icone";
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useDux } from "../estado/useDux";
 import { corDoProjeto } from "../regras/projetos";
 import "./bloco.css";
@@ -49,7 +49,15 @@ export function IconeDoEstado({ estado }: { estado: string }) {
   const [antes, setAntes] = useState({ nome, entregou: false });
   // Só quem viu o anel girar o vê fechar: um certo que já aparece pronto não se mexe.
   if (antes.nome !== nome) setAntes({ nome, entregou: antes.nome === "roda" && nome === "certo" });
-  return nome && <span className="icone-do-estado" data-icone={nome} data-entregou={antes.entregou || undefined}><Icone nome={nome} /></span>;
+  const icone = useRef<HTMLSpanElement>(null);
+  // Com a marca, a linha que sai da vista e volta fecharia o anel de novo. Sem animação (fora da vista ou com menos
+  // movimento), ela sai antes de aparecer; `finished` rejeita quando a linha some no meio.
+  useLayoutEffect(() => {
+    if (!antes.entregou) return;
+    void Promise.allSettled(icone.current!.getAnimations({ subtree: true }).map((a) => a.finished))
+      .then(() => setAntes((agora) => (agora === antes ? { ...antes, entregou: false } : agora)));
+  }, [antes]);
+  return nome && <span ref={icone} className="icone-do-estado" data-icone={nome} data-entregou={antes.entregou || undefined}><Icone nome={nome} /></span>;
 }
 
 /** O quadrado com a cor do projeto. O nome dele vem ao lado. */
