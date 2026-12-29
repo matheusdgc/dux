@@ -62,6 +62,8 @@ export interface Volta {
   ate_ms: number;
   /** Por que não deu para trazê-los, ou que está demorando. */
   erro: string | null;
+  /** Quando o núcleo atual começou, em ms; `null` se não deu para saber. */
+  nucleo_ms: number | null;
 }
 
 /** Um projeto conhecido, na resposta de `equipes`. */
@@ -71,6 +73,8 @@ export interface Equipe {
   existe: boolean;
   /** O texto do `.herdr/team.md`, até 64 KB; `null` sem ele. */
   time: string | null;
+  /** Por que não deu para ler o time; `null` se deu, ou se não há um. */
+  erro: string | null;
 }
 
 /** O que o `abrir_lider` recebe em `pedido`: do `leaderTarget` e do `leaderStart`. */

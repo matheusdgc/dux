@@ -12,13 +12,15 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::conexao::{ErroHc, HcConexao, conectar, nao_abriu};
 use super::dialogo::{self, limpo};
-use super::terminais::ler_terminal;
+use super::terminais::{Terminais, Terminal, ler_terminal};
 use crate::dados::agora_ms;
 use crate::dados::pedidos::{Envio, EstadoEnvio};
 use crate::dados::projetos::e_lider;
 use crate::processo::comando;
 
 pub const PRAZO: Duration = Duration::from_secs(10);
+/// O da conexão que pode ligar um core parado: num PC que acabou de abrir, isso demora.
+const PRAZO_LIGAR: Duration = Duration::from_secs(60);
 /// O hc só aperta a tecla 3 s depois de a pessoa parar de digitar naquele terminal.
 const PRAZO_TECLA: Duration = Duration::from_secs(20);
 /// O hc espera até 60 s por um rascunho da pessoa naquele terminal.
@@ -73,7 +75,18 @@ impl Nucleo {
         }
         let antes = self.antes.iter().map(String::as_str);
         let args: Vec<&str> = antes.chain(["connect"]).collect();
-        conectar(&self.programa, &args).await
+        let prazo = if ligar { PRAZO_LIGAR } else { PRAZO };
+        conectar(&self.programa, &args, prazo).await
+    }
+
+    /// Os terminais de agora, perguntados ao core: a lista que o Dux acompanha pode estar atrasada.
+    pub async fn terminais(&self) -> Result<Vec<Terminal>, ErroHc> {
+        let hc = self.conectar(false).await?;
+        let foto = timeout(PRAZO, hc.chamar("events.subscribe", json!({}))).await;
+        // A foto basta: ninguém leria os eventos.
+        hc.derrubar().await;
+        let foto = foto.unwrap_or(Err(ErroHc::Fechada))?;
+        Ok(Terminais::da_foto(&foto).lista())
     }
 
     /// Há quanto tempo o core está ligado. Um core parado dá erro, e continua parado.
@@ -1282,6 +1295,29 @@ mod tests {
         ligacao.nucleo.conectar(true).await.unwrap();
         assert_eq!(registro(&pasta)[2..], ["connect"]);
         assert!(ligacao.ler_tela("t1", 30).await.is_ok());
+    }
+
+    /// Ligar o core num PC que acabou de abrir leva mais que os 10 s das outras.
+    #[tokio::test]
+    async fn so_a_conexao_que_liga_o_core_espera_60_s() {
+        for (ligar, segundos, conecta) in [(false, 11, false), (true, 59, true), (true, 61, false)]
+        {
+            let pasta = Pasta::nova();
+            let segura = pasta.join("segura");
+            fs::write(&segura, "").unwrap();
+            let nucleo = falso(&pasta, json!({"segura": segura}));
+            let esperar = async {
+                while registro(&pasta).last().is_none_or(|l| l != "connect") {
+                    sleep(Duration::from_millis(20)).await;
+                }
+                tokio::time::pause();
+                tokio::time::advance(Duration::from_secs(segundos)).await;
+                tokio::time::resume();
+                fs::remove_file(&segura).unwrap();
+            };
+            let (hc, ()) = tokio::join!(nucleo.conectar(ligar), esperar);
+            assert_eq!(hc.is_ok(), conecta, "{ligar} {segundos}");
+        }
     }
 
     #[tokio::test]

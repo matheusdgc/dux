@@ -19,9 +19,12 @@ use crate::hc::terminais::Terminal;
 const LIMITE_TIME: u64 = 64 * 1024;
 /// Quanto o terminal novo tem para chegar à lista, por onde o clique seguinte sabe dele.
 const CHEGAR: Duration = Duration::from_secs(10);
+/// O Windows não passa de 32.767 caracteres na linha de comando, contados em UTF-16.
+const LIMITE_COMANDO: usize = 30_000;
 
 const SEM_PASTA: &str = "Não achei esta pasta.";
 const INVALIDO: &str = "Pedido inválido.";
+const COMPRIDA: &str = "A primeira tarefa é comprida demais. Escreva um resumo e mande o resto depois que o líder abrir.";
 const SEM_MODELO: &str = "Falta o modelo de terminal do líder. Atualize o Dux Herdr.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -30,6 +33,8 @@ pub struct Equipe {
     pub existe: bool,
     /// O texto do `.herdr/team.md`.
     pub time: Option<String>,
+    /// Por que não deu para lê-lo.
+    pub erro: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -58,8 +63,8 @@ pub struct LiderAberto {
     pub ja_aberto: bool,
 }
 
-/// Se a pasta existe, e o texto do time dela.
-type Projeto = (bool, Option<String>);
+/// Se a pasta existe, o texto do time dela, e por que não deu para lê-lo.
+type Projeto = (bool, Option<String>, Option<String>);
 
 static PROJETOS: Leituras<Projeto> = Leituras::novas();
 
@@ -79,11 +84,12 @@ async fn equipes_com(
     let leituras: Vec<_> = leituras.collect();
     let mut equipes = Vec::new();
     for (pasta, leitura) in leituras {
-        let (existe, time) = leitura.await.unwrap_or_default();
+        let (existe, time, erro) = leitura.await.unwrap_or_default();
         equipes.push(Equipe {
             pasta,
             existe,
             time,
+            erro,
         });
     }
     equipes
@@ -91,15 +97,19 @@ async fn equipes_com(
 
 fn ler_projeto(pasta: &Path) -> Projeto {
     if !existe(pasta) {
-        return (false, None);
+        return (false, None, None);
     }
-    let ler = || {
+    let ler = || -> io::Result<String> {
         let mut bytes = Vec::new();
-        let time = File::open(pasta.join(".herdr/team.md")).ok()?;
-        time.take(LIMITE_TIME).read_to_end(&mut bytes).ok()?;
-        Some(String::from_utf8_lossy(&bytes).into_owned())
+        let time = File::open(pasta.join(".herdr/team.md"))?;
+        time.take(LIMITE_TIME).read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     };
-    (true, ler())
+    match ler() {
+        Ok(time) => (true, Some(time), None),
+        Err(e) if e.kind() == ErrorKind::NotFound => (true, None, None),
+        Err(e) => (true, None, Some(e.to_string())),
+    }
 }
 
 /// Abre o líder, ou devolve o que já está aberto. Uma chamada por vez: quem chama garante. Só volta com o terminal
@@ -117,12 +127,15 @@ pub async fn abrir(
     let mut conhecidos = conhecidos.iter();
     let projeto = conhecidos.find(|p| norm(p) == norm(&pedido.pasta));
     let projeto = projeto.ok_or(SEM_PASTA)?;
-    let (existe, _) = PROJETOS
+    let (existe, _, erro) = PROJETOS
         .comecar(projeto, ler_projeto)
         .await
         .unwrap_or_default();
     if !existe {
         return Err(SEM_PASTA.into());
+    }
+    if let Some(erro) = erro {
+        return Err(format!("Não consegui ler o time deste projeto: {erro}"));
     }
     let NovoLider {
         sub, tipo, nome, ..
@@ -143,8 +156,7 @@ pub async fn abrir(
         Some(sub) => format!("{}/{sub}", projeto.trim_end_matches(['/', '\\'])),
         None => projeto.clone(),
     };
-    let ja_aberto = || {
-        let lista = lista.borrow();
+    let ja_aberto = |lista: &[Terminal]| {
         let t = lista.iter().find(|t| e_este(t, &destino, tipo, frente))?;
         Some(LiderAberto {
             terminal: t.address.clone(),
@@ -153,7 +165,7 @@ pub async fn abrir(
             ja_aberto: true,
         })
     };
-    if let Some(lider) = ja_aberto() {
+    if let Some(lider) = ja_aberto(&lista.borrow()) {
         return Ok(lider);
     }
 
@@ -179,11 +191,13 @@ pub async fn abrir(
     let espaco = espaco(ligacao, projeto).await;
     // O disco e os espaços demoram: nesse meio-tempo o núcleo pode ter reiniciado, ou o painel do Herdr, aberto o
     // mesmo líder.
+    let agora = ligacao.nucleo.terminais().await;
     pode()?;
-    if let Some(lider) = ja_aberto() {
+    let agora = agora.map_err(|e| e.to_string())?;
+    if let Some(lider) = ja_aberto(&agora) {
         return Ok(lider);
     }
-    let nome = primeiro_livre(nome, &lista.borrow());
+    let nome = primeiro_livre(nome, &agora);
     let mut rotulos = vec![format!("herdr.project={destino}")];
     if let Some(espaco) = espaco {
         rotulos.push(format!("herdr.space={espaco}"));
@@ -191,11 +205,15 @@ pub async fn abrir(
     if tipo == "lider" {
         rotulos.push(format!("herdr.frente={frente}"));
     }
-    let mut args = vec!["--no-parent", "--name", &nome, "--cwd", &destino];
+    // Sem o `--keep`, ele não voltaria depois de desligar o PC.
+    let mut args = vec!["--no-parent", "--keep", "--name", &nome, "--cwd", &destino];
     args.extend(rotulos.iter().flat_map(|r| ["--label", r]));
     // A mensagem vai como argumento: digitada, ela se perderia na pergunta de confiança de uma pasta nova.
     let comando = format!("{comando} \"$1\"");
     args.extend(["sh", "-c", &comando, "claude", &pedido.mensagem]);
+    if args.iter().map(|a| a.encode_utf16().count()).sum::<usize>() > LIMITE_COMANDO {
+        return Err(COMPRIDA.into());
+    }
     let registro = ligacao.nucleo.abrir(&args).await?;
 
     let terminal = registro["address"].as_str().unwrap_or_default().to_owned();
@@ -271,7 +289,7 @@ mod tests {
     use crate::dados::estado::EstadoDux;
     use crate::dados::projetos::acrescentar;
     use crate::dados::teste::{Pasta, bash, gravar};
-    use crate::hc::ligacao::teste::registro;
+    use crate::hc::ligacao::teste::{falso, registro};
     use crate::painel::Painel;
     use crate::painel::tests::{ate, ate_sossegar, com_falsos};
     use crate::volta::teste::mandar;
@@ -526,6 +544,7 @@ mod tests {
                     "--bg",
                     "--json",
                     "--no-parent",
+                    "--keep",
                     "--name",
                     "lider-loja-3",
                     "--cwd",
@@ -559,7 +578,7 @@ mod tests {
             );
             let projeto = format!("herdr.project={outra}");
             assert_eq!(
-                abertos(&pasta)[1][3..],
+                abertos(&pasta)[1][4..],
                 [
                     "--name",
                     "cto-loja-claude-2",
@@ -784,18 +803,88 @@ mod tests {
         time("loja", com_bom);
         time("horta", &"é".repeat(40 * 1024));
         fs::create_dir(pasta.join("jardim")).unwrap();
-        let nomes = ["loja", "jardim", "sumiu", "horta"].map(caminho);
+        fs::create_dir_all(pasta.join("padaria/.herdr/team.md")).unwrap();
+        let nomes = ["loja", "jardim", "sumiu", "horta", "padaria"].map(caminho);
         let lidas = equipes(nomes.to_vec()).await;
         assert_eq!(
             lidas.iter().map(|e| &e.pasta).collect::<Vec<_>>(),
             nomes.iter().collect::<Vec<_>>()
         );
         let existem: Vec<_> = lidas.iter().map(|e| e.existe).collect();
-        assert_eq!(existem, [true, true, false, true]);
+        assert_eq!(existem, [true, true, false, true, true]);
         let times: Vec<_> = lidas.iter().map(|e| e.time.as_deref()).collect();
         assert_eq!(times[..3], [Some(com_bom), None, None]);
-        assert_eq!(times[3], Some(&*"é".repeat(32 * 1024)));
+        assert_eq!(times[3..], [Some(&*"é".repeat(32 * 1024)), None]);
+        // Só a falta do arquivo quer dizer que não há time.
+        let falhou: Vec<_> = lidas.iter().map(|e| e.erro.is_some()).collect();
+        assert_eq!(falhou, [false, false, false, false, true]);
         assert_eq!(equipes(vec![]).await, []);
+    }
+
+    #[tokio::test]
+    async fn com_um_time_que_nao_se_le_nao_abre() {
+        let pasta = Pasta::nova();
+        com_loja(
+            &pasta,
+            json!({}),
+            json!([]),
+            async |painel, guarda, loja| {
+                fs::create_dir_all(pasta.join("loja/.herdr/team.md")).unwrap();
+                let core = pasta.join("core");
+                let fim = painel.abrir_lider(guarda, &core, cto(loja)).await;
+                let fim = fim.unwrap_err();
+                let motivo = fim.strip_prefix("Não consegui ler o time deste projeto: ");
+                assert!(motivo.is_some_and(|m| !m.is_empty()), "{fim}");
+                assert!(abertos(&pasta).is_empty());
+            },
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn uma_primeira_tarefa_comprida_demais_e_recusada() {
+        let pasta = Pasta::nova();
+        com_loja(&pasta, json!({}), json!([]), async |painel, guarda, loja| {
+            let core = pasta.join("core");
+            let abrir = |mensagem: String| {
+                let pedido = NovoLider {
+                    mensagem,
+                    ..cto(loja)
+                };
+                painel.abrir_lider(guarda, &core, pedido)
+            };
+            // Com a pasta, o nome e o comando, 29.990 passam dos 30.000.
+            for mensagem in ["a".repeat(29_990), "🥖".repeat(15_000)] {
+                let motivo = "A primeira tarefa é comprida demais. Escreva um resumo e mande o resto depois que o líder abrir.";
+                let fim = abrir(mensagem).await;
+                assert_eq!(fim.map(|l| l.nome), Err(motivo.to_owned()));
+            }
+            assert!(abertos(&pasta).is_empty());
+            assert!(!abrir("a".repeat(27_000)).await.unwrap().ja_aberto);
+        })
+        .await;
+    }
+
+    /// A lista que o Dux acompanha pode estar atrasada.
+    #[tokio::test]
+    async fn um_lider_que_so_o_nucleo_conhece_conta() {
+        let pasta = Pasta::nova();
+        let loja = pasta.to_str().unwrap().to_owned();
+        let modelo = "---\ncommand: claude\n---\n";
+        gravar(pasta.join("core/templates/cto.md"), modelo);
+        let dele = json!({"address": "t7", "name": "cto-loja", "state": "live", "cwd": loja});
+        let foto = json!({"channel": 5, "seq": 1, "terminals": [dele]});
+        let doc = json!({"version": 1, "value": null});
+        let roteiro = json!({"run": {},
+            "respostas": {"events.subscribe": {"result": foto}, "doc.get": {"result": doc}}});
+        let ligacao = Ligacao::nova(falso(&pasta, roteiro));
+        let lista = watch::Sender::new(vec![]);
+        let (conhecidos, core) = ([loja.clone()], pasta.join("core"));
+        let (pode, lista) = (|| Ok(()), lista.subscribe());
+        let abrir = abrir(&ligacao, pode, lista, &conhecidos, &core, cto(&loja));
+        let fim = abrir.await.unwrap();
+        assert_eq!((&*fim.terminal, fim.ja_aberto), ("t7", true));
+        assert!(abertos(&pasta).is_empty());
     }
 
     #[tokio::test]
@@ -806,7 +895,7 @@ mod tests {
             if pasta.ends_with("presa") {
                 _ = preso.lock().unwrap().recv();
             }
-            (true, Some("time".to_owned()))
+            (true, Some("time".to_owned()), None)
         };
         let antes = Instant::now();
         let lidas = equipes_com(vec!["dux/presa".into(), "dux/livre".into()], ler).await;

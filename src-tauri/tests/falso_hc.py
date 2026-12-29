@@ -9,6 +9,7 @@ Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json | run .
   fim_apos:   método depois de cuja resposta o processo sai
   mudo:       método que fica sem resposta; se for também o `fim_apos`, o processo sai sem responder
   credito:    [canal, total, texto]: quando os CREDIT do canal somam o total, manda o texto nele
+  segura:     arquivo que, enquanto existe, segura a resposta ao hello
   registro:   arquivo que ganha uma linha por comando e por pedido: `connect`, `terminal.keys {...}`
   parado:     arquivo que, se existe, quer dizer core parado: o status sai com 5, um connect aberto cai, e um
               novo o apaga (liga o core, como o de verdade). Com texto nele, o core não liga: o connect sai com 5
@@ -29,7 +30,7 @@ Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json | run .
   parar_em:   para de ler a entrada diante de um quadro com mais bytes que isto, e registra `parou`
   run:        como o `run` responde: {"erro": {"kind", "message"}} recusa; com {"sh": caminho}, o programa pedido
               roda de verdade antes da resposta; {"espera": s} demora. Com `mudo: "run"`, ele não responde. O
-              terminal aberto chega como evento a quem assinou
+              terminal aberto chega como evento a quem assinou, e na foto de quem assina depois
   vigia:      porta local em que o connect fica ligado enquanto o processo vive
 Quadros fora do canal 0 vão para o registro (`quadro 9 3 50001800`) e voltam como vieram (eco).
 """
@@ -67,6 +68,9 @@ if sys.argv[2:3] == ["run"]:
     assert pedido[:3] == ["--bg", "--json", "--no-parent"], pedido
     resto, opcoes = pedido[3:], {"--label": []}
     while resto[0].startswith("--"):
+        if resto[0] == "--keep":
+            resto = resto[1:]
+            continue
         opcao, valor, *resto = resto
         opcoes[opcao] = opcoes[opcao] + [valor] if opcao == "--label" else valor
     if "sh" in como:
@@ -116,19 +120,23 @@ def quadro(canal, tipo, dados, vezes=1):
         saida.flush()
 
 
+def ler_abertos():
+    if not os.path.exists(roteiro["registro"] + ".abertos"):
+        return []
+    with open(roteiro["registro"] + ".abertos", encoding="utf-8") as arquivo:
+        return [json.loads(linha) for linha in arquivo if linha.endswith("\n")]
+
+
 def contar_abertos(canal):
     """Conta a quem assinou cada terminal que um `run` abriu."""
     lidos = 0
     while True:
-        if os.path.exists(roteiro["registro"] + ".abertos"):
-            with open(roteiro["registro"] + ".abertos", encoding="utf-8") as arquivo:
-                linhas = [linha for linha in arquivo if linha.endswith("\n")]
-            for n, linha in enumerate(linhas[lidos:], lidos):
-                aberto = json.loads(linha)
-                params = {"seq": 1000 + n, "type": "created", "terminal": aberto["address"], "data": aberto}
-                aviso = {"jsonrpc": "2.0", "method": "event", "params": params}
-                quadro(canal, 0, json.dumps(aviso).encode() + b"\n")
-            lidos = len(linhas)
+        abertos = ler_abertos()
+        for n, aberto in enumerate(abertos[lidos:], lidos):
+            params = {"seq": 1000 + n, "type": "created", "terminal": aberto["address"], "data": aberto}
+            aviso = {"jsonrpc": "2.0", "method": "event", "params": params}
+            quadro(canal, 0, json.dumps(aviso).encode() + b"\n")
+        lidos = len(abertos)
         time.sleep(0.05)
 
 
@@ -142,6 +150,8 @@ def ler(n):
 hello = json.loads(entrada.readline())
 assert hello["method"] == "hello", hello
 assert hello["params"] == {"generation": 1, "framed": True}, hello
+while os.path.exists(roteiro.get("segura", "")):
+    time.sleep(0.05)
 resultado = roteiro.get(
     "hello",
     {"generation": 1, "framed": True, "features": ["framed", "attach", "events"]},
@@ -260,6 +270,9 @@ while True:
         continue
     if resposta is None:
         continue
+    if pedido["method"] == "events.subscribe" and roteiro.get("run") is not None:
+        foto = resposta["result"]
+        resposta = {"result": {**foto, "terminals": foto["terminals"] + ler_abertos()}}
     for item in roteiro.get("antes", []):
         if isinstance(item, dict):
             quadro(0, 0, json.dumps(item).encode())

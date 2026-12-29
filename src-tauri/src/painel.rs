@@ -186,23 +186,20 @@ impl Painel {
         created_ms: Option<u64>,
     ) -> Result<(), String> {
         let lista = self.terminais.subscribe();
-        let voltando = || self.voltando();
+        let pode = || self.pode_agir();
         let (ligacao, trazendo) = (&self.ligacao, &self.trazendo);
-        volta::retomar(
-            ligacao, trazendo, voltando, lista, script, terminal, created_ms,
-        )
-        .await
+        volta::retomar(ligacao, trazendo, pode, lista, script, terminal, created_ms).await
     }
 
-    /// Se dá para abrir um líder agora. O erro vai para a tela.
-    fn pode_abrir(&self) -> Result<(), String> {
+    /// Se dá para abrir um líder, ou trazer um de volta, agora. O erro vai para a tela.
+    fn pode_agir(&self) -> Result<(), String> {
         let conexao = self.atual().conexao;
         // Sem a conexão, a lista de terminais é a de antes, e pode faltar nela um líder que já está aberto.
         if conexao["ok"] != true {
             let erro = conexao["erro"].as_str();
             return Err(erro.unwrap_or("Sem conexão com o Herdr.").into());
         }
-        // Digitariam no líder novo.
+        // Digitariam no mesmo terminal.
         if self.voltando() || self.trazendo.todos() {
             return Err(ESPERE.into());
         }
@@ -219,7 +216,7 @@ impl Painel {
         let _vez = self.abrindo.lock().await;
         let conhecidos = guarda.estado().projetos;
         let lista = self.terminais.subscribe();
-        let pode = || self.pode_abrir();
+        let pode = || self.pode_agir();
         lider::abrir(&self.ligacao, pode, lista, &conhecidos, core, pedido).await
     }
 
@@ -375,6 +372,7 @@ impl Painel {
             espacos,
             volta::seguir(
                 &ligou,
+                || self.atual().conexao["ok"] == true,
                 || self.ligacao.nucleo.idade(),
                 || async {
                     let _marca = self.trazendo.marcar(TODOS);
@@ -630,10 +628,15 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         .await;
 
         let pasta = Pasta::nova();
+        let antes = agora_ms();
         com_falsos(&pasta, ligado_ha(660_000), async |painel, _, vistos| {
             ate_sossegar(painel, &pasta).await;
-            let nada = json!({"rodando": false, "ate_ms": 0, "erro": null});
-            assert_eq!(painel.atual().volta, nada);
+            let mut volta = painel.atual().volta;
+            let comecou = volta["nucleo_ms"].take().as_u64();
+            let nada = json!({"rodando": false, "ate_ms": 0, "erro": null, "nucleo_ms": null});
+            assert_eq!(volta, nada);
+            let certo = antes - 660_000..=agora_ms() - 660_000;
+            assert!(comecou.is_some_and(|c| certo.contains(&c)), "{comecou:?}");
             assert_eq!(voltas(vistos), [json!(null), json!(false)]);
             assert_eq!(chamadas(&pasta), (vec![], 0));
         })
@@ -704,6 +707,27 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         assert!(!depois.contains(&ESPERE.to_owned()), "{depois:?}");
     }
 
+    #[tokio::test]
+    async fn sem_a_conexao_nao_se_retoma_um() {
+        let pasta = Pasta::nova();
+        let painel = Painel::novo(falso(&pasta, json!({"terminais": {}, "telas": {"": "$ "}})));
+        let volta = json!({"rodando": false, "ate_ms": 0, "erro": null});
+        for (conexao, motivo) in [
+            (json!(null), "Sem conexão com o Herdr."),
+            (json!({"ok": false, "erro": "caiu"}), "caiu"),
+        ] {
+            *painel.atual.lock().unwrap() = EstadoAtual {
+                conexao,
+                volta: volta.clone(),
+                ..Default::default()
+            };
+            let script = pasta.join("retomar.py");
+            let fim = painel.retomar_lider(&script, "t1", Some(5));
+            assert_eq!(fim.await.unwrap_err(), motivo);
+        }
+        assert!(registro(&pasta).is_empty());
+    }
+
     /// Depois dos 5 minutos a tela já não diz que voltam, mas o script ainda pode digitar.
     #[tokio::test]
     async fn com_o_script_vivo_nao_se_retoma_nem_se_abre_um() {
@@ -750,7 +774,9 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 pasta.join("core/templates/cto.md"),
                 "---\ncommand: claude\n---\n",
             );
-            let painel = Painel::novo(falso(&pasta, json!({"mudo": "doc.get"})));
+            let mut roteiro = ligado_ha(3_600_000);
+            roteiro["mudo"] = json!("doc.get");
+            let painel = Painel::novo(falso(&pasta, roteiro));
             let guarda = Guarda::abrir(pasta.join("estado.json"));
             let loja = pasta.to_str().unwrap();
             let conhecer = |e: &mut EstadoDux| acrescentar(&mut e.projetos, loja);
