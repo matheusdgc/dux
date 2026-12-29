@@ -136,7 +136,7 @@ if [ "$1" = "--self-test" ]; then
   [ -z "$got" ] || { echo "MODEL PICK TIMEOUT: '$got'"; ok=0; }
   rm -rf "$HERDR_CORE_DIR"; unset HERDR_CORE_DIR
   # The pause toast (wait_pause) fires during the quota check: the toast's path must be set before it.
-  n_notify=$(grep -n '^NOTIFY=' "$0" | cut -d: -f1); n_cota=$(grep -n '^if \[ -z "\$HERDR_IGNORE_COTA" \]' "$0" | cut -d: -f1)
+  n_notify=$(grep -n '^NOTIFY=' "$0" | cut -d: -f1); n_cota=$(grep -n '^  my_turn "\$tpl"' "$0" | cut -d: -f1)
   [ -n "$n_notify" ] && [ -n "$n_cota" ] && [ "$n_notify" -lt "$n_cota" ] || { echo "PAUSE TOAST WITHOUT PATH ($n_notify, $n_cota)"; ok=0; }
   # "Continuar" keeps it first; "Passar para Y" moves it to the end; "Pular X" (no next one) drops it.
   for c in "continuar qwen-dev first" "proximo qwen-dev last" "proximo '' skip" "usar:qwen-dev '' only" "usar:qwen-dev deepseek-dev only"; do
@@ -206,33 +206,32 @@ USO_LOG="$(dirname "$TPL_DIR")/uso.log"
 log_uso() { printf '%s	%s	%s	%s
 ' "$(date +%s)" "$1" "$2" "$(printf '%s' "$3" | tr '	
 ' '   ' | cut -c1-160)" >> "$USO_LOG" 2>/dev/null; }
-# Quota first (herdr-uso --pode): a model out of quota is skipped until its window resets, and one
-# past its reserve (small plans: Claude keeps room for the CTO) goes to the end of the chain, used
-# only if the others fail. HERDR_IGNORE_COTA=1 turns this off.
-# Toasts (herdr-notify.ps1): set before the quota check, whose pause sends one.
+# Toasts (herdr-notify.ps1): set before the first quota check, whose pause sends one.
 NOTIFY=$(cygpath -w "$(dirname "$0")/herdr-notify.ps1" 2>/dev/null)
-if [ -z "$HERDR_IGNORE_COTA" ]; then
-  first=(); last=()
-  for tpl in "${chain[@]}"; do
-    why=$(python "$(dirname "$0")/herdr-uso" --pode "$tpl" 2>/dev/null); rc=$?
-    case $rc in
-      3) last+=("$tpl"); echo "[herdr-delegate] $tpl: $why; fica para o fim da cadeia" >&2 ;;
-      4) echo "[herdr-delegate] $tpl: $why; pulado" >&2; log_uso "$tpl" sem-cota "$why" ;;
-      5) nxt=$(printf '%s\n' "${chain[@]}" | grep -A1 -xF "$tpl" | sed -n 2p)
-         echo "[herdr-delegate] $tpl: $why; pausa, esperando a escolha no painel" >&2
-         c=$(wait_pause "$name" "$tpl" "$why" "$nxt" "${role_chain[@]}")
-         case $(after_pause "$c" "$nxt") in
-           only)  only=${c#usar:}; echo "[herdr-delegate] $name: você escolheu $only só para esta tarefa" >&2; break ;;
-           first) first+=("$tpl") ;;
-           last)  last+=("$tpl") ;;
-           skip)  skipped=1; echo "[herdr-delegate] $tpl: pulado por você no painel" >&2 ;;
-         esac ;;
-      *) first+=("$tpl") ;;   # ok, or herdr-uso missing/failed: don't block the chain on a meter
-    esac
-  done
-  chain=("${first[@]}" "${last[@]}")
-  [ -n "$only" ] && chain=("$only")
-fi
+# my_turn <template>: its turn came, so its quota is read now (herdr-uso --pode); 0 = open it. A model out of
+# quota is skipped until its window resets, one past its reserve (small plans: Claude keeps room for the CTO)
+# goes to the end of the chain, used only if the others fail, and a paused one asks the person.
+# HERDR_IGNORE_COTA=1 turns this off.
+settled=" "   # already asked, sent to the end or picked by the person: opens without another check
+my_turn() {
+  [ -n "$HERDR_IGNORE_COTA" ] && return 0
+  case "$settled" in *" $1 "*) return 0 ;; esac
+  local why rc nxt c
+  why=$(uso --pode "$1" 2>/dev/null); rc=$?
+  case $rc in
+    3) chain+=("$1"); settled="$settled$1 "; echo "[herdr-delegate] $1: $why; fica para o fim da cadeia" >&2; return 1 ;;
+    4) echo "[herdr-delegate] $1: $why; pulado" >&2; log_uso "$1" sem-cota "$why"; return 1 ;;
+    5) nxt=${chain[0]}; settled="$settled$1 "
+       echo "[herdr-delegate] $1: $why; pausa, esperando a escolha no painel" >&2
+       c=$(wait_pause "$name" "$1" "$why" "$nxt" "${role_chain[@]}")
+       case $(after_pause "$c" "$nxt") in
+         only) chain=("${c#usar:}"); settled="$settled${c#usar:} "; echo "[herdr-delegate] $name: você escolheu ${c#usar:} só para esta tarefa" >&2; return 1 ;;
+         last) chain+=("$1"); return 1 ;;
+         skip) skipped=1; echo "[herdr-delegate] $1: pulado por você no painel" >&2; return 1 ;;
+       esac ;;
+  esac
+  return 0   # ok, or herdr-uso missing/failed: don't block the chain on a meter
+}
 
 # The window shows a terminal labelled herdr.space=<id> as a tab in that space: use the caller's.
 place=()
@@ -272,13 +271,15 @@ wait_answer() {
 # Ready-made models the person removed in Modelos do time: their template stays on disk, so skip them by name.
 removed=" $(python "$(dirname "$0")/herdr-models" removidos 2>/dev/null | tr -d '\r' | tr '\n' ' ') "
 while :; do
-for tpl in "${chain[@]}"; do
+while [ ${#chain[@]} -gt 0 ]; do   # chain: the models still to try
+  tpl=${chain[0]}; chain=("${chain[@]:1}")
   t="$name-${tpl%-dev}"   # hc names max 32 chars: login-front-antigravity
   case "$removed" in *" ${tpl%-dev} "*) echo "[herdr-delegate] $t: ${tpl%-dev} foi removido em Modelos do time; passando para o próximo" >&2; continue ;; esac
-  echo "[herdr-delegate] $t: iniciando" >&2
   tfile="$TPL_DIR/$tpl.md"
   # A chain can name a model this machine never registered (herdr-models): skip it.
   if [ ! -f "$tfile" ]; then echo "[herdr-delegate] $t: template $tpl não existe nesta máquina; passando para o próximo" >&2; continue; fi
+  my_turn "$tpl" || continue
+  echo "[herdr-delegate] $t: iniciando" >&2
   # The role's own model and effort for this agent (MODELS="codex-dev=gpt-6.2-sol:high ..." from herdr-role):
   # a copy of the template with them (herdr-models variant), under the same terminal name. read -a: no globbing of "[1m]".
   run_tpl=$tpl
@@ -402,7 +403,7 @@ done
 # No model could do it (skipped in the panel, at its limit, no provider login, template missing): the task
 # stops and waits for the person to pick one in the panel. The pick runs only this task; the role's chain
 # order stays as the person set it.
-if [ -n "$skipped" ] && [ ${#chain[@]} -eq 0 ]; then why="você pulou o último modelo da cadeia"
+if [ -n "$skipped" ]; then why="você pulou o último modelo da cadeia"
 else why="nenhum modelo da cadeia pôde fazer a tarefa (limite, login do provedor ou template ausente)"; fi
 skipped=""
 echo "[herdr-delegate] $name: $why; tarefa parada, esperando você escolher um modelo no painel (Esperando você)" >&2
@@ -412,6 +413,6 @@ if [ -z "$pick" ]; then
   exit 3
 fi
 echo "[herdr-delegate] $name: você escolheu $pick só para esta tarefa" >&2
-chain=("$pick")
+chain=("$pick"); settled="$settled$pick "
 done
 }
