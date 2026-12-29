@@ -30,8 +30,7 @@ const TRAVADA = 200;
 export function desde({ pendente: p, terminal: t, tipo }: ItemEspera, { travados, volta }: Pick<Dux, "travados" | "volta">): number | null {
   if (p) return p.em * 1000;
   if (!t) return null;
-  // Um que voltou do reinício abriu dias antes. Sem saber do núcleo, um que já trabalhou não parou ao abrir.
-  if (travados.has(t.address)) return (deAntes(t, volta) ?? t.turn) ? null : t.created_ms;
+  if (travados.has(t.address)) return deAntes(t, volta) ? null : t.created_ms;
   // Um diálogo que só a tela mostra: ninguém sabe quando ele apareceu.
   return tipo === "permissao" && t.status !== "blocked" ? null : t.status_ms;
 }

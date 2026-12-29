@@ -353,6 +353,15 @@ describe("um líder sem agente", () => {
     expect(vistos.filter((e, i) => e !== vistos[i - 1])).toEqual(["voltando…", "não voltou"]);
   });
 
+  test("a hora do núcleo que varia uns milésimos a cada conexão não redesenha nada", async () => {
+    const volta = { ...PARADA, nucleo_ms: AGORA - 900_000 }, nucleo = await comecar({ estado_atual: { ...tudoLido, terminais: [velho], volta } });
+    const antes = dux;
+    await nucleo.emitir("volta", { ...volta, nucleo_ms: volta.nucleo_ms + 12 });
+    expect(dux).toBe(antes);
+    await nucleo.emitir("volta", { ...volta, nucleo_ms: AGORA - 1_000 });
+    expect(dux.volta!.nucleo_ms).toBe(AGORA - 1_000);
+  });
+
   test("retomarLider chama uma vez com dois cliques, diz o motivo se falha, e o clique seguinte o apaga", async () => {
     let recusar!: (motivo: string) => void;
     const nucleo = await comecar({ retomar_lider: () => new Promise((_, nao) => { recusar = nao; }) });

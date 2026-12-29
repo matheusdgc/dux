@@ -22,9 +22,19 @@ export function semAgente(all: Terminal[], esperando: Set<string>, volta: Volta 
   return new Map(lideresVivos(all).filter((t) => !t.status && !esperando.has(t.address)).map((t) => [t.address, estado(t)]));
 }
 
-/** De antes deste núcleo: a hora em que ele abriu não diz nada do que ele espera agora. `null`: não se sabe. */
-export const deAntes = ({ created_ms }: Terminal, volta: Volta | null): boolean | null =>
-  created_ms === null || !volta || volta.nucleo_ms === null ? null : created_ms < volta.nucleo_ms;
+/** O `nucleo_ms` do mesmo núcleo muda um pouco a cada conexão. */
+const FOLGA = 5_000;
+
+/** De antes deste núcleo, ou ainda não se sabe: a hora em que ele abriu não diz nada do que ele espera agora. */
+export function deAntes({ created_ms, turn }: Terminal, volta: Volta | null): boolean {
+  if (!volta) return true;
+  // Sem a hora do núcleo, um que já trabalhou não parou ao abrir.
+  return volta.nucleo_ms === null ? !!turn : created_ms! < volta.nucleo_ms - FOLGA;
+}
+
+export const mesmaVolta = (a: Volta | null, b: Volta | null) =>
+  !!a && !!b && a.rodando === b.rodando && a.ate_ms === b.ate_ms && a.erro === b.erro
+  && (a.nucleo_ms === b.nucleo_ms || (a.nucleo_ms !== null && b.nucleo_ms !== null && Math.abs(a.nucleo_ms - b.nucleo_ms) <= FOLGA));
 
 /** Por que não dá para escrever a estes líderes, todos sem agente. */
 export function motivoSemAgente(estados: SemAgente[]): string {

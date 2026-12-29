@@ -8,7 +8,7 @@ import { cartoesDePedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
-import { deAntes, semAgente } from "../regras/volta";
+import { deAntes, mesmaVolta, semAgente } from "../regras/volta";
 import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
@@ -216,7 +216,7 @@ function ligar(mudou: (dados: Dados) => void): () => void {
     },
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
     projetos: (conhecidos: string[]) => publicar({ conhecidos }),
-    volta: (volta: Volta) => publicar({ volta }),
+    volta: (volta: Volta) => mesmaVolta(dados.volta, volta) || publicar({ volta }),
     pedidos(valor: (Pedidos & { erro: string | null }) | null) {
       const { lista, rascunho, erro = null } = valor ?? {};
       if (!Array.isArray(lista) || !lista.every(ePedido) || typeof rascunho?.texto !== "string" || !Array.isArray(rascunho.para)) {

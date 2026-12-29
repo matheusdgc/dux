@@ -216,6 +216,19 @@ describe("depois de um reinício, a hora de um pedido", () => {
     expect(await horas()).toEqual({ itens: [["padaria", "há 5 min"], ["loja", undefined]], emTimes: undefined });
   });
 
+  test("enquanto a idade do núcleo não chega, nem a hora de um que nunca trabalhou nem o pedido de um papel vazio", async () => {
+    const { emitir, respostas } = await montar({ terminais: [loja({ turn: 0, created_ms: AGORA - 29 * 24 * HORA }), outra], volta: null, ...comTela(CONFIA) });
+    expect((await horas()).itens).toEqual([["padaria", "há 5 min"], ["loja", undefined]]);
+    respostas.ler_tela = "PS>";
+    await emitir("terminais", [loja({ status: "idle" }), papel()]);
+    expect((await horas()).itens).toEqual([]);
+  });
+
+  test("a hora do núcleo, que varia um pouco a cada conexão, não faz de um terminal novo um velho", async () => {
+    await montar({ terminais: [loja({ turn: 0, created_ms: AGORA - 8 * MIN }), outra], volta: { ...PARADA, nucleo_ms: AGORA - 8 * MIN + 40 }, ...comTela(CONFIA) });
+    expect((await horas()).itens[0]).toEqual(["loja", "há 8 min"]);
+  });
+
   test("um aberto depois do núcleo diz há quanto tempo", async () => {
     await montar({ terminais: [loja({ turn: 0, created_ms: AGORA - 8 * MIN }), outra], volta: { ...PARADA, nucleo_ms: NOVO }, ...comTela(CONFIA) });
     expect(await horas()).toEqual({ itens: [["loja", "há 8 min"], ["padaria", "há 5 min"]], emTimes: "há 8 min" });
