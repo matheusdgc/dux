@@ -22,6 +22,10 @@ export function semAgente(all: Terminal[], esperando: Set<string>, volta: Volta 
   return new Map(lideresVivos(all).filter((t) => !t.status && !esperando.has(t.address)).map((t) => [t.address, estado(t)]));
 }
 
+/** De antes deste núcleo: a hora em que ele abriu não diz nada do que ele espera agora. `null`: não se sabe. */
+export const deAntes = ({ created_ms }: Terminal, volta: Volta | null): boolean | null =>
+  created_ms === null || !volta || volta.nucleo_ms === null ? null : created_ms < volta.nucleo_ms;
+
 /** Por que não dá para escrever a estes líderes, todos sem agente. */
 export function motivoSemAgente(estados: SemAgente[]): string {
   const varios = estados.length > 1;

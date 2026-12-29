@@ -6,6 +6,7 @@ import { ha, proxima } from "../regras/datas";
 import { idDoPedido, mensagemDe, nomeDaTarefa, nomeDoModelo, pastaDe, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
 import { rotuloDoModelo } from "../regras/limites";
 import { donoDaSegurada, runDaSegurada } from "../regras/times";
+import { deAntes } from "../regras/volta";
 import type { Modelo } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
@@ -26,10 +27,11 @@ const A_CAMINHO = 500;
 const TRAVADA = 200;
 
 /** Desde quando ele espera, em ms; `null` se não dá para saber. */
-export function desde({ pendente: p, terminal: t, tipo }: ItemEspera, travados: Set<string>): number | null {
+export function desde({ pendente: p, terminal: t, tipo }: ItemEspera, { travados, volta }: Pick<Dux, "travados" | "volta">): number | null {
   if (p) return p.em * 1000;
   if (!t) return null;
-  if (travados.has(t.address)) return t.created_ms;
+  // Um que voltou do reinício abriu dias antes. Sem saber do núcleo, um que já trabalhou não parou ao abrir.
+  if (travados.has(t.address)) return (deAntes(t, volta) ?? t.turn) ? null : t.created_ms;
   // Um diálogo que só a tela mostra: ninguém sabe quando ele apareceu.
   return tipo === "permissao" && t.status !== "blocked" ? null : t.status_ms;
 }
@@ -81,7 +83,7 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
   const dux = useDux();
   const { abrirBloco } = useArranjo();
   const { pendente: p, terminal: t } = item;
-  const inicio = desde(item, dux.travados), agora = dux.agora / 1000, uso = dux.limites?.uso;
+  const inicio = desde(item, dux), agora = dux.agora / 1000, uso = dux.limites?.uso;
   const adiado = dux.adiados.includes(item), resposta = dux.respostas[idDoPedido(item)], preso = !!resposta?.preso;
   const dono = p && donoDaSegurada(p.terminal, dux.runs ?? [], dux.terminais ?? [], dux.ctx);
   const time = dono?.time ?? item.time, tarefa = dono?.tarefa ?? nomeDaTarefa(item, dux.runs ?? []);
@@ -311,7 +313,7 @@ export function EsperandoVoce({ api }: Pick<IDockviewPanelProps, "api">) {
   const [mostrando, setMostrando] = useState(false);
   const mostrados = mostrando ? dux.adiados : [];
 
-  const quando = (item: ItemEspera) => desde(item, dux.travados);
+  const quando = (item: ItemEspera) => desde(item, dux);
   const grupos = GRUPOS.map(([tipo, nome]) => ({
     tipo,
     nome,

@@ -8,7 +8,7 @@ import { cartoesDePedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
 import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
-import { semAgente } from "../regras/volta";
+import { deAntes, semAgente } from "../regras/volta";
 import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
@@ -270,7 +270,9 @@ const pedeAtencao = (t: Terminal) => t.status === "blocked" || t.status === "err
 const semComeco = (t: Terminal) => !t.status && (!t.turn || isCto(t)) && t.created_ms !== null;
 /** Travado, ou bloqueado por um registro filho, que não mexe no `status_ms`: outro diálogo só muda a tela. */
 const soATelaDiz = (t: Terminal) => semComeco(t) || (t.status_ms === null && pedeAtencao(t));
-const naoComecou = (t: Terminal, agora: number) => t.state === "live" && semComeco(t) && agora - t.created_ms! > COMECO && daEquipe(t);
+/** Um papel interrompido volta do reinício como um terminal vazio: ele, como um líder, só espera a pessoa com um diálogo na tela. */
+const naoComecou = (t: Terminal, agora: number, { volta, telas }: Dados) =>
+  t.state === "live" && semComeco(t) && agora - t.created_ms! > COMECO && daEquipe(t) && (isCto(t) || !deAntes(t, volta) || onDialog(telas.get(t.address)));
 
 /** Esquece os pedidos que sumiram, menos os que ainda esperam o núcleo: se o mesmo voltar, continua preso. */
 function soOsQueExistem(respostas: Record<string, Resposta>, { terminais, limites }: Dados): Record<string, Resposta> {
@@ -369,7 +371,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const dux = useMemo<Dux>(() => {
     const all = dados.terminais ?? [];
     const pendentes = dados.limites?.pendentes ?? [];
-    const travados = new Set(all.filter((t) => naoComecou(t, agora)).map((t) => t.address));
+    const travados = new Set(all.filter((t) => naoComecou(t, agora, dados)).map((t) => t.address));
     const projetos = (dados.runs ?? []).filter((r) => !r.archived).map((r) => r.project || r.folder);
     const lideres = lideresComNome(dados.runs ?? [], all);
     const lista = (terminais: Terminal[], adiados: Record<string, number>) =>

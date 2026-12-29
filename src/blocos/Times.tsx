@@ -82,11 +82,11 @@ export function useIrAoTime() {
 const nomeDaPasta = (pasta: string) => pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta;
 
 function LinhaDaLista({ linha, atual, escolher }: { linha: Linha; atual: boolean; escolher(chave: string): void }) {
-  const { terminais, adiados, travados, ctx, agora } = useDux();
+  const dux = useDux(), { terminais, adiados, ctx, agora } = dux;
   const { chave, cartao, pedidos } = linha, ultimo = cartao?.retornos[0];
   const { estado, curto } = situacaoDaLinha(linha, adiados, terminais ?? [], ctx);
   // Ao lado de "QA espera você", a hora é a da espera, ou nenhuma: a do último retorno mentiria.
-  const em = pedidos.length > 0 ? desde(pedidos[0], travados) : (ultimo?.em ?? cartao!.situacao.run.mtime) * 1000;
+  const em = pedidos.length > 0 ? desde(pedidos[0], dux) : (ultimo?.em ?? cartao!.situacao.run.mtime) * 1000;
   return (
     // O foco de uma linha que sumiu vem para a vizinha, e não para o botão dela.
     <li className="linha-do-time" data-chave={chave} data-pedidos={pedidos.map((i) => i.chave).join("\n")} data-estado={estado.toLowerCase()} tabIndex={-1}>

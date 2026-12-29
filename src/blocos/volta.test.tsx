@@ -190,3 +190,47 @@ test("o que o tempo muda não tira o foco de onde a pessoa está", async () => {
   await passar(10_000);
   expect([doTime(times), document.activeElement]).toEqual(["não voltou", botao]);
 });
+
+describe("depois de um reinício, a hora de um pedido", () => {
+  const MIN = 60_000, CONFIA = "Do you trust this folder?";
+  const outra = { ...padaria, status: "blocked", status_kind: "permission", status_msg: "Bash: npm test", status_ms: AGORA - 5 * MIN };
+  const papel = (t: Partial<Terminal> = {}) => terminal({ address: "t7", name: "vitrine-back-claude", parent: "t1", ...semStatus, turn: 0, ...t });
+  const comTela = (tela: string) => ({ ler_tela: ({ terminal }: { terminal: string }) => (terminal === "t5" ? "" : tela) });
+  const NOVO = AGORA - 10 * MIN;
+  /** Os títulos e as horas em Esperando você, na ordem, e a hora da linha dele em Times. */
+  async function horas() {
+    await passar(0);
+    await act(async () => { fireEvent.click(menu().getByTitle("Esperando você")); });
+    const itens = [...document.querySelectorAll(".grupo .pedido")].map((li) => [li.querySelector("h3")!.textContent!.split(" ")[0], li.querySelector(".hora")?.textContent]);
+    await act(async () => { fireEvent.click(menu().getByTitle("Times")); });
+    const linha = [...document.querySelectorAll<HTMLElement>(".linha-do-time")].find((li) => li.dataset.pedidos === "t1");
+    return { itens, emTimes: linha?.querySelector(".hora")?.textContent };
+  }
+
+  test.each([
+    ["com a hora do núcleo", { created_ms: AGORA - 29 * 24 * HORA }, NOVO],
+    ["que nunca trabalhou", { created_ms: AGORA - 29 * 24 * HORA, turn: 0 }, NOVO],
+    ["sem a hora do núcleo, pelo que ele já trabalhou", { created_ms: AGORA - 29 * 24 * HORA }, null],
+  ])("a de um líder que voltou não é a do terminal, e ele vai para o fim: %s", async (_, t, nucleo_ms) => {
+    await montar({ terminais: [loja(t), outra], volta: { ...PARADA, nucleo_ms }, ...comTela(CONFIA) });
+    expect(await horas()).toEqual({ itens: [["padaria", "há 5 min"], ["loja", undefined]], emTimes: undefined });
+  });
+
+  test("um aberto depois do núcleo diz há quanto tempo", async () => {
+    await montar({ terminais: [loja({ turn: 0, created_ms: AGORA - 8 * MIN }), outra], volta: { ...PARADA, nucleo_ms: NOVO }, ...comTela(CONFIA) });
+    expect(await horas()).toEqual({ itens: [["loja", "há 8 min"], ["padaria", "há 5 min"]], emTimes: "há 8 min" });
+  });
+
+  test("um papel interrompido que voltou como um terminal vazio não é um pedido; com uma pergunta na tela, é", async () => {
+    const nucleo = await montar({ terminais: [loja({ status: "idle" }), papel()], volta: { ...PARADA, nucleo_ms: NOVO } });
+    expect((await horas()).itens).toEqual([]);
+    nucleo.respostas.ler_tela = CONFIA;
+    await passar(3_000);
+    expect((await horas()).itens).toEqual([["loja", undefined]]);
+  });
+
+  test("um papel aberto depois do núcleo que não começa é um pedido, como sempre", async () => {
+    await montar({ terminais: [loja({ status: "idle" }), papel({ created_ms: AGORA - 8 * MIN })], volta: { ...PARADA, nucleo_ms: NOVO } });
+    expect((await horas()).itens).toEqual([["loja", "há 8 min"]]);
+  });
+});
