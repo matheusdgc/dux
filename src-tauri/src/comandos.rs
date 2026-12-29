@@ -401,8 +401,8 @@ pub async fn escolher_pasta(
     Ok(projetos.find(|p| norm(p) == norm(&pasta)))
 }
 
-/// Abre um líder: a tela só chama a partir de um clique. Leva até uns 40 s. `ja_aberto`: já havia um daquela
-/// frente ali, e é ele que volta.
+/// Abre um líder: a tela só chama a partir de um clique. Leva até uns 70 s, mais a espera pelo clique anterior.
+/// `ja_aberto`: já havia um daquela frente ali, e é ele que volta.
 #[tauri::command]
 pub async fn abrir_lider(
     painel: State<'_, Painel>,
