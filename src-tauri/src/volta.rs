@@ -1,10 +1,12 @@
 //! Os líderes que voltam na conversa em que pararam. Quem os traz é o `herdr-retomar`, do Dux Herdr: aqui se
 //! decide quando chamá-lo e o que dizer à tela.
 
+use std::collections::HashSet;
 use std::future::pending;
 use std::path::Path;
 use std::pin::pin;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,7 @@ const APARECER: Duration = Duration::from_secs(2 * 60);
 const DEMORANDO: &str = "O Herdr está demorando para trazer os líderes.";
 const NAO_VOLTOU: &str = "O líder não voltou. Abra o terminal para ver o que houve.";
 const JA_VOLTANDO: &str = "Este líder já está voltando.";
+pub const ESPERE: &str = "Espere os líderes voltarem.";
 
 /// O `dux://volta`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,6 +63,39 @@ impl Volta {
     }
 }
 
+/// Quem um script do Dux ainda traz. Só acaba com o processo: até lá ele pode digitar, mesmo que ninguém mais espere
+/// por ele.
+#[derive(Default)]
+pub struct Trazendo(Arc<Mutex<HashSet<String>>>);
+
+/// No lugar do endereço, a chamada que traz todos.
+pub const TODOS: &str = "";
+
+impl Trazendo {
+    pub fn marcar(&self, quem: &str) -> Option<Marca> {
+        let livre = self.0.lock().unwrap().insert(quem.to_owned());
+        livre.then(|| Marca {
+            de: self.0.clone(),
+            quem: quem.to_owned(),
+        })
+    }
+
+    fn todos(&self) -> bool {
+        self.0.lock().unwrap().contains(TODOS)
+    }
+}
+
+pub struct Marca {
+    de: Arc<Mutex<HashSet<String>>>,
+    quem: String,
+}
+
+impl Drop for Marca {
+    fn drop(&mut self) {
+        self.de.lock().unwrap().remove(&self.quem);
+    }
+}
+
 fn ms(tempo: Duration) -> u64 {
     tempo.as_millis() as u64
 }
@@ -82,69 +118,87 @@ pub async fn rodar(script: &Path, args: &[&str]) -> Result<(), ErroScript> {
 }
 
 /// A cada conexão com um núcleo ligado há pouco, traz os líderes de volta, para sempre e uma chamada por vez.
-/// `idade` é a do núcleo, e `rodar`, o script sem argumentos.
+/// `idade` é a do núcleo, e `rodar`, o script sem argumentos. Cada conexão publica `None`, "ainda não se sabe", e
+/// sempre algo depois.
 pub async fn seguir<Idade, Script>(
     conectou: &Notify,
     idade: impl Fn() -> Idade,
     rodar: impl Fn() -> Script,
-    publicar: impl Fn(Volta),
+    publicar: impl Fn(Option<Volta>),
 ) where
     Idade: Future<Output = Result<Duration, ErroHc>>,
     Script: Future<Output = Result<(), ErroScript>>,
 {
-    // Quando começou a última chamada que deu certo: para o mesmo núcleo, outra não faria nada.
-    let mut chamou = None;
+    // Quando a última chamada começou, e como acabou.
+    let mut ultima: Option<(u64, Volta)> = None;
     loop {
         conectou.notified().await;
-        let inicio = match idade().await {
-            Ok(idade) if idade >= NOVO => {
-                publicar(Volta::parada(0, None));
-                continue;
-            }
-            Ok(idade) => agora_ms().saturating_sub(ms(idade)),
+        // Pode ser outro núcleo: o que se disse do anterior não vale para os terminais deste.
+        publicar(None);
+        let idade = match idade().await {
+            Ok(idade) => idade,
             Err(e) => {
-                chamou = None;
-                publicar(Volta::parada(0, Some(e.to_string())));
+                publicar(Some(Volta::parada(0, Some(e.to_string()))));
                 continue;
             }
         };
-        if chamou.is_some_and(|quando| inicio <= quando) {
+        let inicio = agora_ms().saturating_sub(ms(idade));
+        let deste = ultima.as_ref().filter(|(quando, _)| inicio <= *quando);
+        let deste = deste.map(|(_, volta)| volta.clone());
+        // Depois de uma que deu certo, outra para o mesmo núcleo não faria nada.
+        if idade >= NOVO || deste.as_ref().is_some_and(|v| v.erro.is_none()) {
+            publicar(Some(deste.unwrap_or(Volta::parada(0, None))));
             continue;
         }
         let (agora, comeco) = (agora_ms(), Instant::now());
-        publicar(Volta {
+        publicar(Some(Volta {
             rodando: true,
             ate_ms: agora + ms(VOLTAM),
             erro: None,
-        });
+        }));
         let mut script = pin!(rodar());
         let fim = match timeout(DEMORA, &mut script).await {
             Ok(fim) => fim,
             Err(_) => {
-                publicar(Volta::parada(0, Some(DEMORANDO.into())));
+                publicar(Some(Volta::parada(0, Some(DEMORANDO.into()))));
                 script.await
             }
         };
-        chamou = fim.is_ok().then_some(agora);
-        publicar(match fim {
-            Ok(()) if comeco.elapsed() < RAPIDO => Volta::parada(inicio + ms(VOLTAM), None),
-            Ok(()) => Volta::parada(agora_ms() + ms(ABRINDO), None),
+        let abrindo = agora_ms() + ms(ABRINDO);
+        let volta = match fim {
+            // A segunda para o mesmo núcleo não traz quem a primeira não trouxe: a falha dela continua valendo.
+            Ok(()) if comeco.elapsed() < RAPIDO => {
+                deste.unwrap_or_else(|| Volta::parada(abrindo.max(inicio + ms(VOLTAM)), None))
+            }
+            Ok(()) => Volta::parada(abrindo, None),
             Err(e) => Volta::parada(0, Some(e.to_string())),
-        });
+        };
+        ultima = Some((agora, volta.clone()));
+        publicar(Some(volta));
     }
 }
 
 /// Traz de volta um líder só, a partir de um clique da pessoa. `Ok` só com o agente dele na `lista`: o script
-/// não diz se deu certo. `terminal` é o endereço, não o nome.
+/// não diz se deu certo. Recusa com todos `voltando`: seriam dois comandos no mesmo terminal. `terminal` é o
+/// endereço, não o nome.
 pub async fn retomar(
     ligacao: &Ligacao,
+    trazendo: &Trazendo,
+    voltando: impl Fn() -> bool,
     mut lista: watch::Receiver<Vec<Terminal>>,
     script: &Path,
     terminal: &str,
     created_ms: Option<u64>,
 ) -> Result<(), String> {
-    let _vez = ligacao.vez(terminal).ok_or(JA_VOLTANDO)?;
+    let marca = Arc::new(trazendo.marcar(terminal).ok_or(JA_VOLTANDO)?);
+    let esperar = || match voltando() || trazendo.todos() {
+        true => Err(ESPERE),
+        false => Ok(()),
+    };
+    esperar()?;
     ligacao.conferir_vazio(terminal, created_ms).await?;
+    // O núcleo pode ter reiniciado nesse meio-tempo.
+    esperar()?;
     let com_agente = |lista: &Vec<Terminal>| {
         let mut dele = lista.iter().filter(|t| t.address == terminal);
         dele.any(|t| t.created_ms == created_ms && t.status.is_some())
@@ -156,10 +210,16 @@ pub async fn retomar(
     let voltou = async {
         _ = lista.wait_for(com_agente).await;
     };
+    // A marca fica com os dois: o script passa do prazo daqui, e o agente ainda abre depois do script.
+    let (script, quem, do_script) = (script.to_owned(), terminal.to_owned(), marca.clone());
+    let chamada = tokio::spawn(async move {
+        let _marca = do_script;
+        rodar(&script, &["agora", &quem]).await
+    });
     let falhou = async {
-        match rodar(script, &["agora", terminal]).await {
-            Ok(()) => pending().await,
-            Err(e) => e.to_string(),
+        match chamada.await {
+            Ok(Err(e)) => e.to_string(),
+            _ => pending().await,
         }
     };
     tokio::select! {
@@ -210,6 +270,7 @@ mod tests {
     use super::teste::{chamadas, falso, mandar};
     use super::*;
     use crate::dados::teste::{Pasta, terminal};
+    use crate::hc::ligacao::Pedido;
     use crate::hc::ligacao::teste::{falso as hc_falso, registro};
 
     const MINUTO: Duration = Duration::from_secs(60);
@@ -221,15 +282,20 @@ mod tests {
         }
     }
 
-    /// O que `seguir` publica com um núcleo desta idade e um script que leva estes segundos: quando, em segundos
-    /// do relógio parado, `rodando`, daqui a quantos segundos vence o `ate_ms`, e o erro.
+    /// O que `seguir` publica com um núcleo desta idade e um script que leva estes segundos, depois do `null` de toda
+    /// conexão: quando, em segundos do relógio parado, `rodando`, daqui a quantos segundos vence o `ate_ms`, e o erro.
     async fn publica(
         idade: Duration,
         segundos: u64,
         fim: fn() -> Result<(), ErroScript>,
     ) -> Vec<(u64, bool, Option<i64>, Option<String>)> {
         let (inicio, vistos) = (Instant::now(), RefCell::new(Vec::new()));
-        let publicar = |v: Volta| {
+        let nulos = Cell::new(0);
+        let publicar = |v: Option<Volta>| {
+            let Some(v) = v else {
+                assert!(vistos.borrow().is_empty(), "o null não veio antes");
+                return nulos.set(nulos.get() + 1);
+            };
             // O relógio da hora não para com o do teste, mas o teste dura menos de um segundo.
             let falta = (v.ate_ms as f64 - agora_ms() as f64) / 1000.0;
             let falta = (v.ate_ms > 0).then_some(falta.round() as i64);
@@ -244,6 +310,7 @@ mod tests {
         conectou.notify_one();
         let seguir = seguir(&conectou, || async { Ok(idade) }, script, publicar);
         assert!(timeout(60 * MINUTO, seguir).await.is_err(), "parou");
+        assert_eq!(nulos.get(), 1);
         vistos.into_inner()
     }
 
@@ -280,9 +347,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn um_nucleo_de_10_minutos_nao_chama() {
-        let ultimo = NOVO - Duration::from_secs(1);
-        let visto = publica(ultimo, 0, || Ok(())).await;
-        assert_eq!(visto[1..], [(0, false, Some(180 - 599), None)]);
+        // Os 3 minutos do núcleo já passaram, ou quase, e os agentes ainda abrem.
+        for idade in [Duration::from_secs(155), NOVO - Duration::from_secs(1)] {
+            let visto = publica(idade, 5, || Ok(())).await;
+            assert_eq!(visto[1..], [(5, false, Some(30), None)]);
+        }
         for idade in [NOVO, 11 * MINUTO] {
             let visto = publica(idade, 0, || panic!("chamou")).await;
             assert_eq!(visto, [(0, false, None, None)]);
@@ -339,15 +408,77 @@ mod tests {
             sleep(2 * MINUTO).await;
             idade.set(None);
             conectar().await;
-            let sem_idade = Volta::parada(0, Some(ErroHc::Parado.to_string()));
-            assert_eq!(publicados.borrow().last(), Some(&sem_idade));
+            let publicados = || publicados.borrow().clone();
+            let [.., como_acabou, None, sem_idade] = &publicados()[..] else {
+                panic!("{:?}", publicados());
+            };
+            let motivo = Some(ErroHc::Parado.to_string());
+            assert_eq!(sem_idade, &Some(Volta::parada(0, motivo)));
+            // O mesmo núcleo, de novo: o que se sabia dele volta para a tela, sem outra chamada.
             idade.set(Some(MINUTO));
             conectar().await;
-            assert_eq!(quantas.get(), 5);
+            assert_eq!(quantas.get(), 4);
+            assert!(como_acabou.as_ref().unwrap().erro.is_none());
+            assert_eq!(publicados().last(), Some(como_acabou));
+            idade.set(Some(NOVO));
+            conectar().await;
+            assert!(matches!(publicados()[..], [.., None, Some(_)]));
         };
         let publicar = |v| publicados.borrow_mut().push(v);
         tokio::select! {
             _ = seguir(&conectou, ler_idade, script, publicar) => panic!("parou"),
+            () = passos => {}
+        }
+    }
+
+    /// A segunda chamada para o mesmo núcleo acaba na hora, sem trazer ninguém: não desfaz a falha da primeira.
+    #[tokio::test(start_paused = true)]
+    async fn uma_falha_fica_ate_o_script_trazer_alguem() {
+        let conectou = Notify::new();
+        let idade = Cell::new(MINUTO);
+        let (leva, falha) = (Cell::new(20), Cell::new(true));
+        let publicados = RefCell::new(Vec::new());
+        let script = || async {
+            sleep(Duration::from_secs(leva.get())).await;
+            match falha.get() {
+                true => Err(saiu_com_erro()),
+                false => Ok(()),
+            }
+        };
+        let passos = async {
+            let erro = async || {
+                conectou.notify_one();
+                sleep(MINUTO).await;
+                let ultimo: Option<Volta> = publicados.borrow_mut().pop().unwrap();
+                let ultimo = ultimo.unwrap();
+                assert!(!ultimo.rodando);
+                ultimo.erro
+            };
+            let motivo = Some(saiu_com_erro().to_string());
+            assert_eq!(erro().await, motivo);
+            falha.set(false);
+            leva.set(0);
+            assert_eq!(erro().await, motivo);
+            assert_eq!(erro().await, motivo);
+            idade.set(NOVO);
+            assert_eq!(erro().await, motivo);
+            idade.set(MINUTO);
+            leva.set(20);
+            assert_eq!(erro().await, None);
+
+            // Noutro núcleo ela não vale.
+            falha.set(true);
+            std::thread::sleep(Duration::from_millis(20));
+            idade.set(Duration::ZERO);
+            assert_eq!(erro().await, motivo);
+            falha.set(false);
+            leva.set(0);
+            std::thread::sleep(Duration::from_millis(20));
+            assert_eq!(erro().await, None);
+        };
+        let publicar = |v| publicados.borrow_mut().push(v);
+        tokio::select! {
+            _ = seguir(&conectou, || async { Ok(idade.get()) }, script, publicar) => panic!("parou"),
             () = passos => {}
         }
     }
@@ -357,6 +488,7 @@ mod tests {
 
     struct Banca {
         ligacao: Ligacao,
+        trazendo: Trazendo,
         lista: watch::Sender<Vec<Terminal>>,
         pasta: Pasta,
     }
@@ -372,15 +504,40 @@ mod tests {
             let roteiro = json!({"terminais": {"t1": registro}, "telas": {"": tela}});
             Banca {
                 ligacao: Ligacao::nova(hc_falso(&pasta, roteiro)),
+                trazendo: Default::default(),
                 lista: watch::Sender::new(vec![terminal(lider())]),
                 pasta,
             }
         }
 
         async fn retomar(&self) -> Result<(), String> {
+            self.retomar_se(|| false).await
+        }
+
+        async fn retomar_se(&self, voltando: impl Fn() -> bool) -> Result<(), String> {
             let script = self.pasta.join("retomar.py");
+            let (ligacao, trazendo) = (&self.ligacao, &self.trazendo);
             let lista = self.lista.subscribe();
-            retomar(&self.ligacao, lista, &script, "t1", Some(5)).await
+            retomar(ligacao, trazendo, voltando, lista, &script, "t1", Some(5)).await
+        }
+
+        async fn responder(&self) -> Option<String> {
+            let pedido = Pedido {
+                status_ms: None,
+                turn: 1,
+                status_msg: None,
+            };
+            let resposta = self.ligacao.responder("t1", 1, "Sim", &pedido).await;
+            resposta.motivo
+        }
+
+        async fn ate_acabar(&self) {
+            let acabou = async {
+                while chamadas(&self.pasta).1 == 0 {
+                    sleep(Duration::from_millis(20)).await;
+                }
+            };
+            timeout(MINUTO, acabou).await.expect("não acabou");
         }
 
         async fn ate_chamar(&self) {
@@ -435,13 +592,28 @@ mod tests {
         }
     }
 
+    /// O núcleo pode reiniciar enquanto se olha o terminal.
+    #[tokio::test]
+    async fn se_todos_comecam_a_voltar_nao_chama() {
+        let banca = Banca::nova(json!({}), VAZIO);
+        let olhou = || !registro(&banca.pasta).is_empty();
+        assert!(!olhou());
+        let fim = banca.retomar_se(olhou).await;
+        assert_eq!(fim.unwrap_err(), "Espere os líderes voltarem.");
+        assert!(olhou());
+        assert_eq!(chamadas(&banca.pasta), (vec![], 0));
+    }
+
     #[tokio::test]
     async fn volta_quando_o_agente_aparece() {
         for tela in [VAZIO, "PS C:\\loja> ", "root@pc:~#", "pc%"] {
             let banca = Banca::nova(json!({}), tela);
             mandar(&banca.pasta, Some("esperar"));
+            let recusa = banca.responder().await;
             let passos = async {
                 banca.ate_chamar().await;
+                // A pergunta com que o agente abre, a pessoa pode responder.
+                assert_eq!(banca.responder().await, recusa);
                 let outro = banca.retomar().await;
                 assert_eq!(outro.unwrap_err(), "Este líder já está voltando.");
                 // Outro terminal com o endereço dele não é ele.
@@ -462,8 +634,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn com_o_script_acabado_e_o_agente_abrindo_nao_chama_outro() {
+        let banca = Banca::nova(json!({}), VAZIO);
+        let passos = async {
+            banca.ate_acabar().await;
+            sleep(Duration::from_millis(500)).await;
+            let outro = timeout(Duration::from_secs(5), banca.retomar()).await;
+            banca.chega(json!({"status": {"state": "working"}}));
+            outro
+        };
+        let (fim, outro) = tokio::join!(banca.retomar(), passos);
+        assert_eq!(fim, Ok(()));
+        let outro = outro.expect("não recusou");
+        assert_eq!(outro.unwrap_err(), "Este líder já está voltando.");
+        assert_eq!(chamadas(&banca.pasta).0.len(), 1);
+    }
+
+    #[tokio::test]
     async fn sem_o_agente_em_2_minutos_nao_voltou() {
         let banca = Banca::nova(json!({}), VAZIO);
+        mandar(&banca.pasta, Some("esperar"));
         let passar_o_prazo = async {
             banca.ate_chamar().await;
             tokio::time::pause();
@@ -477,7 +667,22 @@ mod tests {
         let motivo = "O líder não voltou. Abra o terminal para ver o que houve.";
         assert_eq!(fim.unwrap_err(), motivo);
         assert!(quando - antes > Duration::from_secs(80), "desistiu antes");
+
+        // O script ainda pode digitar.
+        tokio::time::resume();
+        let outro = timeout(MINUTO, banca.retomar()).await.unwrap();
+        assert_eq!(outro.unwrap_err(), "Este líder já está voltando.");
         assert_eq!(chamadas(&banca.pasta).0.len(), 1);
+        mandar(&banca.pasta, None);
+        banca.ate_acabar().await;
+        mandar(&banca.pasta, Some("falhar"));
+        let falhou = async {
+            while banca.retomar().await.unwrap_err() == JA_VOLTANDO {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        timeout(MINUTO, falhou).await.expect("não soltou");
+        assert_eq!(chamadas(&banca.pasta).0.len(), 2);
     }
 
     #[tokio::test]

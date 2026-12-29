@@ -17,7 +17,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
-const PRAZO: Duration = Duration::from_secs(5);
+/// Só para um teste não esperar para sempre. Cobre os 10 s que o app dá ao `status` e os 10 s do `connect`: cada um
+/// abre um Python, que num PC ocupado leva segundos.
+const PRAZO: Duration = Duration::from_secs(20);
 const CREDITO: usize = 256 * 1024;
 
 /// O que a tela recebe, na ordem.
@@ -126,11 +128,10 @@ impl Banca {
         .expect("o attach não chegou ao hc");
     }
 
-    /// Se o primeiro `hc connect` já acabou.
+    /// Se o primeiro `hc connect` acabou. O app já o matou, mas o Windows ainda leva um tempo para encerrá-lo.
     fn acabou(&self) -> bool {
         let (mut ligado, _) = self.vigia.accept().unwrap();
-        let espera = Some(Duration::from_millis(500));
-        ligado.set_read_timeout(espera).unwrap();
+        ligado.set_read_timeout(Some(PRAZO)).unwrap();
         match ligado.read(&mut [0]) {
             Ok(n) => n == 0,
             Err(e) => e.kind() == ErrorKind::ConnectionReset,
@@ -378,16 +379,26 @@ async fn queda_com_a_sessao_ativa() {
     assert_eq!(quadros, ["quadro 9 2 ", "quadro 10 0 636169"]);
 }
 
+/// Uma tela parada, que volta a receber quando isto sai de cena. Também se o teste falhar antes: ela prende uma
+/// thread do runtime, que não acabaria nunca.
+struct Parada(Arc<OnceLock<()>>);
+
+impl Drop for Parada {
+    fn drop(&mut self) {
+        let _ = self.0.set(());
+    }
+}
+
 /// A tela parou de receber e o canal do hc estourou: não é o fim do agente nem uma queda.
 #[tokio::test(flavor = "multi_thread")]
 async fn tela_ficou_para_tras() {
     // Passa da capacidade com folga para o que ainda estiver no pipe quando o falso termina de mandar.
     let depois = json!([[9, 0, "x"], [9, 0, "x", CREDITO + 60_000]]);
     let banca = Banca::nova(com_automatico(json!([attach(9, depois)])));
-    let solta = Arc::new(OnceLock::new());
+    let parada = Parada(Default::default());
     let (tx, mut tela) = unbounded_channel();
     let saida = Channel::new({
-        let solta = solta.clone();
+        let solta = parada.0.clone();
         move |corpo| {
             solta.wait();
             let _ = tx.send(visto(corpo));
@@ -396,7 +407,7 @@ async fn tela_ficou_para_tras() {
     });
     let s = banca.abrir(saida).await.unwrap();
     banca.esperar("depois mandado").await;
-    solta.set(()).unwrap();
+    drop(parada);
     let fim = loop {
         if let Visto::Aviso(fim) = proximo(&mut tela).await {
             break fim;
@@ -551,7 +562,7 @@ async fn attach_que_estoura_o_prazo_derruba_o_hc() {
         terminal: "t7".into(),
         criado_ms: 1,
     };
-    // Sem o prazo do `Banca::abrir`, que é menor que o do attach.
+    // Sem o prazo do `Banca::abrir`, que o relógio adiantado gastaria.
     let sessoes = &banca.sessoes;
     let abrir = sessoes.abrir(&banca.nucleo, alvo, (80, 24), true, nova_tela().0);
     let estourar = async {

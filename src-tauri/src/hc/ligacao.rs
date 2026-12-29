@@ -142,7 +142,7 @@ pub struct Ligacao {
 }
 
 /// A vez de um terminal, devolvida quando sai de cena.
-pub struct Vez<'a> {
+struct Vez<'a> {
     ocupados: &'a Mutex<HashSet<String>>,
     terminal: &'a str,
 }
@@ -324,11 +324,6 @@ impl Ligacao {
         self.pedir(hc, "terminal.get", params, PRAZO).await
     }
 
-    /// A vez de escrever no terminal, se ninguém está com ela.
-    pub fn vez<'a>(&'a self, terminal: &'a str) -> Option<Vez<'a>> {
-        Vez::pegar(&self.ocupados, terminal)
-    }
-
     /// `Ok` se ali há um líder sem agente e só o prompt do terminal, onde dá para digitar um comando. O erro vai
     /// para a tela. `terminal` é o endereço, não o nome.
     pub async fn conferir_vazio(
@@ -377,8 +372,7 @@ impl Ligacao {
         pedido: &Pedido,
     ) -> Result<Resposta, String> {
         // Um segundo clique não espera a vez: responderia ao pedido seguinte.
-        let _vez = self
-            .vez(terminal)
+        let _vez = Vez::pegar(&self.ocupados, terminal)
             .ok_or("Este terminal já está recebendo uma resposta.")?;
         // Uma conexão só, do começo ao fim: se ela cai, o que foi conferido não vale mais.
         let hc = &self.conexao().await.map_err(|e| e.to_string())?;

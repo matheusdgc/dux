@@ -1,0 +1,3 @@
+# Quase todo teste abre Pythons: com um teste por processador, num PC ocupado eles passam dos 10 s que o app dá ao hc.
+[env]
+RUST_TEST_THREADS = "4"

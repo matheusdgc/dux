@@ -18,7 +18,7 @@ use crate::dados::{scripts, seguir_limites, seguir_tarefas};
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
 use crate::hc::terminais::{Novidade, Terminal, vigiar};
 use crate::lider::{self, LiderAberto, NovoLider};
-use crate::volta::{self, Volta};
+use crate::volta::{self, ESPERE, TODOS, Trazendo, Volta};
 
 /// O último valor de cada evento, `null` antes do primeiro.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -67,6 +67,7 @@ pub struct Painel {
     mudando: Mutex<()>,
     /// Um líder novo por vez: o segundo clique já encontra o do primeiro na lista.
     abrindo: tokio::sync::Mutex<()>,
+    trazendo: Trazendo,
     conexao: Notify,
     tarefas: Notify,
     limites: Notify,
@@ -82,6 +83,7 @@ impl Painel {
             terminais: Default::default(),
             mudando: Default::default(),
             abrindo: Default::default(),
+            trazendo: Default::default(),
             conexao: Default::default(),
             tarefas: Default::default(),
             limites: Default::default(),
@@ -171,19 +173,25 @@ impl Painel {
         self.mudar_projetos(guarda, emitir, |e| tirar(e, pasta, agora_ms))
     }
 
-    /// O "Trazer de volta" de um líder só. Recusa com todos voltando, mesmo que a tela ainda não saiba: seriam dois
-    /// comandos no mesmo terminal.
+    /// Se os líderes ainda podem estar voltando. Numa conexão nova ainda não se sabe, e conta que sim.
+    fn voltando(&self) -> bool {
+        serde_json::from_value(self.atual().volta).map_or(true, |v: Volta| v.voltando())
+    }
+
+    /// O "Trazer de volta" de um líder só.
     pub async fn retomar_lider(
         &self,
         script: &Path,
         terminal: &str,
         created_ms: Option<u64>,
     ) -> Result<(), String> {
-        if self.atual().volta["rodando"] == true {
-            return Err("Espere os líderes voltarem.".into());
-        }
         let lista = self.terminais.subscribe();
-        volta::retomar(&self.ligacao, lista, script, terminal, created_ms).await
+        let voltando = || self.voltando();
+        let (ligacao, trazendo) = (&self.ligacao, &self.trazendo);
+        volta::retomar(
+            ligacao, trazendo, voltando, lista, script, terminal, created_ms,
+        )
+        .await
     }
 
     /// Abre o líder de um projeto conhecido, ou devolve o que já está aberto ali.
@@ -200,9 +208,9 @@ impl Painel {
             let erro = atual.conexao["erro"].as_str();
             return Err(erro.unwrap_or("Sem conexão com o Herdr.").into());
         }
-        // Logo depois de conectar ainda não se sabe: digitariam no líder novo.
-        if serde_json::from_value(atual.volta).map_or(true, |v: Volta| v.voltando()) {
-            return Err("Espere os líderes voltarem.".into());
+        // Digitariam no líder novo.
+        if self.voltando() {
+            return Err(ESPERE.into());
         }
         let conhecidos = guarda.estado().projetos;
         let lista = self.terminais.subscribe();
@@ -362,7 +370,10 @@ impl Painel {
             volta::seguir(
                 &ligou,
                 || self.ligacao.nucleo.idade(),
-                || volta::rodar(&fontes.herdr_retomar, &[]),
+                || async {
+                    let _marca = self.trazendo.marcar(TODOS);
+                    volta::rodar(&fontes.herdr_retomar, &[]).await
+                },
                 |v| self.publicar("dux://volta", json!(v), |a| &mut a.volta, &emitir),
             ),
             seguir_tarefas(
@@ -399,6 +410,7 @@ pub(crate) mod tests {
     use tokio::time::{sleep, timeout};
 
     use super::*;
+    use crate::dados::agora_ms;
     use crate::dados::estado::salvar;
     use crate::dados::pedidos::Vivo;
     use crate::dados::pedidos::teste::{caixa, copia, lider, marcas, na_tela};
@@ -557,7 +569,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         .await;
     }
 
-    /// Os `rodando` do `dux://volta`, em ordem.
+    /// Os `rodando` do `dux://volta`, em ordem; `null` é cada conexão nova.
     fn voltas(vistos: &RefCell<Vec<(String, Value)>>) -> Vec<Value> {
         let vistos = vistos.borrow();
         let so = vistos.iter().filter(|(e, _)| e == "dux://volta");
@@ -602,9 +614,10 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
 
     #[tokio::test]
     async fn um_nucleo_novo_traz_os_lideres_uma_vez() {
+        let trouxe = [json!(null), json!(true), json!(false)];
         let pasta = Pasta::nova();
         com_falsos(&pasta, ligado_ha(60_000), async |painel, _, vistos| {
-            ate("o fim da volta", || voltas(vistos) == [true, false]).await;
+            ate("o fim da volta", || voltas(vistos) == trouxe).await;
             assert_eq!(chamadas(&pasta), (vec![json!([])], 1));
             assert_eq!(painel.atual().volta["erro"], json!(null));
         })
@@ -615,7 +628,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             ate_sossegar(painel, &pasta).await;
             let nada = json!({"rodando": false, "ate_ms": 0, "erro": null});
             assert_eq!(painel.atual().volta, nada);
-            assert_eq!(voltas(vistos), [false]);
+            assert_eq!(voltas(vistos), [json!(null), json!(false)]);
             assert_eq!(chamadas(&pasta), (vec![], 0));
         })
         .await;
@@ -637,12 +650,71 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             painel.tentar_de_novo(Laco::Conexao);
             ate("a volta", || conexoes(vistos).last() == Some(&json!(true))).await;
             sleep(Duration::from_millis(500)).await;
-            assert_eq!(voltas(vistos), [true]);
+            let comeco = [json!(null), json!(true)];
+            assert_eq!(voltas(vistos), comeco);
             mandar(&pasta, None);
-            ate("o fim da volta", || voltas(vistos) == [true, false]).await;
+            // O fim, e a conexão que veio no meio.
+            let fim = [json!(false), json!(null), json!(false)];
+            let tudo = [&comeco[..], &fim].concat();
+            ate("o fim da volta", || voltas(vistos).len() >= tudo.len()).await;
             sleep(Duration::from_secs(1)).await;
-            assert_eq!(voltas(vistos), [true, false]);
+            assert_eq!(voltas(vistos), tudo);
             assert_eq!(chamadas(&pasta), (vec![json!([])], 1));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn com_os_lideres_voltando_nao_se_retoma_nem_se_abre_um() {
+        let pasta = Pasta::nova();
+        let painel = Painel::novo(falso(&pasta, json!({"terminais": {}, "telas": {"": "$ "}})));
+        let guarda = Guarda::abrir(pasta.join("estado.json"));
+        let com = async |volta: Value| {
+            *painel.atual.lock().unwrap() = EstadoAtual {
+                conexao: json!({"ok": true}),
+                volta,
+                ..Default::default()
+            };
+            let pedido = json!({"pasta": "C:/loja", "sub": null, "tipo": "cto", "frente": "",
+                "nome": "cto-loja", "mensagem": "Oi"});
+            let pedido = serde_json::from_value(pedido).unwrap();
+            let script = pasta.join("retomar.py");
+            let retomou = painel.retomar_lider(&script, "t1", Some(5)).await;
+            let abriu = painel.abrir_lider(&guarda, &pasta, pedido).await;
+            [retomou.unwrap_err(), abriu.unwrap_err()]
+        };
+        let parada = |ate_ms| json!({"rodando": false, "ate_ms": ate_ms, "erro": null});
+        let rodando = json!({"rodando": true, "ate_ms": 0, "erro": null});
+        // O segundo é o de quando outro chamou o script antes do Dux.
+        for volta in [rodando, parada(agora_ms() + 60_000), json!(null)] {
+            assert_eq!(com(volta.clone()).await, [ESPERE; 2], "{volta}");
+        }
+        assert!(registro(&pasta).is_empty());
+        let depois = com(parada(agora_ms())).await;
+        assert!(!depois.contains(&ESPERE.to_owned()), "{depois:?}");
+    }
+
+    /// Depois dos 5 minutos a tela já não diz que voltam, mas o script ainda pode digitar.
+    #[tokio::test]
+    async fn com_o_script_vivo_nao_se_retoma_um() {
+        let pasta = Pasta::nova();
+        mandar(&pasta, Some("esperar"));
+        let mut roteiro = ligado_ha(60_000);
+        roteiro["terminais"] = json!({});
+        roteiro["telas"] = json!({"": "$ "});
+        com_falsos(&pasta, roteiro, async |painel, _, vistos| {
+            ate("a chamada", || chamadas(&pasta).0.len() == 1).await;
+            let script = pasta.join("retomar.py");
+            let retomar = async || {
+                let demorou = json!({"rodando": false, "ate_ms": 0, "erro": "demorou"});
+                painel.atual.lock().unwrap().volta = demorou;
+                let fim = painel.retomar_lider(&script, "t1", Some(5)).await;
+                fim.unwrap_err()
+            };
+            assert_eq!(retomar().await, ESPERE);
+            mandar(&pasta, None);
+            ate("o fim", || voltas(vistos).last() == Some(&json!(false))).await;
+            assert_ne!(retomar().await, ESPERE);
         })
         .await;
     }

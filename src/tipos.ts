@@ -54,7 +54,7 @@ export interface Conexao {
   erro: string | null;
 }
 
-/** O `dux://volta`: os líderes que voltam depois de o núcleo ligar. */
+/** O `dux://volta`: os líderes que voltam depois de o núcleo ligar. `null` a cada conexão, até se saber: conta como voltando. */
 export interface Volta {
   /** O Dux está trazendo os líderes. */
   rodando: boolean;
