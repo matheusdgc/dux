@@ -8,6 +8,7 @@ import { desdeQuando, ha } from "../regras/datas";
 import { estadoDoTime, listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
 import { norm } from "../regras/painel";
 import { alvoDoTime, estadoSemLider } from "../regras/projetos";
+import { DEMORANDO } from "../regras/volta";
 import { listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO } from "./comum";
@@ -80,7 +81,8 @@ export function useIrAoTime() {
 
 const nomeDaPasta = (pasta: string) => pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta;
 
-function LinhaDaLista({ linha, atual, escolher }: { linha: Linha; atual: boolean; escolher(chave: string): void }) {
+/** `solta`: fora do grupo de um time. */
+function LinhaDaLista({ linha, atual, solta, escolher }: { linha: Linha; atual: boolean; solta?: boolean; escolher(chave: string): void }) {
   const dux = useDux(), { terminais, adiados, ctx, agora } = dux;
   const { chave, cartao, pedidos } = linha, ultimo = cartao?.retornos[0];
   const { estado, curto } = situacaoDaLinha(linha, adiados, terminais ?? [], ctx);
@@ -91,7 +93,7 @@ function LinhaDaLista({ linha, atual, escolher }: { linha: Linha; atual: boolean
     <li className="linha-do-time" data-chave={chave} data-pedidos={pedidos.map((i) => i.chave).join("\n")} data-estado={estado.toLowerCase()} tabIndex={-1}>
       <button type="button" aria-current={atual || undefined} onClick={() => escolher(chave)}>
         <span className="lugar-do-icone"><IconeDoEstado estado={estado} /></span>
-        <b>{nomeDaLinha(linha)}</b>{" "}
+        <b>{nomeDaLinha(linha, solta)}</b>{" "}
         {em !== null && <span className="menor hora">{ha(agora - em)}</span>}{" "}
         <span className="menor dito">{ultimo?.novo && <Novo />}{curto}</span>
       </button>
@@ -245,7 +247,9 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
           {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
           {conexao?.ok === false && <p>{PERGUNTAS_VOLTAM}</p>}
-          {volta?.erro && !!ctx.semAgente?.size && <Aviso titulo="Não deu para trazer os líderes de volta" erro={volta.erro} />}
+          {volta?.erro && !!ctx.semAgente?.size && (volta.erro === DEMORANDO
+            ? <Aviso titulo="Os líderes estão demorando a voltar" erro={null} />
+            : <Aviso titulo="Não deu para trazer os líderes de volta" saida="Use “Trazer de volta” em cada time." erro={volta.erro} />)}
           {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
           {naoSalvou && <Aviso titulo="Não deu para marcar como visto. As entregas continuam aqui." erro={naoSalvou} />}
           {listaNaoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={listaNaoSalvou} />}
@@ -264,7 +268,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {soltos.length > 0 && (
             <section className="time" aria-labelledby="outros-agentes">
               <div className="nome-do-time"><h2 id="outros-agentes">Outros agentes</h2></div>
-              <ul>{soltos.map((l) => <LinhaDaLista key={l.chave} linha={l} atual={l.chave === escolhida} escolher={escolherLinha} />)}</ul>
+              <ul>{soltos.map((l) => <LinhaDaLista key={l.chave} linha={l} solta atual={l.chave === escolhida} escolher={escolherLinha} />)}</ul>
             </section>
           )}
           {grupos.map((g) => (

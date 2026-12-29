@@ -406,22 +406,22 @@ describe("o que ficou para depois", () => {
     expect(screen.getByRole("tab", { name: "Esperando você" })).toBeTruthy();
   });
 
-  test("Mostrar traz os mesmos botões, com Trazer de volta, e Esconder os tira", async () => {
+  test("Mostrar traz os mesmos botões, com Voltar para a lista, e Esconder os tira", async () => {
     const { de } = await adiar();
     expect(botoes()).toEqual(["Mostrar"]);
     await clicar(/^Mostrar/);
-    expect(botoes()).toEqual(["Esconder", "Sim", "Não", "Abrir terminal", "Trazer de volta"]);
+    expect(botoes()).toEqual(["Esconder", "Sim", "Não", "Abrir terminal", "Voltar para a lista"]);
     await clicar(/^Sim: Front/);
     expect(de("responder_opcao")).toEqual([{ terminal: "t2", numero: 1, rotulo: "Sim", pedido: PEDIDO }]);
     await clicar(/^Esconder/);
     expect(botoes()).toEqual(["Mostrar"]);
   });
 
-  test("Trazer de volta apaga o adiamento, com o foco no item", async () => {
+  test("Voltar para a lista apaga o adiamento, com o foco no item", async () => {
     const { de } = await adiar();
     await clicar(/^Mostrar/);
-    act(() => botao(/^Trazer de volta/).focus());
-    await clicar(/^Trazer de volta/);
+    act(() => botao(/^Voltar para a lista/).focus());
+    await clicar(/^Voltar para a lista/);
     expect(de("trazer_de_volta")).toEqual([{ chave: "t2" }]);
     expect(botoes()).toEqual(["Sim", "Não", "Abrir terminal", "Responder depois"]);
     expect(bloco().queryByText(/para depois/)).toBeNull();
@@ -429,10 +429,10 @@ describe("o que ficou para depois", () => {
     expect(document.activeElement).toBe(bloco().getByRole("listitem"));
   });
 
-  test("Trazer de volta que não salvou é avisado", async () => {
+  test("Voltar para a lista que não salvou é avisado", async () => {
     await adiar({ terminais: [front()], trazer_de_volta: () => { throw "Disco cheio."; } });
     await clicar(/^Mostrar/);
-    await clicar(/^Trazer de volta/);
+    await clicar(/^Voltar para a lista/);
     expect(bloco().getByRole("alert").textContent).toContain("Disco cheio.");
   });
 
@@ -1083,7 +1083,7 @@ describe("sem itens", () => {
 
   test("carregando até ler tudo, e só então vazio", async () => {
     const { emitir } = await montar({ estado_atual: { conexao: null, terminais: null, tarefas: null, limites: null } });
-    const carregando = () => bloco().getByText("Carregando…");
+    const carregando = () => bloco().getByText("Lendo…");
     carregando();
     await emitir("conexao", { ok: true, erro: null });
     await emitir("terminais", []);
@@ -1148,4 +1148,14 @@ describe("sem itens", () => {
 
 test("o item que abre com um clique muda de fundo com o mouse em cima", () => {
   expect(readFileSync("src/blocos/bloco.css", "utf8")).toMatch(/\.pedido\.abre:hover \{\s*background: var\(--menu\);/);
+});
+
+test("o pedido de um líder diz só o nome do time, uma vez; com outro líder igual, também o do terminal", async () => {
+  const lider = (t: Partial<Terminal>) => terminal({ address: "t5", name: "cto-horta", template: "cto", cwd: "C:/projetos/horta", status: "blocked", status_kind: "question", status_msg: "answer: Pode? (Sim · Não)", status_ms: 5, ...t });
+  const { emitir } = await montar({ terminais: [lider({})] });
+  const titulos = () => bloco().getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+  expect(titulos()).toEqual(["horta (CTO)"]);
+  expect(bloco().getByRole("button", { name: "Sim: horta (CTO)" })).toBeTruthy();
+  await emitir("terminais", [lider({}), lider({ address: "t6", name: "cto-horta-2" })]);
+  expect(titulos()).toEqual(["horta (CTO), cto-horta", "horta (CTO), cto-horta-2"]);
 });

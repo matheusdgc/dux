@@ -68,7 +68,7 @@ describe("cada linha diz o que vai acontecer", () => {
     await montar({ equipes: [equipe(LOJA, DEV), equipe(JARDIM, DEV), equipe(HORTA), equipe("C:/projetos/padaria", null, false)] });
     await abrirCaixa();
     expect(linhas()).toEqual([
-      "loja: CTO aberto [Abrir terminal]", "jardim: time montado [Abrir CTO]", "horta: sem time: ele entrevista você [Abrir CTO]", "padaria: não achei a pasta []", "Outra pasta:  [Escolher]",
+      "loja: CTO aberto [Abrir terminal]", "jardim: time montado [Abrir CTO]", "horta: sem time: ele entrevista você [Abrir CTO]", "padaria: não achei a pasta: escolha em Outra pasta []", "Outra pasta:  [Escolher]",
     ]);
     expect(caixa().getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual([
       "CTO Desenvolve o sistema: planeja, chama os papéis e revisa.", "CMO Cuida do marketing: estratégia, textos e campanhas.", "Outra Um líder para outra área, com o nome que você der.",

@@ -115,7 +115,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
     const deOutra = dela && (dela.kind !== alvo.kind || (dela.front ?? "").toLowerCase() !== alvo.front!.toLowerCase());
     const quemE = tipo === "lider" ? quem(tipo, alvo.open?.labels["herdr.frente"] || frente.trim() || frontOfTeam(time)?.front || "") : quem(tipo, "");
     const diz = alvo.open ? `${quemE} ${ctx.semAgente?.get(alvo.open.address) ?? "aberto"}`
-      : !existe ? "não achei a pasta"
+      : !existe ? "não achei a pasta: escolha em Outra pasta"
       : erro ? "não consegui ler o time"
       : alvo.wait ? ""
       : deOutra ? `${alvo.folder!.split("/").pop()}/ já é do ${quem(dela.kind, dela.front ?? "")}`

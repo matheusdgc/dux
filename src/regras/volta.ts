@@ -4,6 +4,9 @@ import { lideresVivos } from "./espera";
 
 export type SemAgente = "voltando…" | "abrindo…" | "não voltou";
 
+/** O `erro` de quando o script só demora, igual ao de `volta.rs`: ele ainda roda, e o núcleo recusa trazer um líder só. */
+export const DEMORANDO = "O Herdr está demorando para trazer os líderes.";
+
 /** Quanto um agente pode levar para abrir. */
 const ABRE = 2 * 60_000;
 

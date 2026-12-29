@@ -883,6 +883,11 @@ describe("quando falta dado", () => {
     expect(bloco().getByText(frase)).toBeTruthy();
   });
 
+  test("sem nenhuma leitura das tarefas, o pedido de um líder diz de que time é", async () => {
+    await montar({ estado_atual: { ...tudoLido, terminais: [{ ...cto, status: "blocked", status_kind: "permission", status_msg: "Bash: npm test", status_ms: AGORA }], tarefas: { erro: "O herdr-runs não respondeu." } } });
+    expect(linhas()).toEqual(["Pedido do líder, loja (CTO)"]);
+  });
+
   test("sem conexão desde o começo, não inventa o estado das tarefas", async () => {
     await montar({ estado_atual: { ...tudoLido, terminais: null, conexao: { ok: false, erro: "Parado." }, tarefas: { runs: [falhou] } } });
     expect(linhas()).toEqual([]);

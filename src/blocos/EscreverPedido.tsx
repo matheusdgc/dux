@@ -1,11 +1,11 @@
 /** Escrever a líderes: o campo que envia, também usado dentro de um cartão, e o quadro no alto da Central. */
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useDux } from "../estado/useDux";
 import { destinoDe } from "../regras/pedidos";
 import { motivoSemAgente } from "../regras/volta";
 import type { Pedidos, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, SEM_CONEXAO, TrazerLider } from "./comum";
 
 /** O que está escrito num campo e o envio dele. */
 interface Escrita {
@@ -198,16 +198,19 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
           <legend>Para</legend>
           <div className="opcoes">
             {lideres.map(({ terminal, nome }) => (
-              <label key={terminal.address}>
-                <input
-                  type="checkbox"
-                  aria-disabled={!!semAgente({ terminal, nome })}
-                  checked={marcados.some((l) => l.terminal === terminal)}
-                  // A partir dos escolhidos, e não de `para`: as marcas de quem já fechou saem.
-                  onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...escolhidos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
-                />
-                {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
-              </label>
+              <Fragment key={terminal.address}>
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-disabled={!!semAgente({ terminal, nome })}
+                    checked={marcados.some((l) => l.terminal === terminal)}
+                    // A partir dos escolhidos, e não de `para`: as marcas de quem já fechou saem.
+                    onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...escolhidos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
+                  />
+                  {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
+                </label>
+                <TrazerLider lider={terminal} de={`${rotuloDe({ terminal, nome })}, novo pedido`} />
+              </Fragment>
             ))}
           </div>
         </fieldset>

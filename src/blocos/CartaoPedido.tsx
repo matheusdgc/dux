@@ -1,5 +1,5 @@
 /** Um pedido da Central: o que a pessoa mandou, o que cada líder respondeu e as tarefas que ele abriu. */
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { ha, quando } from "../regras/datas";
 import { norm, roleLabel } from "../regras/painel";
@@ -11,7 +11,7 @@ import { faltaResumo, vivosDoRun } from "../regras/tarefas";
 import { motivoSemAgente } from "../regras/volta";
 import type { Copia, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, IconeDoEstado, Novo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, IconeDoEstado, Novo, SEM_CONEXAO, TrazerLider } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { useIrAosPedidos } from "./EsperandoVoce";
 import { Fases } from "./Fases";
@@ -156,6 +156,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
         </p>
         {varios && <Estado texto={estado} />}
         {varios && lider && <Botao nome="Terminal" de={de} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
+        {varios && lider && <TrazerLider lider={lider} de={de} />}
       </div>
       {dito && <p className={estado === "Esperando você" ? "pergunta" : undefined}>{dito}</p>}
       {recusadas.map((m, i) => (
@@ -303,7 +304,10 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
         {temMais && <Botao nome={aberto ? "Mostrar menos" : "Mostrar tudo"} de={titulo} quieto expandido={aberto} aoClicar={alternar} />}
         <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} quieto aoClicar={() => { setPediu(true); anotar(id, { falando: !falando }); }} />
         {partes.length === 1 && abertas.map(({ destino, nome, lider }) => (
-          <Botao key={destino.codigo} nome="Terminal" de={`${nome}, ${titulo}`} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
+          <Fragment key={destino.codigo}>
+            <Botao nome="Terminal" de={`${nome}, ${titulo}`} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
+            <TrazerLider lider={lider} de={`${nome}, ${titulo}`} />
+          </Fragment>
         ))}
         <Botao nome={concluido ? "Desfazer" : "Concluir"} de={titulo} escreve quieto aoClicar={concluir} />
       </div>

@@ -416,9 +416,9 @@ test("Limites: uma linha por modelo, sem barra, uma frase quando não deu para l
   expect(linhas().map((l) => l.textContent)).toEqual(["Claude 26%", "Codex volta às 20:00, sem cota", "Local sem login", "Outro sem login: entre de novo"]);
   expect(linhas().map((l) => l.title)).toEqual(["semana: 26% usado", "semana: 100% usado, volta às 20:00, sem cota", "sem limite informado, sem login", "sem limite informado, sem login: entre de novo"]);
   expect(menu().queryByRole("meter")).toBeNull();
-  expect(menu().queryByText("Não deu para ler agora.")).toBeNull();
+  expect(menu().queryByText(/Não deu para ler/)).toBeNull();
   await emitir("limites", { ...semLimites, uso, erro: "O herdr-uso não respondeu." });
-  expect(menu().getByText("Não deu para ler agora.")).toBeTruthy();
+  expect(menu().getByText("Não deu para ler agora. Abra Limites para tentar de novo.")).toBeTruthy();
   expect(linhas()).toHaveLength(4);
   await clicar("Abrir o bloco: Limites");
   expect(abas()).toContain("Limites");
@@ -495,4 +495,17 @@ test("sem conexão, o menu diz que o estado é o último que se sabia", async ()
   expect(menu().queryByText(DIZ)).toBeNull();
   await emitir("conexao", { ok: false, erro: "caiu" });
   expect(menu().getByText(DIZ)).toBeTruthy();
+});
+
+test("Times e Limites dizem que estão lendo, que não deu, com o lugar de tentar de novo, e o caminho para o primeiro líder", async () => {
+  const { emitir } = await montar({ estado_atual: { ...tudoLido, terminais: [], tarefas: null, limites: null } });
+  const grupo = (nome: string) => menu().getByRole("heading", { name: `${nome}, grupo` }).closest("section")!.textContent!;
+  expect([grupo("Times"), grupo("Limites")]).toEqual([expect.stringMatching(/Lendo…$/), expect.stringMatching(/Lendo…$/)]);
+  await emitir("tarefas", { erro: "O herdr-runs não respondeu." });
+  await emitir("limites", { ...semLimites, uso: null, erro: "O herdr-uso não respondeu." });
+  expect(grupo("Times")).toMatch(/Não deu para ler agora\. Abra Times para tentar de novo\.$/);
+  expect(grupo("Limites")).toMatch(/Não deu para ler agora\. Abra Limites para tentar de novo\.$/);
+  await emitir("tarefas", { runs: [], lido_em: SEG });
+  await clicar("Completo");
+  expect(grupo("Times")).toMatch(/Nenhum time ainda\. Abra um líder no “\+”\.$/);
 });

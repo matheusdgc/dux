@@ -160,7 +160,7 @@ describe("o pedido no detalhe", () => {
     expect([linha(LOGIN).dataset.estado, linha(LOGIN).querySelector(".dito")!.textContent, nome()]).toEqual(["para depois", "para depois", "Arrumar o login"]);
     expect(linha(LOGIN).querySelector("svg")).toBeNull();
     expect(detalhe().getByText("Qual cor?")).toBeTruthy();
-    await clicar(/^Trazer de volta/);
+    await clicar(/^Voltar para a lista: o pedido/);
     expect(linha(LOGIN).textContent).toContain("Front espera você");
     expect([de("responder_depois").length, de("trazer_de_volta")]).toEqual([1, [{ chave: "t2" }]]);
   });

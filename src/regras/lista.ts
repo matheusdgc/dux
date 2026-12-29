@@ -75,10 +75,10 @@ export function estadoDoTime({ time: t, linhas }: GrupoDaLista, ctx: ContextoTar
   return t.lider ? "parado" : estadoSemLider(t);
 }
 
-/** O nome de uma linha. O do pedido de um líder não diz de quem é: a linha está no time dele. */
-export function nomeDaLinha({ cartao, pedidos: [item] }: Linha): string {
+/** O nome de uma linha. O do pedido de um líder só diz de quem é se ela está `solta`, fora do time dele. */
+export function nomeDaLinha({ cartao, pedidos: [item] }: Linha, solta?: boolean): string {
   if (cartao) return nomeDoRun(cartao.runs[0]);
-  return item.terminal && isCto(item.terminal) ? "Pedido do líder" : item.titulo;
+  return item.terminal && isCto(item.terminal) ? ["Pedido do líder", solta && item.time].filter(Boolean).join(", ") : item.titulo;
 }
 
 const e = new Intl.ListFormat("pt-BR");

@@ -1,4 +1,6 @@
 /** O que cada bloco diz de um líder que está aberto e ainda não tem o agente. */
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { destino, entregou, mensagem, papeisDoTime, papeisLidos, pedido, run, terminal } from "../../tests/exemplos";
@@ -7,6 +9,7 @@ import { workerFalso } from "../../tests/worker";
 import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
+import { DEMORANDO } from "../regras/volta";
 import type { PedidoDaCentral, Terminal, Volta } from "../tipos";
 import { Arranjo } from "./Arranjo";
 import { esquecerEscritas } from "./EscreverPedido";
@@ -115,13 +118,55 @@ describe.each(["Times", "Mapa"])("Trazer de volta, em %s", (nome) => {
   });
 });
 
-test("o motivo de os líderes não voltarem fica no alto de Times, sem botão, enquanto falta algum", async () => {
+test("o motivo de os líderes não voltarem fica no alto de Times, sem botão, enquanto falta algum; só demorar não é falhar", async () => {
   const { emitir } = await montar({ volta: { ...PARADA, erro: "O Herdr está demorando para trazer os líderes." } });
   const times = await abrir("Times"), aviso = times.getByRole("alert");
-  expect(aviso.textContent).toBe("Não deu para trazer os líderes de voltaO Herdr está demorando para trazer os líderes.");
+  // Enquanto o script roda, o núcleo recusa o Trazer de volta.
+  expect(aviso.textContent).toBe("Os líderes estão demorando a voltar");
+  await emitir("volta", { ...PARADA, erro: "O Herdr fechou com erro." });
+  expect(times.getByRole("alert").textContent).toBe("Não deu para trazer os líderes de voltaUse “Trazer de volta” em cada time.O Herdr fechou com erro.");
   expect(within(aviso).queryByRole("button")).toBeNull();
   await emitir("terminais", [loja({ status: "idle" })]);
   expect(times.queryByRole("alert")).toBeNull();
+});
+
+test("o aviso de demora é o que o núcleo manda", () => {
+  expect(readFileSync("src-tauri/src/volta.rs", "utf8")).toContain(`"${DEMORANDO}"`);
+});
+
+describe("quem não consegue escrever a um líder que não voltou tem o Trazer de volta ao lado", () => {
+  const clicar = (b: HTMLElement) => act(async () => { fireEvent.click(b); });
+
+  test("na Central, na linha dele em Para, e some quando ele volta", async () => {
+    const { de, emitir } = await montar({ terminais: [loja(), padaria] });
+    const central = await abrir("Central"), para = within(central.getByRole("group", { name: "Para" }));
+    expect(para.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Trazer de volta: o líder, loja (CTO), novo pedido"]);
+    await clicar(para.getByRole("button"));
+    expect(de("retomar_lider")).toEqual([{ terminal: "t1", createdMs: AGORA - HORA }]);
+    await emitir("terminais", [loja({ status: "idle" }), padaria]);
+    expect(para.queryByRole("button")).toBeNull();
+  });
+
+  test("no detalhe de uma tarefa, junto do campo", async () => {
+    const { de } = await montar();
+    const times = await abrir("Times"), pe = times.getByRole("textbox").closest<HTMLElement>(".pe")!;
+    await clicar(within(pe).getByRole("button", { name: "Trazer de volta: o líder, Trocar a vitrine, loja (CTO)" }));
+    expect(de("retomar_lider")).toHaveLength(1);
+  });
+
+  test("no cartão de um pedido; com dois líderes, na parte de cada um", async () => {
+    const cartao = pedido({ destinos: [destino("p3x9")], mensagens: [mensagem(1, AGORA, ["p3x9"])] });
+    const { de, emitir } = await montar({ terminais: [loja({ created_ms: 1 })], lista: [cartao] });
+    const central = await abrir("Central"), doCartao = () => [...document.querySelectorAll<HTMLElement>(".do-pedido button")].filter((b) => b.textContent === "Trazer de volta");
+    expect(doCartao()).toHaveLength(1);
+    await clicar(doCartao()[0]);
+    expect(de("retomar_lider")).toEqual([{ terminal: "t1", createdMs: 1 }]);
+    const dois = pedido({ destinos: [destino("p3x9"), destino("q4y8", { nome: "padaria (CTO)", terminal: "t5", created_ms: 2, pastas: ["C:/projetos/padaria"] })], mensagens: [mensagem(1, AGORA, ["p3x9", "q4y8"])] });
+    await emitir("terminais", [loja({ created_ms: 1, status: "idle" }), { ...padaria, status: null, created_ms: 2 }]);
+    await emitir("pedidos", { lista: [dois], rascunho: { texto: "", para: [] }, erro: null });
+    expect(doCartao().map((b) => b.closest("[role=group]")?.getAttribute("aria-label"))).toEqual(["padaria (CTO)"]);
+    expect(central.getAllByRole("button", { name: /^Falar deste pedido/ })).toHaveLength(1);
+  });
 });
 
 test("o campo do detalhe fica preso, com o motivo, e guarda o texto", async () => {

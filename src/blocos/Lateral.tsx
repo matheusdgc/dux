@@ -82,7 +82,7 @@ function Ramo({ chave, seta, aberto, aoAbrir, item, children }: { chave: string;
 }
 
 function Itens({ faixa }: { faixa: boolean }) {
-  const { itens, adiados, terminais, conexao, ctx, limites, erro, agora, escolhida } = useDux();
+  const { itens, adiados, terminais, conexao, ctx, limites, erro, erroTarefas, agora, escolhida } = useDux();
   const { atual: { menuFoco, menuFechados }, mudar } = useAparencia();
   const { abrirBloco, novoLider } = useArranjo();
   const { equipes, motivo } = useAbrirLider();
@@ -121,6 +121,8 @@ function Itens({ faixa }: { faixa: boolean }) {
   const foco = useFocoQueFica(grupoTimes.aberto ? nos.flatMap((no) => [no.ramo, ...(no.aberto && !faixa ? no.tarefas.map(({ linha }) => linha.chave) : [])].map(noMenu)) : []);
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
   const completo = useRef<HTMLButtonElement>(null);
+  // Com `erro`, só abrir o Dux de novo resolve, e a tela já diz isso.
+  const naoLeu = (bloco: string) => `Não deu para ler agora.${erro ? "" : ` Abra ${bloco} para tentar de novo.`}`;
   const presos = useId(), abrirNovo = <Botao nome="Novo líder" de="Times" quieto icone="mais" aoClicar={novoLider} />;
 
   return (
@@ -201,14 +203,15 @@ function Itens({ faixa }: { faixa: boolean }) {
               {times && !busca && !nos.length && (menuFoco
                 // O botão some com o clique, e o foco vai para o que ele fez.
                 ? <p>Ninguém trabalhando agora. <Botao nome="Ver todos" de="times" aoClicar={() => { completo.current!.focus(); mudar({ menuFoco: false }); }} /></p>
-                : <p>Nenhum time ainda.</p>)}
+                : <p>Nenhum time ainda. Abra um líder no “+”.</p>)}
+              {!times && <p>{erroTarefas || erro || (!terminais && conexao?.ok === false) ? naoLeu("Times") : "Lendo…"}</p>}
             </>
           )}
         </Grupo>
         <Grupo {...grupo("limites")} nome="Limites" botao={<Botao nome="Abrir o bloco" de="Limites" quieto icone="limites" aoClicar={() => abrirBloco("limites")} />}>
           {faixa ? <Item bloco="limites" /> : (
             <>
-              {(erro || limites?.erro) && <p>Não deu para ler agora.</p>}
+              {erro || limites?.erro ? <p>{naoLeu("Limites")}</p> : limites?.uso == null && <p>Lendo…</p>}
               <ul aria-labelledby="menu-limites" className="uso">
                 {linhasDeUso(limites?.uso, agora / 1000).map(({ nome, curto, usos, estado }, i) => (
                   <li key={i} title={[...usos, estado].filter(Boolean).join(", ")}>
