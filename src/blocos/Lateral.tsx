@@ -11,7 +11,7 @@ import { listaDeTimes, nomeDaLinha } from "../regras/lista";
 import { achaTime, arvore, tipoDoLider } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Amparo, Aviso, Botao, Estado, LetraDoProjeto } from "./comum";
+import { Amparo, Aviso, Botao, Estado, LetraDoProjeto, ULTIMO_ESTADO } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { Icone } from "./Icone";
 import { AbrirLider, Andamento } from "./NovoLider";
@@ -82,7 +82,7 @@ function Ramo({ chave, seta, aberto, aoAbrir, item, children }: { chave: string;
 }
 
 function Itens({ faixa }: { faixa: boolean }) {
-  const { itens, adiados, terminais, ctx, limites, erro, agora, escolhida } = useDux();
+  const { itens, adiados, terminais, conexao, ctx, limites, erro, agora, escolhida } = useDux();
   const { atual: { menuFoco, menuFechados }, mudar } = useAparencia();
   const { abrirBloco, novoLider } = useArranjo();
   const { equipes, motivo } = useAbrirLider();
@@ -195,6 +195,7 @@ function Itens({ faixa }: { faixa: boolean }) {
           </ul>
           {!faixa && (
             <>
+              {conexao?.ok === false && terminais && <p>{ULTIMO_ESTADO}</p>}
               {motivo && nos.some((no) => no.time.vaga) && <p id={presos}>{motivo}</p>}
               <p aria-live="polite">{times && busca && !nos.length ? "Nada com esse nome." : ""}</p>
               {times && !busca && !nos.length && (menuFoco

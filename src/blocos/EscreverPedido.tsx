@@ -203,8 +203,8 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
                   type="checkbox"
                   aria-disabled={!!semAgente({ terminal, nome })}
                   checked={marcados.some((l) => l.terminal === terminal)}
-                  // A partir dos marcados, e não de `para`: as marcas de quem já fechou, ou ainda volta, saem.
-                  onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...marcados.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
+                  // A partir dos escolhidos, e não de `para`: as marcas de quem já fechou saem.
+                  onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...escolhidos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
                 />
                 {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
               </label>

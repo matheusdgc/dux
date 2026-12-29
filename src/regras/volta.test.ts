@@ -43,6 +43,11 @@ test("um prazo que vence entre dois tiques de 5 s muda o estado uma vez só, sem
   expect([voltando(volta, AGORA + 6_999), voltando(volta, AGORA + 7_000), voltando(null, AGORA)]).toEqual([true, false, true]);
 });
 
+test("um prazo a mais de 3 minutos de agora é de antes de acertarem o relógio, e não conta", () => {
+  const com = (ate_ms: number, rodando = false) => voltando({ ...PARADA, ate_ms, rodando }, AGORA);
+  expect([com(AGORA + 3 * MIN), com(AGORA + 3 * MIN + 1), com(AGORA + 60 * MIN), com(AGORA + 60 * MIN, true)]).toEqual([true, false, false, true]);
+});
+
 test("estadoLider diz o de quem não tem agente, e o de estadoVivo para os outros", () => {
   const ctx = { esperando: new Set(["t3"]), semAgente: new Map([["t1", "não voltou"]]) } as unknown as ContextoTarefa;
   const de = (address: string, status: string | null) => estadoLider(cto({ address, status }), ctx);

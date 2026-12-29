@@ -31,6 +31,13 @@ test("o nono tem a cor do primeiro", () => {
   expect(nove.map((p) => corDoProjeto(p, nove))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 0]);
 });
 
+test("as cores de uma mesma lista são calculadas uma vez só", () => {
+  let lidas = 0;
+  const lista = new Proxy([...TRES], { get: (alvo, chave) => { lidas += Number(chave === "1"); return Reflect.get(alvo, chave); } });
+  const uma = corDoProjeto(TRES[2], lista), antes = lidas;
+  expect([uma, corDoProjeto(TRES[3], lista), corDoProjeto(TRES[1], lista), lidas - antes]).toEqual([1, 2, 0, 0]);
+});
+
 test("um desconhecido tem a última", () => {
   expect(corDoProjeto("C:/projetos/jardim", TRES)).toBe(7);
   expect(corDoProjeto("", TRES)).toBe(7);

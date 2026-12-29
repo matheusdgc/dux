@@ -79,6 +79,8 @@ const FRENTES: { tipo: string; nome: string; faz: string; icone: NomeDoIcone }[]
 
 /** A primeira tarefa, guardada como o que se escreve nos outros campos: ver `anotar`. */
 const TAREFA = "novo-lider";
+/** O nome da frente, do mesmo jeito. */
+const FRENTE = "nova-frente";
 const OUTRA = "outra-pasta";
 
 export function NovoLider({ aoFechar }: { aoFechar(): void }) {
@@ -88,7 +90,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
   const id = useId();
   const caixa = useRef<HTMLDialogElement>(null);
   const [tipo, setTipo] = useState("cto");
-  const [escrita, setEscrita] = useState("");
+  const { texto: escrita } = useEscrita(FRENTE);
   // Sem letra nem número não há pasta para ela: é como não ter nome.
   const frente = slug(escrita) && escrita;
   const { texto } = useEscrita(TAREFA);
@@ -105,21 +107,23 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
   useEffect(reler, [reler]);
 
   const daLista = equipes.filter((e) => !(norm(e.pasta) in tirados)), principais = projetosDaCaixa(daLista);
-  const linhas = daLista.filter((e) => principais.includes(e) || norm(e.pasta) === escolhida).map(({ pasta, existe, time }) => {
+  const linhas = daLista.filter((e) => principais.includes(e) || norm(e.pasta) === escolhida).map(({ pasta, existe, time, erro: naoLeuDela }) => {
     const alvo = leaderTarget(terminais ?? [], pasta, frontOfTeam(time), tipo, frente);
     // A subpasta de uma frente que o Dux ainda não conhece passa por "sem time": o próprio líder descobre ao abrir.
-    const montado = equipes.find((e) => norm(e.pasta) === norm(alvo.folder))?.time, dela = frontOfTeam(montado);
+    const { time: montado, erro: naoLeuDali } = equipes.find((e) => norm(e.pasta) === norm(alvo.folder)) ?? {}, dela = frontOfTeam(montado);
+    const erro = !alvo.open && existe ? naoLeuDela ?? naoLeuDali : undefined;
     const deOutra = dela && (dela.kind !== alvo.kind || (dela.front ?? "").toLowerCase() !== alvo.front!.toLowerCase());
     const quemE = tipo === "lider" ? quem(tipo, alvo.open?.labels["herdr.frente"] || frente.trim() || frontOfTeam(time)?.front || "") : quem(tipo, "");
     const diz = alvo.open ? `${quemE} ${ctx.semAgente?.get(alvo.open.address) ?? "aberto"}`
       : !existe ? "não achei a pasta"
+      : erro ? "não consegui ler o time"
       : alvo.wait ? ""
       : deOutra ? `${alvo.folder!.split("/").pop()}/ já é do ${quem(dela.kind, dela.front ?? "")}`
       : montado ? "time montado" : "sem time: ele entrevista você";
-    return { chave: norm(pasta), pasta, nome: nomeNaCaixa(pasta, equipes, pastas), alvo, existe, diz };
+    return { chave: norm(pasta), pasta, nome: nomeNaCaixa(pasta, equipes, pastas), alvo, diz, erro, abre: existe && !erro && !alvo.open };
   });
-  const outro = abrindo && linhas.some(({ alvo, existe }) => existe && !alvo.open && chaveDoAlvo(alvo) !== abrindo.chave) && ESPERE;
-  const semNome = linhas.some(({ alvo, existe }) => existe && alvo.wait) && "Escreva o nome da frente.";
+  const outro = abrindo && linhas.some(({ alvo, abre }) => abre && chaveDoAlvo(alvo) !== abrindo.chave) && ESPERE;
+  const semNome = linhas.some(({ alvo, abre }) => abre && alvo.wait) && "Escreva o nome da frente.";
   const foco = useFocoQueFica([...linhas.map((l) => l.chave), OUTRA]);
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
 
@@ -170,7 +174,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
         {tipo === "lider" && (
           <label className="escrito">
             <span className="menor">Nome da frente</span>
-            <input type="text" spellCheck={false} maxLength={60} value={escrita} readOnly={!!abrindo} onChange={(e) => setEscrita(e.target.value)} />
+            <input type="text" spellCheck={false} maxLength={60} value={escrita} readOnly={!!abrindo} onChange={(e) => anotar(FRENTE, { texto: e.target.value })} />
           </label>
         )}
         <label className="escrito">
@@ -184,17 +188,17 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
         </div>
         {lendo && (naoLeu ? <Aviso titulo="Não deu para ler os projetos" erro={naoLeu} tentar={reler} /> : <p className="menor">Lendo os projetos…</p>)}
         <ul aria-labelledby={`${id}-projetos`}>
-          {linhas.map(({ chave, pasta, nome, alvo, existe, diz }) => (
+          {linhas.map(({ chave, pasta, nome, alvo, diz, erro, abre }) => (
             <li key={chave} data-chave={chave} title={pasta} tabIndex={-1}>
               <LetraDoProjeto pasta={pasta} nome={nome} />
               <span className="projeto">{nome}</span>
-              <span className="menor">{diz}</span>
+              <span className="menor" title={erro ?? undefined}>{diz}</span>
               {alvo.open ? (
                 <>
                   <TrazerLider lider={alvo.open} de={nome} />
                   <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => { caixa.current!.close(); abrirBloco("terminal", alvoDe(alvo.open!)); }} />
                 </>
-              ) : existe && <AbrirLider alvo={alvo} de={nome} tarefa={texto} motivoEm={`${id}-motivo`} aoAbrir={() => anotar(TAREFA, { texto: "" })} />}
+              ) : abre && <AbrirLider alvo={alvo} de={nome} tarefa={texto} motivoEm={`${id}-motivo`} aoAbrir={() => { anotar(TAREFA, { texto: "" }); if (tipo === "lider") anotar(FRENTE, { texto: "" }); }} />}
               <Andamento alvo={alvo} projeto={chave} />
             </li>
           ))}

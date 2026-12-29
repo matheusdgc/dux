@@ -103,7 +103,7 @@ test("cada time com o projeto, o tipo do líder, o estado em palavra e os retorn
   await emitir("terminais", [cto, front({ status: "working", status_msg: null })]);
   expect(botao("loja, CTO, trabalhando")).toBeTruthy();
   await emitir("terminais", [{ ...cto, status: "blocked", status_kind: "permission" }]);
-  expect(botao("loja, CTO, espera você")).toBeTruthy();
+  expect(botao("loja, CTO, esperando você")).toBeTruthy();
 });
 
 test("um time leva a rolagem e o foco para ele, também com o bloco Times fechado ou com uma tarefa na frente da lista", async () => {
@@ -134,18 +134,18 @@ const loja = { terminais: [cto, front()], runs: [pronta, doLogin] };
 
 test("um time abre nas tarefas, e uma tarefa nos papéis, pelo teclado; nada disso muda de tela", async () => {
   await montar(loja);
-  expect(times()).toEqual(["loja, CTO, espera você, 1 retorno novo"]);
+  expect(times()).toEqual(["loja, CTO, esperando você, 1 retorno novo"]);
   const seta = botao("Tarefas: loja (CTO)");
   expect(seta.getAttribute("aria-expanded")).toBe("false");
   await comTeclado("Tarefas: loja (CTO)");
   expect(within(menu().getByRole("list", { name: "Tarefas: loja (CTO)" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Arrumar o login", "Trocar a vitrine"]);
   await comTeclado("Papéis: Arrumar o login");
-  expect(times().slice(1)).toEqual(["Arrumar o login", "Back, entregou", "Front, espera você", "Trocar a vitrine"]);
+  expect(times().slice(1)).toEqual(["Arrumar o login", "Back, entregou", "Front, esperando você", "Trocar a vitrine"]);
   // A tarefa marcada é a que o bloco Times mostra.
   expect(marcados()).toEqual(["Central", "Arrumar o login"]);
   await comTeclado("Tarefas: loja (CTO)");
   expect(document.activeElement).toBe(seta);
-  expect([seta.getAttribute("aria-expanded"), times()]).toEqual(["false", ["loja, CTO, espera você, 1 retorno novo"]]);
+  expect([seta.getAttribute("aria-expanded"), times()]).toEqual(["false", ["loja, CTO, esperando você, 1 retorno novo"]]);
   // O que estava aberto lá dentro continua.
   await comTeclado("Tarefas: loja (CTO)");
   expect(times()).toHaveLength(5);
@@ -163,7 +163,7 @@ test("a tarefa leva à linha, e o papel ao terminal ou, sem ele, à linha", asyn
   await clicar("Back, entregou");
   expect(escolhida()).toBe("Arrumar o login");
   expect(marcados()).toEqual(["Times", "Arrumar o login"]);
-  await clicar("Front, espera você");
+  await clicar("Front, esperando você");
   expect(abas()).toContain("Terminal: Front, Arrumar o login");
 });
 
@@ -234,7 +234,7 @@ test("com texto na busca, o grupo Times aparece aberto, e depois volta como esta
   await clicar("Times, grupo");
   expect(arvore()).toBeNull();
   await buscar("vitrine");
-  expect(times()).toEqual(["loja, CTO, espera você, 1 retorno novo", "Trocar a vitrine"]);
+  expect(times()).toEqual(["loja, CTO, esperando você, 1 retorno novo", "Trocar a vitrine"]);
   await buscar("");
   expect(arvore()).toBeNull();
   expect(salvas(nucleo)).toEqual([]);
@@ -248,8 +248,7 @@ test("o grupo Times fechado conta só quem espera e não ficou para depois, como
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Responder depois/ })); });
   expect(botao("Esperando você")).toBeTruthy();
   await clicar("Times, grupo");
-  // O time continua dizendo que espera.
-  expect(times()).toEqual(["loja, CTO, espera você, 1 retorno novo"]);
+  expect(times()).toEqual(["loja, CTO, parado, 1 retorno novo"]);
 });
 
 test("dois líderes iguais no mesmo projeto têm o nome do terminal, também na seta e na lista dela", async () => {
@@ -293,9 +292,9 @@ test("o title de um time é o nome dele e, na faixa, também o estado; o de um p
   await montar(loja);
   await clicar("Tarefas: loja (CTO)");
   await clicar("Papéis: Arrumar o login");
-  expect(["loja, CTO, espera você, 1 retorno novo", "Back, entregou", "Front, espera você"].map((nome) => botao(nome).title)).toEqual(["loja (CTO)", "Back: ver em Times", "Front: abrir terminal"]);
+  expect(["loja, CTO, esperando você, 1 retorno novo", "Back, entregou", "Front, esperando você"].map((nome) => botao(nome).title)).toEqual(["loja (CTO)", "Back: ver em Times", "Front: abrir terminal"]);
   await clicar("Recolher o menu");
-  expect(botao(/^loja/).title).toBe("loja (CTO), espera você");
+  expect(botao(/^loja/).title).toBe("loja (CTO), esperando você");
 });
 
 test("recolher deixa os ícones e as letras, com o nome de cada um, fica guardado, e o foco não se perde", async () => {
@@ -305,7 +304,7 @@ test("recolher deixa os ícones e as letras, com o nome de cada um, fica guardad
   expect(screen.getByRole("navigation", { name: "Menu" }).hasAttribute("data-faixa")).toBe(true);
   expect(menu().queryByRole("searchbox")).toBeNull();
   // Sem os títulos não haveria como abrir um grupo: na faixa, tudo aparece.
-  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Central", "Esperando você", "Times", "Mapa", "Novo líder", "loja (CTO), espera você", "Limites", "Blocos", "Aparência"]);
+  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Central", "Esperando você", "Times", "Mapa", "Novo líder", "loja (CTO), esperando você", "Limites", "Blocos", "Aparência"]);
   await clicar("Limites");
   expect(abas()).toContain("Limites");
   await comTeclado("Abrir o menu");
@@ -320,7 +319,7 @@ test("numa janela estreita, o menu é a faixa, sem mudar o que está guardado, e
   menu().getByRole("searchbox").focus();
   await mudar(true);
   // O campo saiu da vista, e a busca com ele.
-  expect(times()).toEqual(["loja, CTO, espera você, 1 retorno novo"]);
+  expect(times()).toEqual(["loja, CTO, esperando você, 1 retorno novo"]);
   expect(menu().queryByRole("button", { name: /o menu$/ })).toBeNull();
   expect(screen.getByRole("navigation", { name: "Menu" }).contains(document.activeElement)).toBe(true);
   await mudar(false);
@@ -347,7 +346,7 @@ test("o que chega não abre um time, não troca ninguém de lugar e não tira o 
   const { emitir } = await montar({ terminais: [cto, cmo], runs: [doLogin] });
   botao(/^loja/).focus();
   await emitir("terminais", [cto, { ...cmo, status: "blocked", status_kind: "permission" }]);
-  expect(times()).toEqual(["loja, CTO, parado", "padaria, CMO, espera você"]);
+  expect(times()).toEqual(["loja, CTO, parado", "padaria, CMO, esperando você"]);
   expect(botao("Tarefas: padaria (CMO)").getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(botao(/^loja/));
   // Quem estava com o foco sumiu: ele fica no vizinho, e não no começo da janela.
@@ -473,4 +472,27 @@ test("com os líderes voltando, o motivo é um só embaixo da árvore, e vale pa
     const b = botao(`Abrir CTO: ${p}`);
     expect([b.getAttribute("aria-disabled"), document.getElementById(b.getAttribute("aria-describedby")!)?.textContent]).toEqual(["true", "Espere os líderes voltarem."]);
   }
+});
+
+test("o time diz o mesmo no menu e em Times, com a tarefa rodando e com o pedido deixado para depois", async () => {
+  const login = { ...pronta, run: "login", grupo: "login", objetivo: "Arrumar o login", dir: "C:/projetos/loja/login", roles: [papel("front")] };
+  const { emitir } = await montar({ terminais: [cto, front({ status: "working", status_msg: null })], runs: [login], salvo: tresBlocos() });
+  const emTimes = () => screen.getByRole("region", { name: "loja (CTO)" }).querySelector(".do-lider .menor")!.textContent;
+  expect([botao(/^loja/).textContent, emTimes()]).toEqual([expect.stringContaining("trabalhando"), expect.stringMatching(/^trabalhando/)]);
+  await emitir("terminais", [cto, front()]);
+  expect([botao(/^loja/).textContent, emTimes()]).toEqual([expect.stringContaining("esperando você"), expect.stringMatching(/^esperando você/)]);
+  await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: /^Responder depois/ })[0]); });
+  expect([botao(/^loja/).textContent, emTimes()]).toEqual([expect.stringContaining("parado"), expect.stringMatching(/^parado/)]);
+  await clicar("Foco");
+  expect(arvore()?.textContent ?? "").not.toContain("loja");
+  // O que o líder tem de seu continua escrito em Times.
+  await emitir("terminais", [front({ parent: null })]);
+  expect(emTimes()).toMatch(/^parado, líder fechado|^líder fechado/);
+});
+
+test("sem conexão, o menu diz que o estado é o último que se sabia", async () => {
+  const { emitir } = await montar(), DIZ = "O estado dos agentes é o último que se sabia.";
+  expect(menu().queryByText(DIZ)).toBeNull();
+  await emitir("conexao", { ok: false, erro: "caiu" });
+  expect(menu().getByText(DIZ)).toBeTruthy();
 });

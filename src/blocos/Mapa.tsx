@@ -24,7 +24,7 @@ const SEM_TIME = "Time não identificado";
 
 function Situacao({ estado, motivo, desde }: Linha) {
   const { agora } = useDux();
-  if (estado === "esperando você") return "espera você";
+  if (estado === "esperando você") return estado;
   const diz = motivo ?? (desde !== undefined && ha(agora - desde));
   return diz ? <><span className="so-leitor">{estado}, </span>{diz}</> : estado;
 }

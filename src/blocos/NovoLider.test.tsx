@@ -75,6 +75,16 @@ describe("cada linha diz o que vai acontecer", () => {
     ]);
   });
 
+  test("um team.md que não deu para ler: diz isso, com o motivo, e não abre, nem pelo projeto que o contém", async () => {
+    const MOTIVO = "O arquivo não é texto.", falhou = (pasta: string): Equipe => ({ pasta, existe: true, time: null, erro: MOTIVO });
+    await montar({ terminais: [cto], equipes: [falhou(LOJA), falhou(JARDIM), equipe(HORTA, DEV), falhou(`${HORTA}/marketing`)] });
+    await abrirCaixa();
+    expect(linhas()).toEqual(["loja: CTO aberto [Abrir terminal]", "jardim: não consegui ler o time []", "horta: time montado [Abrir CTO]", "horta/marketing: não consegui ler o time []", "Outra pasta:  [Escolher]"]);
+    expect(caixa().getAllByText("não consegui ler o time").map((e) => e.title)).toEqual([MOTIVO, MOTIVO]);
+    await frente(/^CMO/);
+    expect(linhas().slice(1, 3)).toEqual(["jardim: não consegui ler o time []", "horta: não consegui ler o time []"]);
+  });
+
   test("CMO: na subpasta de quem já tem outro time, e na pasta de quem não tem", async () => {
     const nucleo = await montar({ equipes: [equipe(LOJA, DEV), equipe(`${LOJA}/marketing`, MKT), equipe(JARDIM, DEV), equipe(HORTA)] });
     await abrirCaixa();
@@ -227,6 +237,28 @@ describe("abrir", () => {
     busca.focus();
     await dar(aberto());
     expect([document.activeElement, abas().includes("Terminal: cto-jardim")]).toEqual([busca, false]);
+  });
+
+  test("com a caixa aberta, se a pessoa já foi a outro lugar dela, o terminal não abre sozinho; se o próprio botão sumiu, abre", async () => {
+    const primeiro = adiada<LiderAberto>();
+    const { emitir, respostas } = await montar({ abrir_lider: primeiro.responder });
+    await abrirCaixa();
+    botao("Abrir CTO: jardim").focus();
+    await clicar("Abrir CTO: jardim");
+    caixa().getByRole("radio", { name: /^CMO/ }).focus();
+    await primeiro.dar(aberto());
+    expect(abas()).not.toContain("Terminal: cto-jardim");
+    expect(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Abrir terminal: CTO de jardim" })).toBeTruthy();
+
+    const segundo = adiada<LiderAberto>();
+    respostas.abrir_lider = segundo.responder;
+    await abrirCaixa();
+    botao("Abrir CTO: horta").focus();
+    await clicar("Abrir CTO: horta");
+    await emitir("terminais", [cto, terminal({ address: "t9", name: "cto-horta", template: "cto", status: "idle", cwd: HORTA })]);
+    expect(caixa().queryByRole("button", { name: "Abrir CTO: horta" })).toBeNull();
+    await segundo.dar(aberto({ nome: "cto-horta" }));
+    expect(abas()).toContain("Terminal: cto-horta");
   });
 
   test("com um abrindo, o motivo dos outros está à vista uma vez só; e Abrindo… fica na linha dele em qualquer frente, como a falha", async () => {
@@ -387,6 +419,22 @@ describe("Outra pasta", () => {
 });
 
 describe("o foco e o que ficou escrito", () => {
+  test("o nome da frente sobrevive a fechar a caixa, e sai com o líder que abriu", async () => {
+    await montar();
+    await abrirCaixa();
+    await frente(/^Outra/);
+    await escrever(NOME, "Vendas");
+    await clicar("Fechar: Novo líder");
+    await abrirCaixa();
+    await frente(/^Outra/);
+    expect(campo(NOME).value).toBe("Vendas");
+    await clicar("Abrir líder de Vendas: horta");
+    fechada();
+    await abrirCaixa();
+    await frente(/^Outra/);
+    expect(campo(NOME).value).toBe("");
+  });
+
   test("começa na frente marcada; Esc e Fechar o devolvem ao botão que abriu, e a tarefa sobrevive", async () => {
     await montar();
     await abrirCaixa();

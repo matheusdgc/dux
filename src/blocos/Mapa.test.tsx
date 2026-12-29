@@ -70,7 +70,7 @@ describe("a faixa", () => {
     expect(etapas()).toEqual([
       "Produto: PO, parado",
       "Construção: Back, entregou / FrontTrocar a vitrinetrabalhando, há 12 min",
-      "Revisão: QABusca de produtosespera você / Segurança, parado",
+      "Revisão: QABusca de produtosesperando você / Segurança, parado",
     ]);
     expect(daFaixa().map((e) => e.dataset.estado)).toEqual(["parado", "trabalhando", "esperando você"]);
   });
@@ -110,6 +110,16 @@ describe("a faixa", () => {
     expect(document.querySelector(".terminal .cabecalho span")!.textContent).toBe("loja (CTO)");
     await noMenu(/^Times(?!, grupo)/);
     expect(screen.getByRole("heading", { name: "loja (CTO)" })).toBeTruthy();
+  });
+
+  test("o pedido do líder que ficou para depois não faz a faixa dizer que ele espera", async () => {
+    await montar({ terminais: [cto({ status: "blocked", status_kind: "permission", status_msg: "Bash: npm test", status_ms: AGORA - 60_000 })] });
+    const doLider = () => faixa("loja (CTO)").getByText(/./, { selector: ".nome-time > .estado" }).textContent;
+    expect(doLider()).toBe("esperando você");
+    await noMenu(/^Esperando você/);
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: /^Responder depois/ })[0]); });
+    await noMenu("Mapa");
+    expect(doLider()).toBe("parado");
   });
 
   test("o estado do líder vem com a palavra líder, que não se repete em líder fechado", async () => {
@@ -240,7 +250,7 @@ describe("os cliques", () => {
     await noMenu(/^Times(?!, grupo)/);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Responder depois/ })); });
     await noMenu("Mapa");
-    expect(etapas()[2]).toContain("espera você");
+    expect(etapas()[2]).toContain("esperando você");
     await clicar("Abrir terminal: QA, Busca de produtos, loja (CTO)");
     expect(abertas()).toContain("Terminal: QA, Busca de produtos");
   });
@@ -276,7 +286,7 @@ describe("Mostrar parados", () => {
       "Produto: 1 parado",
       "Design: 2 parados",
       "Construção: Back, entregou / FrontTrocar a vitrinetrabalhando, há 12 min",
-      "Revisão: QABusca de produtosespera você",
+      "Revisão: QABusca de produtosesperando você",
     ]);
     expect(de("salvar_aparencia")).toEqual([{ aparencia: { ...SEM_MODELOS, mapaParados: false } }]);
   });
@@ -303,7 +313,7 @@ describe("os avisos", () => {
     let chegar!: (lido: unknown) => void;
     await montar({ ...cena, papeis: () => new Promise((r) => { chegar = r; }) });
     expect(texto()).toContain(LENDO);
-    expect(etapas()).toEqual(["Construção: Back, entregou / FrontTrocar a vitrinetrabalhando, há 12 min", "Revisão: QABusca de produtosespera você"]);
+    expect(etapas()).toEqual(["Construção: Back, entregou / FrontTrocar a vitrinetrabalhando, há 12 min", "Revisão: QABusca de produtosesperando você"]);
     await act(async () => chegar(papeisLidos([TIME])));
     expect(texto()).not.toContain(LENDO);
     expect(etapas()).toHaveLength(3);

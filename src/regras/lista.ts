@@ -3,7 +3,8 @@ import type { Terminal } from "../tipos";
 import type { ItemEspera } from "./espera";
 import { isCto, roleLabel } from "./painel";
 import { faseDoPapel, papeisDe } from "./papeis";
-import { vivosDoRun, type ContextoTarefa } from "./tarefas";
+import { estadoSemLider } from "./projetos";
+import { estadoVivo, vivosDoRun, type ContextoTarefa } from "./tarefas";
 import { nomeDoRun, runDaSegurada, timeDoLider, type CartaoTime, type Time } from "./times";
 
 export interface Linha {
@@ -60,6 +61,18 @@ export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEs
     }),
     soltos,
   };
+}
+
+const RODANDO = ["Rodando", "Refazendo", "Em revisão"];
+
+/** O estado de um time, no menu e em Times. O pedido que ficou para depois não conta. */
+export function estadoDoTime({ time: t, linhas }: GrupoDaLista, ctx: ContextoTarefa): string {
+  const doLider = t.lider && !ctx.adiados?.has(t.lider.address) ? estadoVivo(t.lider, ctx.esperando) : "parado";
+  if (doLider === "esperando você" || linhas.some((l) => !l.paraDepois && l.cartao?.situacao.estado === "Esperando você")) return "esperando você";
+  const semAgente = t.lider && ctx.semAgente?.get(t.lider.address);
+  if (semAgente) return semAgente;
+  if (doLider === "trabalhando" || t.cartoes.some((c) => RODANDO.includes(c.situacao.estado))) return "trabalhando";
+  return t.lider ? "parado" : estadoSemLider(t);
 }
 
 /** O nome de uma linha. O do pedido de um líder não diz de quem é: a linha está no time dele. */

@@ -75,7 +75,7 @@ interface Dono {
 const terminou = ({ situacao: { estado } }: CartaoTime) => estado === "Entregue" || estado === "Falhou";
 
 /** Uma tarefa ou o próprio líder espera a pessoa. `esperando`: o de `ContextoTarefa`. */
-export const timeEspera = ({ lider, cartoes }: Pick<Time, "lider" | "cartoes">, esperando: Set<string>) =>
+const timeEspera = ({ lider, cartoes }: Pick<Time, "lider" | "cartoes">, esperando: Set<string>) =>
   cartoes.some((c) => c.situacao.estado === "Esperando você") || (!!lider && estadoVivo(lider, esperando) === "esperando você");
 
 /** O nome de uma tarefa na tela. */

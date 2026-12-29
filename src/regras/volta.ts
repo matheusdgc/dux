@@ -7,8 +7,11 @@ export type SemAgente = "voltando…" | "abrindo…" | "não voltou";
 /** Quanto um agente pode levar para abrir. */
 const ABRE = 2 * 60_000;
 
-/** O Dux está trazendo os líderes, ou eles ainda têm prazo. `null`: o núcleo ainda não disse. */
-export const voltando = (volta: Volta | null, agora: number): boolean => !volta || volta.rodando || agora < volta.ate_ms;
+/** O maior prazo que o núcleo dá. */
+const PRAZO = 3 * 60_000;
+
+/** O Dux está trazendo os líderes, ou eles ainda têm prazo; um maior que o do núcleo é de antes de acertarem o relógio. `null`: o núcleo ainda não disse. */
+export const voltando = (volta: Volta | null, agora: number): boolean => !volta || volta.rodando || (agora < volta.ate_ms && volta.ate_ms - agora <= PRAZO);
 
 /**
  * Endereço → estado, só dos líderes vivos, sem `status` e fora de `esperando`. `agora` em ms.

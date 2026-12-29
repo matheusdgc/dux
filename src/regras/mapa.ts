@@ -284,7 +284,7 @@ export function mapa(d: Dados): Mapa {
     return {
       chave, nome, lider, etapas, pasta: e.pedido.pasta,
       terminal: repetido ? lider && (lider.name ?? lider.address) : undefined,
-      estado: lider ? estadoLider(lider, ctx) : "líder fechado",
+      estado: !lider ? "líder fechado" : ctx.adiados?.has(lider.address) ? "parado" : estadoLider(lider, ctx),
       pedido: pedidoEm(itens, lider?.address),
       avulsos,
       resumo: resumir([...etapas.flatMap((x) => x.papeis), ...avulsos], lido, e.espera),

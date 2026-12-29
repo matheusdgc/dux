@@ -169,6 +169,17 @@ describe("na Central", () => {
     expect([caixa(central, /^loja/).checked, preso(enviar)]).toEqual([true, false]);
   });
 
+  test("mexer em outra caixa não apaga a marca de quem ainda volta", async () => {
+    const { emitir } = await montar({ terminais: [loja(), padaria], para: [marca(loja())], volta: RODANDO });
+    const central = await abrir("Central"), marcas = () => [/^loja/, /^padaria/].map((n) => caixa(central, n).checked);
+    for (const depois of [true, false]) {
+      await act(async () => { fireEvent.click(caixa(central, /^padaria/)); });
+      expect(marcas()).toEqual([false, depois]);
+    }
+    await emitir("terminais", [pronta, padaria]);
+    expect(marcas()).toEqual([true, false]);
+  });
+
   test("num cartão, a mensagem e o Tentar de novo esperam o líder, com o estado escrito", async () => {
     const { de, emitir } = await montar({ terminais: [loja({ created_ms: 1 })], lista: [pedido({ destinos: [destino("p3x9")], mensagens: [mensagem(1, AGORA, ["p3x9"], { estado: "recusado", motivo: "O líder está ocupado." })] })] });
     const central = await abrir("Central"), tentar = central.getByRole("button", { name: /^Tentar de novo/ });

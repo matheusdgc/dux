@@ -60,8 +60,15 @@ export const naoAbriu = ({ lider, motivo }: Resultado) => `O ${sujeito(lider)} n
 
 const NENHUMA: Equipe[] = [];
 
-/** Onde o terminal que acabou de abrir tomaria o lugar de quem já faz outra coisa. */
-const ocupada = () => !!document.querySelector("dialog[open]") || !!document.activeElement?.matches("textarea, input:not([type=checkbox], [type=radio])");
+/** Diz se o foco ainda está onde a pessoa clicou: longe dali, o terminal que acabou de abrir tomaria o lugar dela. */
+function deOndeEsta() {
+  const botao = document.activeElement, bloco = botao?.closest(".bloco, nav");
+  return () => {
+    const agora = document.activeElement as HTMLElement | null;
+    // O botão some se o líder aparece antes da resposta, e `useFocoQueFica` leva o foco a um item, nunca a um controle.
+    return botao?.isConnected ? agora === botao : agora === document.body || (!!bloco?.contains(agora) && agora!.tabIndex < 0);
+  };
+}
 
 export function AbrirLiderProvider({ children }: { children: ReactNode }) {
   const { conhecidos, terminais, conexao, volta, agora } = useDux();
@@ -108,16 +115,15 @@ export function AbrirLiderProvider({ children }: { children: ReactNode }) {
     const mandado = { chave: chaveDoAlvo(alvo), projeto: norm(parent ?? folder), lider: `${quem(kind, front)} de ${de}` };
     setAbrindo(mandado);
     setResultado(undefined);
-    const caixa = document.querySelector<HTMLDialogElement>("dialog[open]");
+    const caixa = document.querySelector<HTMLDialogElement>("dialog[open]"), noLugar = deOndeEsta();
     const { stem, prompt } = leaderStart(kind, folder, tarefa.trim(), front, parent);
     // Quem fechou a caixa já faz outra coisa.
     const saiu = () => !!caixa && !caixa.open;
     const pedido: NovoLider = { pasta: parent ?? folder, sub: parent ? folder.split("/").pop()! : null, tipo: kind as NovoLider["tipo"], frente: front, nome: stem, mensagem: prompt };
     try {
       const { terminal, nome, created_ms, ja_aberto } = await invoke<LiderAberto>("abrir_lider", { pedido });
-      const fica = saiu(), naoFoi = ja_aberto && !!tarefa.trim();
+      const mostra = !saiu() && noLugar(), naoFoi = ja_aberto && !!tarefa.trim();
       caixa?.close();
-      const mostra = !fica && !ocupada();
       if (mostra) abrirBloco("terminal", { terminal, nome, created_ms });
       if (!mostra || naoFoi) {
         const recado = naoFoi ? `O ${sujeito(mandado.lider)} já estava aberto. A primeira tarefa não foi enviada.` : `${sujeito(mandado.lider).replace(/^l/, "L")} aberto`;

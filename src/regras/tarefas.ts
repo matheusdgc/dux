@@ -12,6 +12,8 @@ export interface ContextoTarefa {
    * faria "Responder depois" mudar o estado da tarefa.
    */
   esperando: Set<string>;
+  /** Os endereços de quem, entre eles, a pessoa deixou para depois. */
+  adiados?: Set<string>;
   pendentes: Pendente[];
   /** Ver `nomeDoModelo`. */
   uso?: unknown;

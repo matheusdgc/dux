@@ -5,13 +5,12 @@ import { flushSync } from "react-dom";
 import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
-import { listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
+import { estadoDoTime, listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
 import { norm } from "../regras/painel";
 import { alvoDoTime, estadoSemLider } from "../regras/projetos";
-import { estadoLider } from "../regras/tarefas";
 import { listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider } from "./comum";
+import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { AbrirLider, Andamento } from "./NovoLider";
@@ -117,6 +116,9 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
   const { chave, nome, projeto, pasta, lider, vaga, cartoes } = time;
   const { ctx } = useDux();
   const { equipes } = useAbrirLider();
+  const estado = estadoDoTime({ time, linhas }, ctx), semAgente = lider && ctx.semAgente?.get(lider.address);
+  // O líder de um time que trabalha ou espera a pessoa pode estar fechado, ou ainda voltar.
+  const doLider = lider ? semAgente && `líder ${semAgente}` : estadoSemLider(time);
   const { abrirBloco } = useArranjo();
   const id = useId(), alvo = vaga && alvoDoTime(vaga, equipes);
   const lista = (linhas: Linha[]) => <ul>{linhas.map((l) => <LinhaDaLista key={l.chave} linha={l} atual={l.chave === atual} escolher={escolher} />)}</ul>;
@@ -128,7 +130,7 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
         <h2 id={id}>{nome}</h2>
       </div>
       <div className="do-lider">
-        <p className="menor"><EstadoDoLider texto={lider ? estadoLider(lider, ctx) : estadoSemLider(time)} />{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
+        <p className="menor"><EstadoDoLider texto={estado} />{doLider && estado !== (semAgente ?? doLider) && <span>, {doLider}</span>}{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
         {lider && <TrazerLider lider={lider} de={nome} />}
         {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
         {alvo && <><AbrirLider alvo={alvo} de={projeto} /><Andamento alvo={alvo} /></>}
@@ -253,7 +255,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
             {nomeTirado && <p>{nomeTirado} saiu da lista. <Botao nome="Desfazer" de={nomeTirado} aoClicar={() => mudarLista("devolver_projeto", tirada)} /></p>}
           </div>
           {erroTarefas && lista && <p>As tarefas abaixo são da última leitura que deu certo.</p>}
-          {conexao?.ok === false && lista && <p>O estado dos agentes é o último que se sabia.</p>}
+          {conexao?.ok === false && lista && <p>{ULTIMO_ESTADO}</p>}
           {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
           {lista?.every((t) => !t.lider && !t.cartoes.length) && completo && (
             runs?.length ? <p>Nada novo desde a última visita.</p>

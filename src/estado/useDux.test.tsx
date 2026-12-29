@@ -190,7 +190,7 @@ test("Responder depois tira da tela na hora, mas não do ctx das tarefas", async
   await act(() => dux.responderDepois(dux.itens[0]));
   expect(nucleo.de("responder_depois")).toEqual([{ chave: "t2", numero: vez }]);
   expect(chaves()).toEqual([]);
-  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000, perguntas: new Map(), semAgente: new Map() });
+  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), adiados: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000, perguntas: new Map(), semAgente: new Map() });
   // O mesmo status_ms com outro texto é outro pedido.
   await nucleo.emitir("terminais", [front({ status: "blocked", status_msg: "answer: E agora?", status_ms: 5 })]);
   expect(chaves()).toEqual(["t2"]);

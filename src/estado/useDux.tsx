@@ -380,11 +380,12 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const lideres = lideresComNome(dados.runs ?? [], all, pastas);
     const lista = (terminais: Terminal[], adiados: Record<string, number>) =>
       esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso, lideres, pastas);
-    const semAdiar = lista(all, {});
+    const semAdiar = lista(all, {}), comAdiar = lista(all, depois);
+    const ficou = semAdiar.filter(({ chave }) => !comAdiar.some((i) => i.chave === chave));
     const comPedido = new Set(semAdiar.flatMap((i) => i.terminal?.address ?? []));
     const retomando = new Set(all.filter((t) => voltas[idDoLider(t)] === true).map((t) => t.address));
     const ctx: ContextoTarefa = {
-      esperando: comPedido, semAgente: semAgente(all, comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
+      esperando: comPedido, adiados: new Set(ficou.flatMap((i) => i.terminal?.address ?? [])), semAgente: semAgente(all, comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
       perguntas: perguntasDosPedidos(semAdiar),
     };
     const abertas = (dados.runs ?? []).filter((r) => !r.archived);
@@ -395,17 +396,17 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       const [ultimo] = retornos([r], desde, ctx.agora), em = ultimo?.em ?? 0;
       return (ultimo?.novo || visto.emAndamento.includes(r.dir)) && !(lidas[r.dir] >= em) ? [[r.dir, em]] : [];
     }));
-    const visiveis = dados.conexao?.ok === false ? [] : all;
-    const itens = lista(visiveis, depois);
+    // Uma tarefa segurada se responde sem o Herdr.
+    const aVista = (itens: ItemEspera[]) => (dados.conexao?.ok === false ? itens.filter((i) => !i.terminal) : itens);
     return {
       ...dados,
       agora,
       travados,
-      itens,
+      itens: aVista(comAdiar),
       projetos,
       pastas,
       lideres,
-      adiados: lista(visiveis, {}).filter(({ chave }) => !itens.some((i) => i.chave === chave)),
+      adiados: aVista(ficou),
       ctx,
       responderDepois,
       trazerDeVolta,
