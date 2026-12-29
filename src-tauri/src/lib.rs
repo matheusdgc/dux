@@ -2,6 +2,7 @@ pub mod atualizacao;
 pub mod comandos;
 pub mod dados;
 pub mod hc;
+pub mod lider;
 pub mod painel;
 pub mod processo;
 pub mod volta;
@@ -39,6 +40,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config = app.path().config_dir()?;
             let dados = pasta_dux(|v| std::env::var_os(v), config.clone());
@@ -88,6 +90,9 @@ pub fn run() {
             comandos::responder_depois,
             comandos::trazer_de_volta,
             comandos::retomar_lider,
+            comandos::equipes,
+            comandos::escolher_pasta,
+            comandos::abrir_lider,
             comandos::ler_relatorio,
             comandos::papeis_dos_times,
             comandos::mudar_fila,

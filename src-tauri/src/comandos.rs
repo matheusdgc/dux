@@ -12,6 +12,8 @@ use serde_json::Value;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::webview::Color;
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
@@ -19,12 +21,13 @@ use crate::dados::fila::{self, Mudanca};
 use crate::dados::modelos::{self, Conferidos};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
 use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
-use crate::dados::projetos::devolver;
+use crate::dados::projetos::{devolver, norm};
 use crate::dados::scripts::{self, Escolha};
 use crate::dados::{agora, agora_ms, pasta_core};
 use crate::hc::ligacao::{Pedido, Resposta};
 use crate::hc::sessao::{Alvo, Fim, Sessoes};
 use crate::hc::terminais::Terminal;
+use crate::lider::{self, Equipe, LiderAberto, NovoLider};
 use crate::painel::{EstadoAtual, Laco, Painel};
 
 /// Quanto um `Adiado` espera parado antes de ir para o disco.
@@ -366,6 +369,48 @@ pub async fn retomar_lider(
 ) -> Result<(), String> {
     let script = scripts::herdr_retomar();
     painel.retomar_lider(&script, &terminal, created_ms).await
+}
+
+/// Os projetos conhecidos, com o time de cada um. Leva até 5 s se um disco não responde.
+#[tauri::command]
+pub async fn equipes(guarda: State<'_, Guarda>) -> Result<Vec<Equipe>, String> {
+    Ok(lider::equipes(guarda.estado().projetos).await)
+}
+
+/// A janela do sistema para escolher uma pasta, que entra nos projetos conhecidos. `None` se a pessoa desistiu.
+#[tauri::command]
+pub async fn escolher_pasta(
+    app: AppHandle,
+    janela: WebviewWindow,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+) -> Result<Option<String>, String> {
+    let (escolheu, escolhida) = oneshot::channel();
+    let dialogo = app.dialog().file().set_parent(&janela);
+    let dialogo = dialogo.set_title("Escolha a pasta do projeto");
+    dialogo.pick_folder(|pasta| _ = escolheu.send(pasta));
+    let Some(pasta) = escolhida.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let pasta = pasta.into_path().map_err(|e| e.to_string())?;
+    let sem_texto = |_| "O Dux não consegue usar uma pasta com este nome.";
+    let pasta = pasta.into_os_string().into_string().map_err(sem_texto)?;
+    painel.mudar_projetos(&guarda, &emissor(&app), |e| devolver(e, &pasta))?;
+    // Ela pode já estar na lista escrita de outro jeito, e é por esse que a tela a acha.
+    let mut projetos = guarda.estado().projetos.into_iter();
+    Ok(projetos.find(|p| norm(p) == norm(&pasta)))
+}
+
+/// Abre um líder: a tela só chama a partir de um clique. Leva até uns 40 s. `ja_aberto`: já havia um daquela
+/// frente ali, e é ele que volta.
+#[tauri::command]
+pub async fn abrir_lider(
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    pedido: NovoLider,
+) -> Result<LiderAberto, String> {
+    let core = pasta_core(|v| std::env::var_os(v), None).unwrap_or_default();
+    painel.abrir_lider(&guarda, &core, pedido).await
 }
 
 /// Tira o projeto da lista: só com um clique, e só um sem líder vivo. Nada muda no disco dele nem nos agentes.

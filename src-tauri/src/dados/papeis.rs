@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout_at};
 
-pub(super) const LIMITE: Duration = Duration::from_secs(5);
+pub(crate) const LIMITE: Duration = Duration::from_secs(5);
 /// De cada arquivo só interessa o cabeçalho.
 const LIMITE_ARQUIVO: u64 = 8 * 1024;
 /// Quantos papéis por pasta.
@@ -85,15 +85,15 @@ type EmCurso<T> = (Instant, watch::Receiver<Option<T>>);
 
 /// As leituras em curso, uma por pasta, cada uma na sua thread. Um disco de rede que caiu pode prender a
 /// dele para sempre: enquanto ela não voltar, quem pede a mesma pasta fica com ela, e não prende outra.
-struct Leituras<T>(Mutex<BTreeMap<String, EmCurso<T>>>);
+pub(crate) struct Leituras<T>(Mutex<BTreeMap<String, EmCurso<T>>>);
 
 impl<T: Clone + Send + Sync + 'static> Leituras<T> {
-    const fn novas() -> Leituras<T> {
+    pub(crate) const fn novas() -> Leituras<T> {
         Leituras(Mutex::new(BTreeMap::new()))
     }
 
     /// Começa antes do primeiro `await`: as pedidas juntas correm juntas. `None` se o prazo passou.
-    fn comecar<L: FnOnce(&Path) -> T + Send + 'static>(
+    pub(crate) fn comecar<L: FnOnce(&Path) -> T + Send + 'static>(
         &self,
         pasta: &str,
         ler: L,
@@ -227,7 +227,7 @@ pub(super) fn a_dos_globais(pastas: &[PathBuf]) -> &Path {
     pastas.iter().find(|p| p.is_dir()).unwrap_or(&pastas[0])
 }
 
-pub(super) fn existe(pasta: &Path) -> bool {
+pub(crate) fn existe(pasta: &Path) -> bool {
     pasta.is_absolute() && pasta.is_dir()
 }
 
@@ -364,7 +364,7 @@ fn cortar(nome: &str) -> String {
     nome.chars().take(LIMITE_NOME).collect()
 }
 
-pub(super) fn ler_comeco(caminho: &Path) -> io::Result<String> {
+pub(crate) fn ler_comeco(caminho: &Path) -> io::Result<String> {
     let mut bytes = Vec::new();
     let mut comeco = File::open(caminho)?.take(LIMITE_ARQUIVO);
     comeco.read_to_end(&mut bytes)?;
@@ -372,7 +372,7 @@ pub(super) fn ler_comeco(caminho: &Path) -> io::Result<String> {
 }
 
 /// Um campo do cabeçalho, que só vale começando na primeira linha. `None` se falta ou está vazio.
-pub(super) fn campo<'a>(texto: &'a str, nome: &str) -> Option<&'a str> {
+pub(crate) fn campo<'a>(texto: &'a str, nome: &str) -> Option<&'a str> {
     let mut linhas = texto.trim_start_matches('\u{feff}').lines();
     if linhas.next() != Some("---") {
         return None;

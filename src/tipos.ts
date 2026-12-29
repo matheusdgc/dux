@@ -64,6 +64,39 @@ export interface Volta {
   erro: string | null;
 }
 
+/** Um projeto conhecido, na resposta de `equipes`. */
+export interface Equipe {
+  pasta: string;
+  /** Falso também se o disco não respondeu. */
+  existe: boolean;
+  /** O texto do `.herdr/team.md`, até 64 KB; `null` sem ele. */
+  time: string | null;
+}
+
+/** O que o `abrir_lider` recebe em `pedido`: do `leaderTarget` e do `leaderStart`. */
+export interface NovoLider {
+  /** A do projeto, uma das conhecidas. */
+  pasta: string;
+  /** O nome da subpasta, se o líder abre numa; `null` se é na do projeto. */
+  sub: string | null;
+  tipo: "cto" | "cmo" | "lider";
+  /** O nome da frente num "lider"; vazio nos outros. */
+  frente: string;
+  /** O `stem`, que começa pelo tipo. */
+  nome: string;
+  mensagem: string;
+}
+
+/** A resposta do `abrir_lider`. */
+export interface LiderAberto {
+  /** O endereço. */
+  terminal: string;
+  nome: string;
+  created_ms: number | null;
+  /** Já havia um daquela frente ali: é ele, e nada foi aberto. */
+  ja_aberto: boolean;
+}
+
 /** O `dux://limites`. `uso` e `pendentes` são os últimos lidos, `null` antes disso; `erro` é o da última leitura. */
 export interface Limites {
   uso: unknown;

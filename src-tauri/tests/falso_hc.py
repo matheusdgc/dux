@@ -1,6 +1,6 @@
 """Um `hc connect` falso para os testes da conexão.
 
-Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json]. Chaves do roteiro (todas opcionais):
+Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json | run ...]. Chaves do roteiro (todas opcionais):
   hello:      o `result` da resposta ao hello (padrão: geração 1 com framed/attach/events)
   sair_apos:  segundos depois do hello até sair sem responder mais nada
   neto:       com sair_apos, deixa um neto vivo por tantos segundos segurando o stdout
@@ -27,6 +27,9 @@ Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json]. Chave
               e no fim o texto "fim"
   cair_com:   sai quando este texto chega num canal que não é o 0
   parar_em:   para de ler a entrada diante de um quadro com mais bytes que isto, e registra `parou`
+  run:        como o `run` responde: {"erro": {"kind", "message"}} recusa; com {"sh": caminho}, o programa pedido
+              roda de verdade antes da resposta; {"espera": s} demora. Com `mudo: "run"`, ele não responde. O
+              terminal aberto chega como evento a quem assinou
   vigia:      porta local em que o connect fica ligado enquanto o processo vive
 Quadros fora do canal 0 vão para o registro (`quadro 9 3 50001800`) e voltam como vieram (eco).
 """
@@ -51,6 +54,31 @@ def registrar(linha):
             arquivo.write(linha + "\n")
 
 
+if sys.argv[2:3] == ["run"]:
+    pedido = sys.argv[3:]
+    registrar("run " + json.dumps(pedido))
+    como = roteiro.get("run") or {}
+    if roteiro.get("mudo") == "run":
+        time.sleep(120)
+    time.sleep(como.get("espera", 0))
+    if "erro" in como:
+        print(json.dumps({"error": como["erro"]}), file=sys.stderr)
+        sys.exit(1)
+    assert pedido[:3] == ["--bg", "--json", "--no-parent"], pedido
+    resto, opcoes = pedido[3:], {"--label": []}
+    while resto[0].startswith("--"):
+        opcao, valor, *resto = resto
+        opcoes[opcao] = opcoes[opcao] + [valor] if opcao == "--label" else valor
+    if "sh" in como:
+        subprocess.run([como["sh"], *resto[1:]], cwd=opcoes["--cwd"], check=True)
+    abertos = roteiro["registro"] + ".abertos"
+    n = len(open(abertos, encoding="utf-8").readlines()) if os.path.exists(abertos) else 0
+    aberto = {"address": f"novo-{n}", "name": opcoes["--name"], "state": "live", "cwd": opcoes["--cwd"],
+              "labels": dict(r.split("=", 1) for r in opcoes["--label"]), "created_ms": 1000 + n}
+    with open(abertos, "a", encoding="utf-8") as arquivo:
+        arquivo.write(json.dumps(aberto) + "\n")
+    print(json.dumps(aberto))
+    sys.exit(0)
 subcomando = " ".join(a for a in sys.argv[2:] if a != "--json") or "connect"
 registrar(subcomando)
 parado = "parado" in roteiro and os.path.exists(roteiro["parado"])
@@ -79,9 +107,29 @@ if "vigia" in roteiro:
     vigia = socket.create_connection(("127.0.0.1", roteiro["vigia"]))
 
 
+escrevendo = threading.Lock()
+
+
 def quadro(canal, tipo, dados, vezes=1):
-    saida.write((struct.pack("<IBI", canal, tipo, len(dados)) + dados) * vezes)
-    saida.flush()
+    with escrevendo:
+        saida.write((struct.pack("<IBI", canal, tipo, len(dados)) + dados) * vezes)
+        saida.flush()
+
+
+def contar_abertos(canal):
+    """Conta a quem assinou cada terminal que um `run` abriu."""
+    lidos = 0
+    while True:
+        if os.path.exists(roteiro["registro"] + ".abertos"):
+            with open(roteiro["registro"] + ".abertos", encoding="utf-8") as arquivo:
+                linhas = [linha for linha in arquivo if linha.endswith("\n")]
+            for n, linha in enumerate(linhas[lidos:], lidos):
+                aberto = json.loads(linha)
+                params = {"seq": 1000 + n, "type": "created", "terminal": aberto["address"], "data": aberto}
+                aviso = {"jsonrpc": "2.0", "method": "event", "params": params}
+                quadro(canal, 0, json.dumps(aviso).encode() + b"\n")
+            lidos = len(linhas)
+        time.sleep(0.05)
 
 
 def ler(n):
@@ -218,5 +266,7 @@ while True:
         else:
             quadro(item[0], item[1], item[2].encode(), *item[3:])
     quadro(0, 0, json.dumps({"jsonrpc": "2.0", "id": pedido["id"], **resposta}).encode())
+    if pedido["method"] == "events.subscribe" and roteiro.get("run") is not None:
+        threading.Thread(target=contar_abertos, args=[resposta["result"]["channel"]], daemon=True).start()
     if roteiro.get("fim_apos") == pedido["method"]:
         sys.exit(0)
