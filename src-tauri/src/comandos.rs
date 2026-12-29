@@ -356,6 +356,18 @@ pub async fn trazer_de_volta(guarda: State<'_, Guarda>, chave: String) -> Result
     })
 }
 
+/// O "Trazer de volta" de um líder que não voltou: a tela só chama a partir de um clique. `Ok` só com o agente à
+/// vista, o que leva até 2 minutos. `created_ms` é o do `Terminal` que a pessoa via.
+#[tauri::command]
+pub async fn retomar_lider(
+    painel: State<'_, Painel>,
+    terminal: String,
+    created_ms: Option<u64>,
+) -> Result<(), String> {
+    let script = scripts::herdr_retomar();
+    painel.retomar_lider(&script, &terminal, created_ms).await
+}
+
 /// Tira o projeto da lista: só com um clique, e só um sem líder vivo. Nada muda no disco dele nem nos agentes.
 #[tauri::command]
 pub async fn tirar_projeto(

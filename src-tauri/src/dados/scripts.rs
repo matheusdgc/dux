@@ -1,7 +1,7 @@
 //! Os scripts do Herdr que dão os dados: `herdr-runs` (tarefas) e `herdr-uso` (limites).
 
 use std::fmt;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -82,6 +82,11 @@ pub fn herdr_runs() -> PathBuf {
 
 pub fn herdr_uso() -> PathBuf {
     caminho("HERDR_USO_CMD", "herdr-uso")
+}
+
+/// O que traz os líderes de volta: ver `volta`.
+pub fn herdr_retomar() -> PathBuf {
+    caminho("HERDR_RETOMAR_CMD", "herdr-retomar")
 }
 
 /// Os modelos que os times podem usar, como o `herdr-models list --json` os dá.
@@ -252,6 +257,14 @@ async fn ler_json(
     serde_json::from_slice(&saida).map_err(|e| ErroScript::Json(e.to_string()))
 }
 
+/// O Python não abriu.
+pub(crate) fn nao_abriu(e: io::Error) -> ErroScript {
+    match e.kind() {
+        ErrorKind::NotFound => ErroScript::NaoEncontrado,
+        _ => ErroScript::NaoAbriu(e.to_string()),
+    }
+}
+
 /// Roda o script e devolve o que ele escreveu no stdout.
 async fn rodar(
     script: &Path,
@@ -273,10 +286,7 @@ async fn rodar(
     let saida = timeout(limite, python.output())
         .await
         .map_err(|_| ErroScript::Tempo)?
-        .map_err(|e| match e.kind() {
-            ErrorKind::NotFound => ErroScript::NaoEncontrado,
-            _ => ErroScript::NaoAbriu(e.to_string()),
-        })?;
+        .map_err(nao_abriu)?;
     if !saida.status.success() {
         return Err(ErroScript::Saida {
             codigo: saida.status.code().unwrap_or(-1),
