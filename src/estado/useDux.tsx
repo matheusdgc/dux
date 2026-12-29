@@ -2,11 +2,11 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { esperando, idDoPedido, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
+import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { cartoesDePedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
-import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
+import { comOutras, estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
 import { deAntes, mesmaVolta, semAgente } from "../regras/volta";
 import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
@@ -88,6 +88,8 @@ export interface Dux extends Dados, AcoesDosPedidos {
   itens: ItemEspera[];
   /** As pastas das tarefas: ver `time`. */
   projetos: string[];
+  /** As de todos os projetos que o Dux conhece, e as dos líderes: ver `times`. */
+  pastas: string[];
   /** Os vivos, com o nome que têm em Times. */
   lideres: Lider[];
   /** Os que ela deixou para depois, enquanto o pedido é o mesmo. */
@@ -203,6 +205,7 @@ function ligar(mudou: (dados: Dados) => void): () => void {
         rememberAgents(runs[0]?.models);
         rememberRoles(runs);
         seguir(dados.terminais ?? []);
+        runs = comOutras(runs);
       }
       publicar({ ...(runs && { runs: runs.filter((r) => !r.fora_do_limite), todosRuns: runs, ausentes, lidoEm: lido_em ?? null }), erroTarefas: erro ?? null });
     },
@@ -373,9 +376,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const pendentes = dados.limites?.pendentes ?? [];
     const travados = new Set(all.filter((t) => naoComecou(t, agora, dados)).map((t) => t.address));
     const projetos = (dados.runs ?? []).filter((r) => !r.archived).map((r) => r.project || r.folder);
-    const lideres = lideresComNome(dados.runs ?? [], all);
+    const pastas = [...dados.conhecidos, ...projetos, ...lideresVivos(all).map(pastaDe)];
+    const lideres = lideresComNome(dados.runs ?? [], all, pastas);
     const lista = (terminais: Terminal[], adiados: Record<string, number>) =>
-      esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso, lideres);
+      esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso, lideres, pastas);
     const semAdiar = lista(all, {});
     const comPedido = new Set(semAdiar.flatMap((i) => i.terminal?.address ?? []));
     const retomando = new Set(all.filter((t) => voltas[idDoLider(t)] === true).map((t) => t.address));
@@ -399,6 +403,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       travados,
       itens,
       projetos,
+      pastas,
       lideres,
       adiados: lista(visiveis, {}).filter(({ chave }) => !itens.some((i) => i.chave === chave)),
       ctx,
@@ -447,8 +452,8 @@ export function useDux(): Dux {
 
 /** Os times, na ordem da tela. Sem os terminais, toda tarefa em andamento pareceria parada, e todo líder, fechado. */
 export function useTimes(): Time[] | null {
-  const { runs, terminais, desde, ctx, emAndamento, tirados } = useDux();
-  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados), [runs, terminais, desde, ctx, emAndamento, tirados]);
+  const { runs, terminais, desde, ctx, emAndamento, tirados, pastas } = useDux();
+  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados, pastas), [runs, terminais, desde, ctx, emAndamento, tirados, pastas]);
 }
 
 /**
@@ -456,9 +461,9 @@ export function useTimes(): Time[] | null {
  * `lugares`: ver `cartoesDePedido`.
  */
 export function useCartoesDePedido(lugares?: Record<string, number>) {
-  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx } = useDux();
+  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lideres, pastas } = useDux();
   return useMemo(() => {
     const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
-    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, lugares);
-  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares]);
+    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, lugares, lideres, pastas);
+  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares, lideres, pastas]);
 }

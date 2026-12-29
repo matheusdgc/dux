@@ -5,7 +5,7 @@ import { useArranjo } from "../blocos/Arranjo";
 import { SEM_CONEXAO } from "../blocos/comum";
 import { lideresVivos, pastaDe } from "../regras/espera";
 import { leaderStart, leaderTarget, norm, type AlvoLider } from "../regras/painel";
-import { comPastaDeCima, comSemLider, semLider } from "../regras/projetos";
+import { comSemLider, semLider } from "../regras/projetos";
 import type { Time } from "../regras/times";
 import { voltando } from "../regras/volta";
 import type { Equipe, LiderAberto, NovoLider, Terminal } from "../tipos";
@@ -147,8 +147,8 @@ export function useAbrirLider(): AbrirLider {
 
 /** Os de `useTimes`, com os que estão montados e sem líder: a lista de Times e a árvore do menu. */
 export function useTimesDaTela(): Time[] | null {
-  const { terminais, tirados } = useDux();
+  const { terminais, tirados, pastas } = useDux();
   const { equipes } = useAbrirLider();
   const times = useTimes();
-  return useMemo(() => times && comPastaDeCima(comSemLider(times, semLider(equipes, terminais ?? [], tirados)), equipes), [times, equipes, terminais, tirados]);
+  return useMemo(() => times && comSemLider(times, semLider(equipes, terminais ?? [], tirados, pastas)), [times, equipes, terminais, tirados, pastas]);
 }

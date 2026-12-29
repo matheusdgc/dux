@@ -84,7 +84,7 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
   const { pendente: p, terminal: t } = item;
   const inicio = desde(item, dux), agora = dux.agora / 1000, uso = dux.limites?.uso;
   const adiado = dux.adiados.includes(item), resposta = dux.respostas[idDoPedido(item)], preso = !!resposta?.preso;
-  const dono = p && donoDaSegurada(p.terminal, dux.runs ?? [], dux.terminais ?? [], dux.ctx);
+  const dono = p && donoDaSegurada(p.terminal, dux.runs ?? [], dux.terminais ?? [], dux.ctx, dux.pastas);
   const time = dono?.time ?? item.time, tarefa = dono?.tarefa ?? nomeDaTarefa(item, dux.runs ?? []);
   const run = p && runDaSegurada(p.terminal, dux.runs ?? []), pasta = t ? pastaDe(t) : run && (run.project || run.folder);
   const de = [item.papel ? `${item.papel}, ${tarefa}` : item.titulo, time].filter(Boolean).join(", ");

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import type { Papel, Run, Terminal } from "../tipos";
-import { cartoes, type ContextoTarefa, desdeUltimaVisita, estadoCartao, estadoPapel, estadoTarefa, vivosDoRun } from "./tarefas";
+import { cartoes, type ContextoTarefa, desdeUltimaVisita, estadoCartao, estadoPapel, comOutras, estadoTarefa, vivosDoRun } from "./tarefas";
 
 // `run()` tem mtime 1000: em 1030 a tarefa é recente, em 2000 está parada.
 const RECENTE = 1030, PARADA = 2000;
@@ -265,6 +265,18 @@ describe("vivosDoRun: duas tarefas de mesmo nome em projetos diferentes", () => 
     expect([acende(daLoja, ctoLoja, ctoPadaria, back, papel), acende(daPadaria, ctoLoja, ctoPadaria, back, papel)]).toEqual([false, true]);
     const emCirculo = { ...back, parent: papel.address };
     expect(acende(daLoja, ctoLoja, ctoPadaria, emCirculo, papel), "sem líder na cadeia").toBe(true);
+  });
+  test("sem um líder aberto que o diga, vale a pasta em que ele roda, se as duas tarefas estão na tela", () => {
+    const [l, p] = comOutras([daLoja, daPadaria]), guardada = comOutras([daLoja, { ...daPadaria, archived: true }])[0];
+    const casos: [string, Partial<Terminal>, boolean[]][] = [
+      ["quem o abriu saiu da lista", { parent: "t99" }, [false, true]],
+      ["ninguém diz quem o abriu", { parent: null }, [false, true]],
+      ["na pasta da loja", { parent: "t99", cwd: "C:/projetos/loja/src" }, [true, false]],
+      ["quem o abriu é o líder da tarefa, que fechou", { parent: "t1", cwd: "C:/worktrees/login" }, [true, true]],
+      ["fora das duas: sem prova", { parent: "t99", cwd: "C:/worktrees/login" }, [true, true]],
+    ];
+    for (const [caso, t, esperado] of casos) expect([acende(l, front(t)), acende(p, front(t))], caso).toEqual(esperado);
+    expect([guardada.outras, acende(guardada, front({ parent: null }))]).toEqual([undefined, true]);
   });
   test("sem prova de que é de outro, acende nas duas", () => {
     const casos: [string, Terminal[]][] = [

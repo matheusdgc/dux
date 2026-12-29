@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { terminal } from "../../tests/exemplos";
 import type { Equipe } from "../tipos";
-import { alvoDoTime, comPastaDeCima, comSemLider, corDoProjeto, nomeNaCaixa, projetosDaCaixa, semLider } from "./projetos";
+import { alvoDoTime, comSemLider, corDoProjeto, nomeNaCaixa, projetosDaCaixa, semLider } from "./projetos";
 import type { Time } from "./times";
 
 const TRES = ["C:/projetos/loja", "C:/projetos/loja/marketing", "C:/projetos/padaria", "C:/projetos/horta"];
@@ -86,12 +86,9 @@ describe("dois projetos com o mesmo nome", () => {
     expect(nomes("C:/a/site", "C:/a/site/marketing", "C:/b/site", "C:/b/site/marketing")).toEqual(["site, em a", "site/marketing, em a", "site, em b", "site/marketing, em b"]);
   });
 
-  test("nos times da tela, com e sem líder; o nome de antes fica guardado, e os outros times não mudam", () => {
-    const [A, B] = ["C:/a/site", "C:/b/site"], daA: Time = { chave: "x", nome: "site (CTO)", projeto: "site", pasta: A, tiravel: false, cartoes: [], vistas: [], lider: { ...cto, cwd: A } };
-    const equipes = [equipe(A, DEV), equipe(B, DEV), equipe(LOJA, DEV)], todos = comSemLider([daA], semLider(equipes, [daA.lider!], {}));
-    const naTela = comPastaDeCima(todos, equipes);
-    expect(naTela.map((t) => [t.projeto, t.nome, t.nomeCurto])).toEqual([["site, em a", "site, em a (CTO)", "site (CTO)"], ["site, em b", "site, em b (CTO)", "site (CTO)"], ["loja", "loja (CTO)", undefined]]);
-    expect(naTela[2]).toBe(todos[2]);
+  test("o time sem líder também, mesmo se o outro não tem um time montado", () => {
+    const daB = (pastas?: string[]) => semLider([equipe("C:/b/site", DEV)], [], {}, pastas).map((s) => s.projeto);
+    expect([daB(), daB(["C:/a/site", "C:/b/site"])]).toEqual([["site"], ["site, em b"]]);
   });
 });
 
@@ -114,23 +111,23 @@ describe("onde o líder de um time abre", () => {
 
 describe("os times da tela com os que estão sem líder", () => {
   const sem = (pasta: string, time: string) => semLider([equipe(pasta, time)], [], {});
-  const time = (t: Partial<Time> = {}): Time => ({ chave: "c:/projetos/loja|CTO", nome: "loja (CTO)", projeto: "loja", pasta: LOJA, tiravel: true, cartoes: [], vistas: [], ...t });
+  const time = (t: Partial<Time> = {}): Time => ({ chave: "c:/projetos/loja|CTO", nome: "loja (CTO)", projeto: "loja", tipo: "CTO", pasta: LOJA, tiravel: true, cartoes: [], vistas: [], ...t });
 
   test("o que já tem grupo ganha a vaga nele; o outro entra no fim", () => {
     const daLoja = time(), [vaga] = sem(LOJA, DEV);
     expect(comSemLider([daLoja], [vaga])).toEqual([{ ...daLoja, vaga }]);
     const [doJardim] = sem(JARDIM, VENDAS);
     expect(comSemLider([daLoja], [doJardim])).toEqual([daLoja, {
-      chave: "c:/projetos/jardim|Vendas", nome: "jardim (Vendas)", projeto: "jardim", pasta: JARDIM, tiravel: true, cartoes: [], vistas: [], vaga: doJardim,
+      chave: "c:/projetos/jardim|Vendas", nome: "jardim (Vendas)", projeto: "jardim", tipo: "Vendas", pasta: JARDIM, tiravel: true, cartoes: [], vistas: [], vaga: doJardim,
     }]);
   });
 
   test("um grupo de quem não se sabe o líder é o do time da pasta, e o de outra frente não", () => {
     const [vaga] = sem(LOJA, DEV);
-    expect(comSemLider([time({ nome: "loja" })], [vaga]).map((t) => t.vaga)).toEqual([vaga]);
-    expect(comSemLider([time({ nome: "loja (CMO)" })], [vaga]).map((t) => [t.nome, !!t.vaga])).toEqual([["loja (CMO)", false], ["loja (CTO)", true]]);
+    expect(comSemLider([time({ nome: "loja", tipo: null })], [vaga]).map((t) => t.vaga)).toEqual([vaga]);
+    expect(comSemLider([time({ nome: "loja (CMO)", tipo: "CMO" })], [vaga]).map((t) => [t.nome, !!t.vaga])).toEqual([["loja (CMO)", false], ["loja (CTO)", true]]);
     // Uma frente livre cujo nome ninguém gravou.
-    expect(comSemLider([time({ nome: "loja (Líder)" })], sem(LOJA, VENDAS))).toHaveLength(1);
+    expect(comSemLider([time({ nome: "loja (Líder)", tipo: "Líder" })], sem(LOJA, VENDAS))).toHaveLength(1);
   });
 
   test("com as tarefas de um líder que está noutra pasta, o time não aparece duas vezes", () => {
@@ -139,7 +136,7 @@ describe("os times da tela com os que estão sem líder", () => {
   });
 
   test("com um líder numa subpasta, não dá para tirar o projeto", () => {
-    const daFrente = time({ chave: "x", nome: "loja/marketing (CMO)", projeto: "loja/marketing", pasta: `${LOJA}/marketing`, tiravel: false, lider: cmo });
+    const daFrente = time({ chave: "x", nome: "loja/marketing (CMO)", projeto: "loja/marketing", tipo: "CMO", pasta: `${LOJA}/marketing`, tiravel: false, lider: cmo });
     expect(comSemLider([daFrente], sem(LOJA, DEV))[1].tiravel).toBe(false);
   });
 });

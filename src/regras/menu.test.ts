@@ -4,7 +4,7 @@ import type { Pendente, Run, Terminal } from "../tipos";
 import { esperando } from "./espera";
 import { listaDeTimes, nomeDaLinha } from "./lista";
 import { achaTime, arvore, estadoNoMenu, tipoDoLider } from "./menu";
-import { comPastaDeCima, comSemLider, semLider } from "./projetos";
+import { comSemLider, semLider } from "./projetos";
 import { times } from "./times";
 import type { SemAgente } from "./volta";
 
@@ -21,7 +21,7 @@ function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false,
   const itens = esperando(all, seguradas, new Set(), new Map(), new Map(), {});
   const ctx = { esperando: new Set(itens.flatMap((i) => i.terminal?.address ?? [])), pendentes: seguradas, agora: AGORA, semAgente };
   const equipes = comTime.map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time", erro: null }));
-  const lista = comPastaDeCima(comSemLider(times(runs, all, DESDE, ctx), semLider(equipes, all, {})), equipes);
+  const pastas = equipes.map((e) => e.pasta), lista = comSemLider(times(runs, all, DESDE, ctx, [], {}, pastas), semLider(equipes, all, {}, pastas));
   const nos = arvore(listaDeTimes(lista, itens, [], all).grupos, all, ctx, { busca, foco });
   for (const { time, estado } of nos) expect(estado).toBe(estadoNoMenu(time, ctx));
   return nos;

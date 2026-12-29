@@ -33,8 +33,8 @@ const Cortado = ({ quem, texto }: { quem: string; texto: string }) =>
   <p className="cortado retorno"><b>{quem}</b> {corrido(texto.slice(0, 2 * COMECO).split("\n")) || comeco(texto)}</p>;
 
 /** Dois líderes de mesmo nome num cartão se distinguem pelo terminal, como nas caixas de "Para". */
-const nomeDe = ({ destino: { nome, terminal }, lider }: ParteDoLider, partes: ParteDoLider[]) =>
-  (partes.filter((p) => p.destino.nome === nome).length > 1 ? `${nome}, ${lider?.name ?? terminal}` : nome);
+const nomeDe = ({ nome, destino: { terminal }, lider }: ParteDoLider, partes: ParteDoLider[]) =>
+  (partes.filter((p) => p.nome === nome).length > 1 ? `${nome}, ${lider?.name ?? terminal}` : nome);
 
 /** Quem espera a pessoa por causa desta parte: a pergunta com o código dela ou, sem ela, um papel de uma tarefa. */
 function esperaDaParte({ destino, runs }: ParteDoLider, itens: ItemEspera[], terminais: Terminal[]) {
@@ -302,8 +302,8 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
       <div className="botoes">
         {temMais && <Botao nome={aberto ? "Mostrar menos" : "Mostrar tudo"} de={titulo} quieto expandido={aberto} aoClicar={alternar} />}
         <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} quieto aoClicar={() => { setPediu(true); anotar(id, { falando: !falando }); }} />
-        {partes.length === 1 && abertas.map(({ destino, lider }) => (
-          <Botao key={destino.codigo} nome="Terminal" de={`${destino.nome}, ${titulo}`} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
+        {partes.length === 1 && abertas.map(({ destino, nome, lider }) => (
+          <Botao key={destino.codigo} nome="Terminal" de={`${nome}, ${titulo}`} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
         ))}
         <Botao nome={concluido ? "Desfazer" : "Concluir"} de={titulo} escreve quieto aoClicar={concluir} />
       </div>

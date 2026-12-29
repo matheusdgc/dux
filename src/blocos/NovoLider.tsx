@@ -82,7 +82,7 @@ const TAREFA = "novo-lider";
 const OUTRA = "outra-pasta";
 
 export function NovoLider({ aoFechar }: { aoFechar(): void }) {
-  const { terminais, tirados, ctx } = useDux();
+  const { terminais, tirados, ctx, pastas } = useDux();
   const { abrirBloco } = useArranjo();
   const { equipes, lendo, naoLeu, reler, abrindo, motivo } = useAbrirLider();
   const id = useId();
@@ -116,7 +116,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
       : alvo.wait ? ""
       : deOutra ? `${alvo.folder!.split("/").pop()}/ já é do ${quem(dela.kind, dela.front ?? "")}`
       : montado ? "time montado" : "sem time: ele entrevista você";
-    return { chave: norm(pasta), pasta, nome: nomeNaCaixa(pasta, equipes), alvo, existe, diz };
+    return { chave: norm(pasta), pasta, nome: nomeNaCaixa(pasta, equipes, pastas), alvo, existe, diz };
   });
   const outro = abrindo && linhas.some(({ alvo, existe }) => existe && !alvo.open && chaveDoAlvo(alvo) !== abrindo.chave) && ESPERE;
   const semNome = linhas.some(({ alvo, existe }) => existe && alvo.wait) && "Escreva o nome da frente.";

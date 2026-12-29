@@ -1,6 +1,6 @@
 /** Os pedidos da Central: em que pé está cada um, o que é dele e o que a pessoa ainda não viu. */
 import type { Destino, NovoDestino, PedidoDaCentral, Run, Terminal, Vivo } from "../tipos";
-import { lideresVivos, pastaDe, type ItemEspera } from "./espera";
+import { comACima, lideresVivos, nomeDoTime, pastaDe, type ItemEspera, type Lider } from "./espera";
 import { isCto, leaderKind, norm } from "./painel";
 import { chaveDoCartao, estadoTarefa, type ContextoTarefa, type EstadoTarefa } from "./tarefas";
 
@@ -21,6 +21,8 @@ interface Situacao {
 /** O que um dos líderes tem com um pedido. */
 export interface ParteDoLider extends Situacao {
   destino: Destino;
+  /** O do time dele, como está agora no resto da tela. */
+  nome: string;
   /** O terminal dele agora; sem ele, fechou ou não dá para saber qual é. */
   lider?: Terminal;
   /** As tarefas com o código dele. */
@@ -59,6 +61,13 @@ function liderDe(destino: Destino, { destinos }: PedidoDaCentral, all: Terminal[
   // Outro líder igual que também fechou: não dá para saber qual dos dois voltou.
   const disputado = destinos.some((d, i) => d !== destino && !outros[i] && candidatos(d).includes(unico));
   return mais.length || disputado ? undefined : unico;
+}
+
+/** O nome guardado é o de quando a pessoa escreveu: outro projeto de mesmo nome pode ter chegado depois. `pastas`: ver `times`. */
+function nomeDoDestino({ nome, tipo, pastas: [pasta] }: Destino, lider: Terminal | undefined, lideres: Lider[], pastas: string[]): string {
+  const agora = lideres.find((l) => l.terminal.address === lider?.address)?.nome, fim = ` (${tipo})`;
+  if (agora || !pasta || !nome.endsWith(fim) || nome.includes(", em ")) return agora ?? nome;
+  return nomeDoTime(comACima(nome.slice(0, -fim.length), pasta, pastas), tipo);
 }
 
 /** Uma guardada não tem mais ninguém trabalhando: um terminal com o nome dela é de outra tarefa. */
@@ -113,12 +122,12 @@ function situacaoDaParte(pedido: PedidoDaCentral, codigo: string, lider: Termina
   return tarefas ?? { estado: "Respondido" };
 }
 
-function cartaoDe(pedido: PedidoDaCentral, runs: Run[], all: Terminal[], ctx: ContextoTarefa): CartaoPedido {
+function cartaoDe(pedido: PedidoDaCentral, runs: Run[], all: Terminal[], ctx: ContextoTarefa, lideres: Lider[], pastas: string[]): CartaoPedido {
   const partes = pedido.destinos.map((destino): ParteDoLider => {
     const { codigo } = destino, lider = liderDe(destino, pedido, all);
     const dele = runs.filter((r) => r.pedidos?.includes(codigo));
     const { estado, motivo } = situacaoDaParte(pedido, codigo, lider, dele, all, ctx);
-    return { destino, lider, runs: dele, estado, motivo, pergunta: !!ctx.perguntas?.has(codigo) };
+    return { destino, nome: nomeDoDestino(destino, lider, lideres, pastas), lider, runs: dele, estado, motivo, pergunta: !!ctx.perguntas?.has(codigo) };
   });
   const { estado, motivo } = maisUrgente(partes)!;
   const ate = Math.max(0, ...[...Object.values(pedido.respostas), ...Object.values(pedido.resumos)].map((c) => c.em));
@@ -132,8 +141,8 @@ export const grupoDe = (c: CartaoPedido) => (c.estado === "Esperando você" ? 0 
  * primeiro em cada grupo. Os concluídos: o último concluído primeiro. `runs`: o `todosRuns` do `useDux`.
  * `lugares`: por `id`, o `grupoDe` de quando a pessoa começou a mexer no cartão, para ele não sair do lugar com ela.
  */
-export function cartoesDePedido(pedidos: PedidoDaCentral[], runs: Run[], all: Terminal[], ctx: ContextoTarefa, lugares: Record<string, number> = {}): { abertos: CartaoPedido[]; concluidos: CartaoPedido[] } {
-  const cartoes = pedidos.map((p) => cartaoDe(p, runs, all, ctx));
+export function cartoesDePedido(pedidos: PedidoDaCentral[], runs: Run[], all: Terminal[], ctx: ContextoTarefa, lugares: Record<string, number> = {}, lideres: Lider[] = [], pastas: string[] = []): { abertos: CartaoPedido[]; concluidos: CartaoPedido[] } {
+  const cartoes = pedidos.map((p) => cartaoDe(p, runs, all, ctx, lideres, pastas));
   const grupo = (c: CartaoPedido) => lugares[c.pedido.id] ?? grupoDe(c);
   return {
     abertos: cartoes.filter((c) => c.pedido.concluido === null).sort((a, b) => grupo(a) - grupo(b) || b.pedido.criado - a.pedido.criado),

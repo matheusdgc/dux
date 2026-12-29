@@ -162,7 +162,7 @@ function Itens({ faixa }: { faixa: boolean }) {
                   item={<>
                     <button type="button" data-item title={faixa ? `${nome}, ${estado}` : nome} onClick={() => irAoTime(time.chave)}>
                       <LetraDoProjeto pasta={time.pasta} nome={time.projeto} />
-                      <span className="texto" data-inteiro={time.nomeCurto && true}><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
+                      <span className="texto" data-inteiro={time.projeto.includes(", em ") || undefined}><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
                       <span className="so-leitor">,</span> <span className="embaixo">{terminal && <><span>{terminal}</span>, </>}<Estado texto={estado} /></span>
                       <Contagem n={novos} um="retorno novo" varios="retornos novos" />
                     </button>

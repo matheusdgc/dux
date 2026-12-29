@@ -460,7 +460,8 @@ describe("um time sem líder", () => {
 
   test("dois projetos de mesmo nome dizem a pasta de cima, também no nome do botão", async () => {
     const [A, B] = ["C:/projetos/clienteA/site", "C:/projetos/clienteB/site"];
-    const { de } = await montar({ terminais: [{ ...cto, cwd: A }], equipes: equipes(A, B), abrir_lider: aberto, ler_tela: "" });
+    const { de, emitir } = await montar({ terminais: [{ ...cto, cwd: A }], equipes: equipes(A, B), abrir_lider: aberto, ler_tela: "" });
+    await emitir("projetos", [A, B]);
     expect(times()).toEqual(["site, em clienteA (CTO)", "site, em clienteB (CTO)"]);
     await clicar("Abrir CTO: site, em clienteB");
     expect(de("abrir_lider")).toEqual([{ pedido: expect.objectContaining({ pasta: B, nome: "cto-site" }) }]);

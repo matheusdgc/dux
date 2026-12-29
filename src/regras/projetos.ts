@@ -1,6 +1,6 @@
 /** O que a tela sabe das pastas de projeto. */
 import type { Equipe, Terminal } from "../tipos";
-import { nomeDoProjeto, nomeDoTime } from "./espera";
+import { comACima, nomeDoProjeto, nomeDoTime } from "./espera";
 import { frontOfTeam, LEADERS, leaderTarget, norm, type AlvoLider, type Frente } from "./painel";
 import { dentro } from "./tarefas";
 import { podeTirar, type Time } from "./times";
@@ -32,34 +32,15 @@ export interface SemLider {
 
 const nomeCurto = (pasta: string, equipes: Equipe[]) => nomeDoProjeto(pasta, null, new Set(equipes.map((e) => norm(e.pasta))));
 
-/** "site, em clienteB" se outra de `todas` também se chama "site": sobe até a pasta que as separa. */
-function comACima(nome: string, pasta: string, todas: string[]): string {
-  const partes = pasta.split(/[\\/]/).filter(Boolean), n = nome.split("/").length;
-  const fim = (p: string, k: number) => norm(p).split("/").filter(Boolean).slice(-k).join("/");
-  const repete = (k: number) => todas.some((outra) => norm(outra) !== norm(pasta) && fim(outra, k) === fim(pasta, k));
-  if (partes.length <= n || !repete(n)) return nome;
-  let k = n + 1;
-  while (k < partes.length && repete(k)) k++;
-  return `${nome}, em ${partes.slice(-k, -n).join("/")}`;
-}
+/** `pastas`: ver `times`. */
+export const nomeNaCaixa = (pasta: string, equipes: Equipe[], pastas: string[] = []) => comACima(nomeCurto(pasta, equipes), pasta, [...pastas, ...equipes.map((e) => e.pasta)]);
 
-export const nomeNaCaixa = (pasta: string, equipes: Equipe[]) => comACima(nomeCurto(pasta, equipes), pasta, equipes.map((e) => e.pasta));
-
-/** Os times da tela, com a pasta de cima no nome dos que ficariam iguais. */
-export function comPastaDeCima(times: Time[], equipes: Equipe[]): Time[] {
-  const todas = [...equipes, ...times].map((x) => x.pasta);
-  return times.map((t) => {
-    const projeto = comACima(t.projeto, t.pasta, todas);
-    return projeto === t.projeto ? t : { ...t, projeto, nome: projeto + t.nome.slice(t.projeto.length), nomeCurto: t.nome };
-  });
-}
-
-/** `all`: um líder que não voltou ainda é o do time dele. `tirados`: ver `times`. */
-export function semLider(equipes: Equipe[], all: Terminal[], tirados: Record<string, number>): SemLider[] {
+/** `all`: um líder que não voltou ainda é o do time dele. `tirados` e `pastas`: ver `times`. */
+export function semLider(equipes: Equipe[], all: Terminal[], tirados: Record<string, number>, pastas?: string[]): SemLider[] {
   return equipes.flatMap(({ pasta, time }) => {
     const dela = frontOfTeam(time);
     if (!dela || norm(pasta) in tirados || leaderTarget(all, pasta, dela, dela.kind, dela.front).open) return [];
-    return [{ pasta, projeto: nomeCurto(pasta, equipes), tipo: dela.kind, frente: dela.front ?? "", rotulo: dela.front ?? dela.kind.toUpperCase() }];
+    return [{ pasta, projeto: nomeNaCaixa(pasta, equipes, pastas), tipo: dela.kind, frente: dela.front ?? "", rotulo: dela.front ?? dela.kind.toUpperCase() }];
   });
 }
 
@@ -83,10 +64,9 @@ export function comSemLider(times: Time[], sem: SemLider[]): Time[] {
   for (const vaga of sem) {
     const { pasta, projeto, tipo, rotulo } = vaga;
     const daPasta = times.filter((t) => norm(t.pasta) === norm(pasta));
-    // Sem quem gravasse o líder, o grupo tem só o nome do projeto ou, numa frente livre, "Líder".
-    const nomes = (t: Time) => [nomeDoTime(t.projeto, rotulo), ...(t.lider ? [] : [t.projeto, ...(tipo === "lider" ? [nomeDoTime(t.projeto, LEADERS.lider)] : [])])];
-    const dele = daPasta.find((t) => t.nome === nomes(t)[0]) ?? daPasta.find((t) => nomes(t).includes(t.nome));
-    if (!dele) novos.push({ chave: `${norm(pasta)}|${rotulo}`, nome: nomeDoTime(projeto, rotulo), projeto, pasta, tiravel: podeTirar(pasta, times), cartoes: [], vistas: [], vaga });
+    // Sem quem gravasse o líder, o grupo não tem tipo ou, numa frente livre, tem "Líder".
+    const dele = daPasta.find((t) => t.tipo === rotulo) ?? daPasta.find((t) => !t.lider && (t.tipo === null || (tipo === "lider" && t.tipo === LEADERS.lider)));
+    if (!dele) novos.push({ chave: `${norm(pasta)}|${rotulo}`, nome: nomeDoTime(projeto, rotulo), projeto, tipo: rotulo, pasta, tiravel: podeTirar(pasta, times), cartoes: [], vistas: [], vaga });
     // As tarefas podem ser de um líder que está noutra pasta.
     else if (!dele.lider) vagas.set(dele, vaga);
   }

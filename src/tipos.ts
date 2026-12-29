@@ -236,6 +236,8 @@ export interface Run {
   resumo?: Resumo | null;
   /** Passou do limite de tarefas, e só veio pelo código de um pedido. */
   fora_do_limite?: boolean;
+  /** Do Dux, e não do herdr-runs: ver `comOutras`. */
+  outras?: string[];
 }
 
 /** Um time de que a tela quer os papéis. */

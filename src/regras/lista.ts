@@ -4,7 +4,7 @@ import type { ItemEspera } from "./espera";
 import { isCto, roleLabel } from "./painel";
 import { faseDoPapel, papeisDe } from "./papeis";
 import { vivosDoRun, type ContextoTarefa } from "./tarefas";
-import { nomeDoRun, runDaSegurada, type CartaoTime, type Time } from "./times";
+import { nomeDoRun, runDaSegurada, timeDoLider, type CartaoTime, type Time } from "./times";
 
 export interface Linha {
   /** A do cartão ou, sem ele, `pedido:<chave do item>`. A mesma enquanto a tarefa ou o pedido existir. */
@@ -41,8 +41,7 @@ export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEs
       continue;
     }
     const linha = { chave: `pedido:${item.chave}`, pedidos: [item], paraDepois: paraDepois([item]) };
-    const dele = times.filter((t) => item.terminal && t.lider?.address === item.terminal.address);
-    const time = dele.find((t) => (t.nomeCurto ?? t.nome) === item.time) ?? dele[0];
+    const time = item.terminal && timeDoLider(times, item.terminal);
     if (time) doLider.set(time, [...(doLider.get(time) ?? []), linha]);
     else soltos.push(linha);
   }

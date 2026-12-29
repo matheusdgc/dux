@@ -225,3 +225,17 @@ test("o time de uma tarefa segurada só com a lista inteira: numa cortada, outra
   expect(dono([...muitas(6), ...muitas(3, { archived: true })])).toMatchObject({ tarefa: "Arrumar o login" });
   expect(dono(muitas(7))).toBeUndefined();
 });
+
+describe("dois projetos com o mesmo nome", () => {
+  const [A, B] = ["C:/a/site", "C:\\b\\Site"];
+  const doA = cto({ cwd: A }), doB = cto({ address: "t2", name: "cto-site-2", cwd: B });
+  const deB = pronta("login", { project: B, folder: B, cto: { address: "t2", name: "cto-site-2" } });
+  test("o time, o líder e a tarefa segurada dizem a pasta de cima, com ou sem o outro na lista", () => {
+    expect(ver([deB], [doA, doB]).map(([nome]) => nome).sort()).toEqual(["Site, em b (CTO)", "site, em a (CTO)"]);
+    expect(lideresComNome([deB], [doA, doB]).map((l) => l.nome)).toEqual(["site, em a (CTO)", "Site, em b (CTO)"]);
+    // Com o de A tirado da lista, ou só conhecido.
+    expect(times([deB], [], DESDE, ctx(), [], {}, [A]).map((t) => [t.nome, t.projeto, t.tipo])).toEqual([["Site, em b (CTO)", "Site, em b", "CTO"]]);
+    const segurada = run({ run: "forno", project: B, folder: B, roles: [papel("back")], cto: { address: "t2", name: "cto-site-2" } });
+    expect(donoDaSegurada("forno-back", [segurada], [], ctx(), [A])).toMatchObject({ time: "Site, em b (CTO)" });
+  });
+});
