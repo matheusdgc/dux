@@ -81,7 +81,8 @@ if sys.argv[2:3] == ["run"]:
               "labels": dict(r.split("=", 1) for r in opcoes["--label"]), "created_ms": 1000 + n}
     with open(abertos, "a", encoding="utf-8") as arquivo:
         arquivo.write(json.dumps(aberto) + "\n")
-    print(json.dumps(aberto))
+    # O de verdade não diz a hora em que o terminal nasceu: ela só vem na lista.
+    print(json.dumps({c: aberto[c] for c in ("address", "name", "state", "cwd")}))
     sys.exit(0)
 subcomando = " ".join(a for a in sys.argv[2:] if a != "--json") or "connect"
 registrar(subcomando)

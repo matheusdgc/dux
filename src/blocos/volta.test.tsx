@@ -107,6 +107,18 @@ describe.each(["Times", "Mapa"])("Trazer de volta, em %s", (nome) => {
     expect([preso(botao()), time(bloco).queryByText("Sem conexão com o Herdr.")]).toEqual([false, null]);
   });
 
+  test("sem conexão, um líder que tinha o agente não vira \"não voltou\"", async () => {
+    const { emitir } = await montar({ terminais: [loja({ status: "idle" })] });
+    const bloco = await abrir(nome);
+    expect(doTime(bloco)).toBe("parado");
+    // O núcleo que para tira o agente de todos.
+    await emitir("terminais", [loja()]);
+    await emitir("conexao", { ok: false, erro: "parado" });
+    expect([doTime(bloco), time(bloco).queryByRole("button", { name: TRAZER })]).toEqual(["parado", null]);
+    await emitir("conexao", conectado);
+    expect(doTime(bloco)).toBe("não voltou");
+  });
+
   test("quando o agente chega, o estado é o dele, o botão some e o foco fica no time", async () => {
     const { emitir } = await montar();
     const bloco = await abrir(nome);

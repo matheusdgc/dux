@@ -371,6 +371,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const ler = useCallback((novas: Record<string, number>) => setLidas((l) => ({ ...l, ...novas })), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
+  const comAgente = useRef(new Set<string>());
   const dux = useMemo<Dux>(() => {
     const all = dados.terminais ?? [];
     const pendentes = dados.limites?.pendentes ?? [];
@@ -383,9 +384,12 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const semAdiar = lista(all, {}), comAdiar = lista(all, depois);
     const ficou = semAdiar.filter(({ chave }) => !comAdiar.some((i) => i.chave === chave));
     const comPedido = new Set(semAdiar.flatMap((i) => i.terminal?.address ?? []));
+    // Com o núcleo parado, todos ficam sem agente: quem tinha um não deixou de voltar, só não se sabe dele.
+    all.filter((t) => t.status).forEach((t) => comAgente.current.add(idDoLider(t)));
+    const naoSei = dados.conexao?.ok === false ? comAgente.current : new Set<string>();
     const retomando = new Set(all.filter((t) => voltas[idDoLider(t)] === true).map((t) => t.address));
     const ctx: ContextoTarefa = {
-      esperando: comPedido, adiados: new Set(ficou.flatMap((i) => i.terminal?.address ?? [])), semAgente: semAgente(all, comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
+      esperando: comPedido, adiados: new Set(ficou.flatMap((i) => i.terminal?.address ?? [])), semAgente: semAgente(all.filter((t) => !naoSei.has(idDoLider(t))), comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
       perguntas: perguntasDosPedidos(semAdiar),
     };
     const abertas = (dados.runs ?? []).filter((r) => !r.archived);

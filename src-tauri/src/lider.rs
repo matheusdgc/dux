@@ -217,12 +217,22 @@ pub async fn abrir(
     let registro = ligacao.nucleo.abrir(&args).await?;
 
     let terminal = registro["address"].as_str().unwrap_or_default().to_owned();
-    let chegou = lista.wait_for(|l| l.iter().any(|t| t.address == terminal));
-    _ = timeout(CHEGAR, chegou).await;
+    let nasceu = |l: &[Terminal]| l.iter().find(|t| t.address == terminal)?.created_ms;
+    _ = timeout(CHEGAR, lista.wait_for(|l| nasceu(l).is_some())).await;
+    // O `hc run` não diz a hora em que o terminal nasceu, e sem ela o bloco não acha o agente.
+    let mut created_ms = nasceu(&lista.borrow());
+    if created_ms.is_none() {
+        created_ms = ligacao
+            .nucleo
+            .terminais()
+            .await
+            .ok()
+            .and_then(|l| nasceu(&l));
+    }
     Ok(LiderAberto {
         terminal,
         nome,
-        created_ms: registro["created_ms"].as_u64(),
+        created_ms,
         ja_aberto: false,
     })
 }
@@ -536,6 +546,8 @@ mod tests {
             let pedido = em("vendas", frente(loja, "Vendas = Balcão"));
             let fim = abrir(pedido).await.unwrap();
             assert_eq!(fim.nome, "lider-loja-3");
+            // Sem ela, o bloco do terminal diria que o agente não existe mais.
+            assert!(fim.created_ms.is_some());
             assert!(Path::new(&vendas).is_dir());
             let projeto = format!("herdr.project={vendas}");
             assert_eq!(
