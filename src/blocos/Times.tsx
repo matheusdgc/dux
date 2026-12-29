@@ -14,7 +14,7 @@ import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
-import { AbrirLider } from "./NovoLider";
+import { AbrirLider, Andamento } from "./NovoLider";
 import { alvoDe } from "./registro";
 import "./times.css";
 
@@ -118,7 +118,7 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
   const { ctx } = useDux();
   const { equipes } = useAbrirLider();
   const { abrirBloco } = useArranjo();
-  const id = useId();
+  const id = useId(), alvo = vaga && alvoDoTime(vaga, equipes);
   const lista = (linhas: Linha[]) => <ul>{linhas.map((l) => <LinhaDaLista key={l.chave} linha={l} atual={l.chave === atual} escolher={escolher} />)}</ul>;
   // Só com líder: o foco de um projeto tirado da lista vai para o "Desfazer", e não para um vizinho.
   return (
@@ -131,7 +131,7 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
         <p className="menor"><EstadoDoLider texto={lider ? estadoLider(lider, ctx) : estadoSemLider(time)} />{cartoes.length > 0 && <span className="resumo">{resumo(cartoes).join(", ")}</span>}</p>
         {lider && <TrazerLider lider={lider} de={nome} />}
         {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
-        {vaga && <AbrirLider alvo={alvoDoTime(vaga, equipes)} de={projeto} />}
+        {alvo && <><AbrirLider alvo={alvo} de={projeto} /><Andamento alvo={alvo} /></>}
         {aoTirar && <Tirar projeto={projeto} de={nome} aoTirar={aoTirar} />}
       </div>
       {linhas.length > 0 && lista(linhas)}

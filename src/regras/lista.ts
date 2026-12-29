@@ -42,7 +42,7 @@ export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEs
     }
     const linha = { chave: `pedido:${item.chave}`, pedidos: [item], paraDepois: paraDepois([item]) };
     const dele = times.filter((t) => item.terminal && t.lider?.address === item.terminal.address);
-    const time = dele.find((t) => t.nome === item.time) ?? dele[0];
+    const time = dele.find((t) => (t.nomeCurto ?? t.nome) === item.time) ?? dele[0];
     if (time) doLider.set(time, [...(doLider.get(time) ?? []), linha]);
     else soltos.push(linha);
   }

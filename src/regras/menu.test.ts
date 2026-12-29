@@ -3,8 +3,8 @@ import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import type { Pendente, Run, Terminal } from "../tipos";
 import { esperando } from "./espera";
 import { listaDeTimes, nomeDaLinha } from "./lista";
-import { achaTime, arvore, estadoNoMenu } from "./menu";
-import { comSemLider, semLider } from "./projetos";
+import { achaTime, arvore, estadoNoMenu, tipoDoLider } from "./menu";
+import { comPastaDeCima, comSemLider, semLider } from "./projetos";
 import { times } from "./times";
 import type { SemAgente } from "./volta";
 
@@ -20,7 +20,8 @@ const nova = (projeto: string, nome: string) => tarefa(projeto, nome, { roles: [
 function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false, semAgente, comTime = [] }: { /** Os projetos com o time de um CTO montado. */ comTime?: string[]; runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean; semAgente?: Map<string, SemAgente> }) {
   const itens = esperando(all, seguradas, new Set(), new Map(), new Map(), {});
   const ctx = { esperando: new Set(itens.flatMap((i) => i.terminal?.address ?? [])), pendentes: seguradas, agora: AGORA, semAgente };
-  const lista = comSemLider(times(runs, all, DESDE, ctx), semLider(comTime.map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time" })), all, {}));
+  const equipes = comTime.map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time" }));
+  const lista = comPastaDeCima(comSemLider(times(runs, all, DESDE, ctx), semLider(equipes, all, {})), equipes);
   const nos = arvore(listaDeTimes(lista, itens, [], all).grupos, all, ctx, { busca, foco });
   for (const { time, estado } of nos) expect(estado).toBe(estadoNoMenu(time, ctx));
   return nos;
@@ -171,6 +172,19 @@ describe("um time montado e sem líder", () => {
   test("com o Foco ligado não aparece, e a busca o acha", () => {
     expect(nomes(montar({ ...cena, foco: true })).map(([nome]) => nome)).toEqual(["horta (CTO)"]);
     expect(nomes(montar({ ...cena, foco: true, busca: "jardim" })).map(([nome]) => nome)).toEqual(["jardim (CTO)"]);
+  });
+
+  test("dois de mesmo nome dizem a pasta de cima, que a busca acha, e o terminal não precisa separar", () => {
+    const iguais = { all: [cto("a/site", { name: "cto-site" })], comTime: ["a/site", "b/site"] };
+    expect(montar(iguais).map((n) => [n.nome, n.terminal, tipoDoLider(n.time)])).toEqual([["site, em a (CTO)", undefined, "CTO"], ["site, em b (CTO)", undefined, "CTO"]]);
+    expect(montar({ ...iguais, busca: "em b" }).map((n) => n.nome)).toEqual(["site, em b (CTO)"]);
+  });
+
+  test("o pedido de um líder com tarefas em dois projetos continua no time dele, e não no primeiro", () => {
+    const all = [cto("a/site", { name: "cto-site", ...parou }), cto("b/site", { name: "cto-site-2" })];
+    const daHorta = { ...nova("horta", "canteiro"), cto: { address: "cto-a/site", name: "cto-site" }, mtime: AGORA - 5 };
+    const nos = montar({ all, runs: [daHorta, nova("a/site", "vitrine")], comTime: ["a/site", "b/site"] });
+    expect(nos.find((n) => n.nome === "site, em a (CTO)")!.tarefas.map(({ linha }) => nomeDaLinha(linha))).toContain("Pedido do líder");
   });
 
   test("o ramo é o mesmo quando o líder abre", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { terminal } from "../../tests/exemplos";
 import type { Equipe } from "../tipos";
-import { alvoDoTime, comSemLider, corDoProjeto, projetosDaCaixa, semLider } from "./projetos";
+import { alvoDoTime, comPastaDeCima, comSemLider, corDoProjeto, nomeNaCaixa, projetosDaCaixa, semLider } from "./projetos";
 import type { Time } from "./times";
 
 const TRES = ["C:/projetos/loja", "C:/projetos/loja/marketing", "C:/projetos/padaria", "C:/projetos/horta"];
@@ -67,6 +67,31 @@ describe("os times sem líder", () => {
   test("não conta o tirado da lista, o sem team.md nem o da pasta que sumiu", () => {
     expect(semLider([equipe("C:\\projetos\\Loja\\", DEV)], [], { "c:/projetos/loja": 5 })).toEqual([]);
     expect(semLider([equipe(LOJA, null), equipe(JARDIM, null, false)], [], {})).toEqual([]);
+  });
+});
+
+describe("dois projetos com o mesmo nome", () => {
+  const nomes = (...pastas: string[]) => pastas.map((p) => nomeNaCaixa(p, pastas.map((pasta) => equipe(pasta, DEV))));
+
+  test("cada um diz a pasta de cima; quem não se repete fica só com o nome", () => {
+    expect(nomes("C:/projetos/clienteA/site", "C:\\projetos\\clienteB\\Site\\", LOJA)).toEqual(["site, em clienteA", "Site, em clienteB", "loja"]);
+  });
+
+  test("se a de cima também se repete, sobe até a que os separa", () => {
+    expect(nomes("C:/a/cliente/site", "C:/b/cliente/site", "D:/c/outro/site")).toEqual(["site, em a/cliente", "site, em b/cliente", "site, em outro"]);
+    expect(nomes("C:/site", "D:/site")).toEqual(["site, em C:", "site, em D:"]);
+  });
+
+  test("a frente de cada um leva o nome do projeto junto, e a pasta de cima dele", () => {
+    expect(nomes("C:/a/site", "C:/a/site/marketing", "C:/b/site", "C:/b/site/marketing")).toEqual(["site, em a", "site/marketing, em a", "site, em b", "site/marketing, em b"]);
+  });
+
+  test("nos times da tela, com e sem líder; o nome de antes fica guardado, e os outros times não mudam", () => {
+    const [A, B] = ["C:/a/site", "C:/b/site"], daA: Time = { chave: "x", nome: "site (CTO)", projeto: "site", pasta: A, tiravel: false, cartoes: [], vistas: [], lider: { ...cto, cwd: A } };
+    const equipes = [equipe(A, DEV), equipe(B, DEV), equipe(LOJA, DEV)], todos = comSemLider([daA], semLider(equipes, [daA.lider!], {}));
+    const naTela = comPastaDeCima(todos, equipes);
+    expect(naTela.map((t) => [t.projeto, t.nome, t.nomeCurto])).toEqual([["site, em a", "site, em a (CTO)", "site (CTO)"], ["site, em b", "site, em b (CTO)", "site (CTO)"], ["loja", "loja (CTO)", undefined]]);
+    expect(naTela[2]).toBe(todos[2]);
   });
 });
 

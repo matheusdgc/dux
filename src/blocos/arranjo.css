@@ -287,6 +287,16 @@
   text-overflow: ellipsis;
 }
 
+/* A pasta de cima, no fim do nome, é o que separa dois projetos iguais: cortada, não serviria. */
+.arvore > li > .ramo .texto[data-inteiro] {
+  display: block;
+  white-space: normal;
+}
+
+.lateral:not([data-faixa]) .arvore .letra-do-projeto:has(+ [data-inteiro]) {
+  align-self: start;
+}
+
 .lateral:not([data-faixa]) .arvore button[data-item]:has(> .embaixo) {
   column-gap: calc(var(--e1) * 0.75);
   display: grid;

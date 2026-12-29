@@ -25,10 +25,10 @@ const cto = terminal({ address: "t1", name: "cto-loja", template: "cto", status:
 const PARADA = { rodando: false, ate_ms: 0, erro: null };
 const aberto = (l: Partial<LiderAberto> = {}): LiderAberto => ({ terminal: "t9", nome: "cto-jardim", created_ms: AGORA, ja_aberto: false, ...l });
 
-interface Inicio { terminais?: Terminal[]; equipes?: Equipe[]; estado?: object; [comando: string]: unknown }
+interface Inicio { terminais?: Terminal[]; equipes?: Equipe[] | (() => Promise<Equipe[]>); estado?: object; [comando: string]: unknown }
 async function montar({ terminais = [cto], equipes = [equipe(LOJA, DEV), equipe(JARDIM, DEV), equipe(HORTA)], estado = {}, ...respostas }: Inicio = {}) {
   const nucleo = nucleoFalso({
-    estado_atual: { ...tudoLido, terminais, projetos: equipes.map((e) => e.pasta), volta: PARADA, ...estado }, equipes, abrir_lider: aberto(), ler_tela: "", ...respostas,
+    estado_atual: { ...tudoLido, terminais, projetos: Array.isArray(equipes) ? equipes.map((e) => e.pasta) : [], volta: PARADA, ...estado }, equipes, abrir_lider: aberto(), ler_tela: "", ...respostas,
   });
   await act(async () => { render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   return nucleo;
@@ -105,6 +105,64 @@ describe("cada linha diz o que vai acontecer", () => {
   });
 });
 
+describe("o que a pessoa precisa saber antes de escolher", () => {
+  test("dois projetos de mesmo nome dizem a pasta de cima, e o `title` traz o caminho inteiro", async () => {
+    const [A, B] = ["C:/projetos/clienteA/site", "C:/projetos/clienteB/site"];
+    const nucleo = await montar({ equipes: [equipe(LOJA, DEV), equipe(A), equipe(B)] });
+    await abrirCaixa();
+    expect(linhas().slice(0, 3).map((l) => l.split(":")[0])).toEqual(["loja", "site, em clienteA", "site, em clienteB"]);
+    expect(caixa().getAllByRole("listitem").map((li) => li.title)).toEqual([LOJA, A, B, ""]);
+    await clicar("Abrir CTO: site, em clienteB");
+    expect(pedidos(nucleo).map((p) => p.pasta)).toEqual([B]);
+  });
+
+  test("uma frente cujo nome cai na pasta de outro time diz de quem ela é, e o destino não muda", async () => {
+    const nucleo = await montar({ equipes: [equipe(LOJA, DEV), equipe(`${LOJA}/marketing`, MKT), equipe(`${LOJA}/vendas`, "---\nfrente: Vendas\n---\n")] });
+    await abrirCaixa();
+    await frente(/^Outra/);
+    await escrever(NOME, "Marketing");
+    expect(linhas()[0]).toBe("loja: marketing/ já é do CMO [Abrir líder de Marketing em marketing/]");
+    await escrever(NOME, "vendas");
+    expect(linhas()[0]).toBe("loja: time montado [Abrir líder de vendas em vendas/]");
+    await escrever(NOME, "Marketing");
+    await clicar(/^Abrir líder de Marketing/);
+    expect(pedidos(nucleo)).toEqual([expect.objectContaining({ pasta: LOJA, sub: "marketing", tipo: "lider", frente: "Marketing" })]);
+  });
+
+  test("um nome de frente sem letra nem número é como nenhum, e o campo vai até 60", async () => {
+    const nucleo = await montar();
+    await abrirCaixa();
+    await frente(/^Outra/);
+    expect(campo(NOME).maxLength).toBe(60);
+    await escrever(NOME, " !!! ");
+    for (const projeto of ["loja", "horta"]) {
+      const abre = botao(`Abrir líder: ${projeto}`);
+      expect([preso(abre), porque(abre)]).toEqual([true, "Escreva o nome da frente."]);
+      fireEvent.click(abre);
+    }
+    expect(pedidos(nucleo)).toEqual([]);
+  });
+
+  test("um líder aberto num disco que não respondeu continua com Abrir terminal", async () => {
+    await montar({ equipes: [equipe(LOJA, null, false), equipe(JARDIM, DEV)] });
+    await abrirCaixa();
+    expect(linhas()[0]).toBe("loja: CTO aberto [Abrir terminal]");
+  });
+
+  test("até a primeira resposta, diz que está lendo; se ela falha, o motivo e Tentar de novo", async () => {
+    const { responder, negar } = adiada<Equipe[]>();
+    const nucleo = await montar({ estado: { projetos: [] }, equipes: responder });
+    await abrirCaixa();
+    expect(caixa().getByText("Lendo os projetos…")).toBeTruthy();
+    await negar("O Dux não respondeu.");
+    expect(caixa().queryByText("Lendo os projetos…")).toBeNull();
+    expect(caixa().getByRole("alert").textContent).toContain("O Dux não respondeu.");
+    nucleo.respostas.equipes = [equipe(LOJA, DEV)];
+    await clicar(/^Tentar de novo/);
+    expect([linhas()[0], caixa().queryByRole("alert")]).toEqual(["loja: CTO aberto [Abrir terminal]", null]);
+  });
+});
+
 describe("abrir", () => {
   test("diz que está abrindo, chama uma vez com clique duplo, e no fim fecha a caixa e abre o terminal", async () => {
     const { responder, dar } = adiada<LiderAberto>();
@@ -171,12 +229,113 @@ describe("abrir", () => {
     expect([document.activeElement, abas().includes("Terminal: cto-jardim")]).toEqual([busca, false]);
   });
 
+  test("com um abrindo, o motivo dos outros está à vista uma vez só; e Abrindo… fica na linha dele em qualquer frente, como a falha", async () => {
+    const { responder, negar } = adiada<LiderAberto>();
+    await montar({ abrir_lider: responder });
+    await abrirCaixa();
+    await clicar("Abrir CTO: jardim");
+    const linhaDe = (texto: string) => caixa().getByText(texto).closest("li")!.querySelector(".projeto")!.textContent;
+    const outro = caixa().getByText("Espere o outro líder abrir.");
+    expect([outro.className, porque(botao("Abrir CTO: horta"))]).toEqual(["menor", outro.textContent]);
+    await frente(/^CMO/);
+    expect(linhaDe("Abrindo o CTO de jardim…")).toBe("jardim");
+    await frente(/^Outra/);
+    expect(linhaDe("Abrindo o CTO de jardim…")).toBe("jardim");
+    expect(caixa().getAllByText("Espere o outro líder abrir.")).toHaveLength(1);
+    await negar("O disco desta pasta não respondeu.");
+    expect(linhaDe("O CTO de jardim não abriu: O disco desta pasta não respondeu.")).toBe("jardim");
+    await frente(/^CTO/);
+    expect(caixa().getByRole("alert").textContent).toBe("O disco desta pasta não respondeu.");
+  });
+
   test("um clique do mouse que já estava a caminho não abre nada", async () => {
     const nucleo = await montar();
     await abrirCaixa();
     await act(async () => { fireEvent.click(botao("Abrir CTO: jardim"), { detail: 1 }); });
     expect(pedidos(nucleo)).toEqual([]);
     expect(caixa().getByText("Espere um instante e clique de novo.")).toBeTruthy();
+  });
+});
+
+describe("o resultado que chega com a caixa fechada fica no rodapé", () => {
+  const rodape = () => within(screen.getByRole("contentinfo"));
+  const noRodape = (nome: string | RegExp) => rodape().getByRole("button", { name: nome });
+  /** Pede, fecha a caixa e devolve quem responde. */
+  async function pedirEFechar(preparar: () => Promise<void>, qual: string) {
+    const resposta = adiada<LiderAberto>();
+    await montar({ abrir_lider: resposta.responder });
+    await abrirCaixa();
+    await preparar();
+    await clicar(qual);
+    await clicar("Fechar: Novo líder");
+    return resposta;
+  }
+
+  test("abriu: diz, sem abrir o terminal nem tomar o foco, até a pessoa ir a ele", async () => {
+    const { dar } = await pedirEFechar(() => escrever(TAREFA, "Fazer o site"), "Abrir CTO: horta");
+    expect(rodape().queryByText(/CTO de horta/)).toBeNull();
+    await dar(aberto({ nome: "cto-horta" }));
+    expect(rodape().getByText(/CTO de horta aberto/).closest("[aria-live=polite]")).toBeTruthy();
+    expect([document.activeElement, abas().includes("Terminal: cto-horta")]).toEqual([mais(), false]);
+    await act(async () => { fireEvent.click(noRodape("Abrir terminal: CTO de horta")); });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Terminal: cto-horta" }));
+    expect(rodape().queryByText(/CTO de horta/)).toBeNull();
+    await abrirCaixa();
+    expect(campo(TAREFA).value).toBe("");
+  });
+
+  test("não abriu, numa frente de Outra: diz por quê até a pessoa fechar, e a tarefa continua escrita", async () => {
+    const { negar } = await pedirEFechar(async () => {
+      await frente(/^Outra/);
+      await escrever(NOME, "Vendas");
+      await escrever(TAREFA, "Vender");
+    }, "Abrir líder de Vendas: horta");
+    await negar("O disco desta pasta não respondeu.");
+    expect(rodape().getByText(/O líder de Vendas de horta não abriu: O disco desta pasta não respondeu\./)).toBeTruthy();
+    expect(rodape().queryByRole("button", { name: /^Abrir terminal/ })).toBeNull();
+    await act(async () => { fireEvent.click(noRodape("Fechar aviso: líder de Vendas de horta")); });
+    expect(rodape().queryByText(/não abriu/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Blocos" }));
+    await abrirCaixa();
+    expect(campo(TAREFA).value).toBe("Vender");
+  });
+
+  test("já estava aberto: diz que a tarefa não foi, com a caixa aberta ou fechada, e só se havia uma", async () => {
+    const ja = aberto({ terminal: "t4", nome: "cto-horta", ja_aberto: true }), NAO_FOI = /O CTO de horta já estava aberto\. A primeira tarefa não foi enviada\./;
+    const { dar } = await pedirEFechar(() => escrever(TAREFA, "Fazer o site"), "Abrir CTO: horta");
+    await dar(ja);
+    expect(rodape().getByText(NAO_FOI)).toBeTruthy();
+    expect(noRodape("Abrir terminal: CTO de horta")).toBeTruthy();
+    // De novo, sem fechar a caixa: o terminal abre, e o recado não oferece abri-lo.
+    await abrirCaixa();
+    await clicar("Abrir CTO: horta");
+    fechada();
+    expect(rodape().getByText(NAO_FOI)).toBeTruthy();
+    expect([abas().includes("Terminal: cto-horta"), rodape().queryByRole("button", { name: /^Abrir terminal/ })]).toEqual([true, null]);
+    await abrirCaixa();
+    await escrever(TAREFA, " ");
+    await clicar("Abrir CTO: horta");
+    expect(rodape().queryByText(/CTO de horta/)).toBeNull();
+  });
+
+  test("com outra caixa já aberta, o recado espera ela fechar: atrás dela, ninguém o alcança", async () => {
+    const { negar } = await pedirEFechar(async () => {}, "Abrir CTO: horta");
+    await abrirCaixa();
+    await negar("O disco desta pasta não respondeu.");
+    expect([caixa().getByRole("alert").textContent, rodape().queryByText(/não abriu/)]).toEqual(["O disco desta pasta não respondeu.", null]);
+    await clicar("Fechar: Novo líder");
+    expect(rodape().getByText(/O CTO de horta não abriu/)).toBeTruthy();
+  });
+
+  test("com a pasta de cima no nome, a frase continua clara", async () => {
+    const resposta = adiada<LiderAberto>();
+    await montar({ equipes: [equipe("C:/a/site"), equipe("C:/b/site")], abrir_lider: resposta.responder });
+    await abrirCaixa();
+    await clicar("Abrir CTO: site, em b");
+    expect(caixa().getByText("Abrindo o CTO de site, em b…")).toBeTruthy();
+    await clicar("Fechar: Novo líder");
+    await resposta.negar("O Herdr não respondeu.");
+    expect(rodape().getByText(/O CTO de site, em b, não abriu: O Herdr não respondeu\./)).toBeTruthy();
   });
 });
 

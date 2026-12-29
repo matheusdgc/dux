@@ -17,9 +17,8 @@
   flex-direction: column;
 }
 
-/* A sombra da janela atrás: não é uma cor do app. */
 .novo-lider::backdrop {
-  background: rgb(0 0 0 / 0.45);
+  background: var(--veu);
 }
 
 .novo-lider > .cabecalho {
@@ -98,7 +97,7 @@
   color: var(--tinta-2);
 }
 
-.novo-lider > .bloco > .cabecalho {
+.novo-lider > .bloco > :is(.cabecalho, p) {
   margin-bottom: calc(var(--e1) / 2);
 }
 

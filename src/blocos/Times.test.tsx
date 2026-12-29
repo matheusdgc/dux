@@ -439,12 +439,41 @@ describe("um time sem líder", () => {
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Terminal: cto-loja" }));
   });
 
+  test("se a pessoa já escreve noutro lugar, o terminal não abre, e o rodapé diz que o líder abriu", async () => {
+    let dar!: (l: typeof aberto) => void;
+    await montar({ terminais: [], equipes: equipes(LOJA), abrir_lider: () => new Promise((r) => { dar = r; }), ler_tela: "" });
+    await clicar("Abrir CTO: loja");
+    const busca = screen.getByRole("searchbox", { name: "Buscar time ou tarefa" });
+    busca.focus();
+    await act(async () => dar(aberto));
+    expect([document.activeElement, screen.queryByRole("tab", { name: "Terminal: cto-loja" })]).toEqual([busca, null]);
+    expect(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Abrir terminal: CTO de loja" }).closest("p")!.textContent).toContain("CTO de loja aberto");
+  });
+
   test("a falha fica embaixo do botão, e o clique que já estava a caminho é recusado", async () => {
     const { de } = await montar({ terminais: [], equipes: equipes(JARDIM), abrir_lider: () => { throw "O Herdr não respondeu."; } });
     await act(async () => { fireEvent.click(botao("Abrir CTO: jardim"), { detail: 1 }); });
     expect(de("abrir_lider")).toEqual([]);
     await clicar("Abrir CTO: jardim");
     expect(within(bloco().getByRole("region", { name: "jardim (CTO)" })).getByRole("alert").textContent).toBe("O Herdr não respondeu.");
+  });
+
+  test("dois projetos de mesmo nome dizem a pasta de cima, também no nome do botão", async () => {
+    const [A, B] = ["C:/projetos/clienteA/site", "C:/projetos/clienteB/site"];
+    const { de } = await montar({ terminais: [{ ...cto, cwd: A }], equipes: equipes(A, B), abrir_lider: aberto, ler_tela: "" });
+    expect(times()).toEqual(["site, em clienteA (CTO)", "site, em clienteB (CTO)"]);
+    await clicar("Abrir CTO: site, em clienteB");
+    expect(de("abrir_lider")).toEqual([{ pedido: expect.objectContaining({ pasta: B, nome: "cto-site" }) }]);
+  });
+
+  test("um erro velho some quando o time ganha um líder, e não volta quando ele fecha", async () => {
+    const { emitir } = await montar({ terminais: [], equipes: equipes(JARDIM), abrir_lider: () => { throw "O Herdr não respondeu."; } });
+    await clicar("Abrir CTO: jardim");
+    expect(bloco().getByRole("alert")).toBeTruthy();
+    await emitir("terminais", [{ ...cto, cwd: JARDIM }]);
+    await emitir("terminais", []);
+    expect(botao("Abrir CTO: jardim")).toBeTruthy();
+    expect(bloco().queryByRole("alert")).toBeNull();
   });
 
   test("o de um líder que não voltou tem líder: oferece Trazer de volta, e nunca Abrir CTO", async () => {

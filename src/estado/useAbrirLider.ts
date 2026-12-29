@@ -4,30 +4,61 @@ import { createContext, createElement, useCallback, useContext, useEffect, useMe
 import { useArranjo } from "../blocos/Arranjo";
 import { SEM_CONEXAO } from "../blocos/comum";
 import { lideresVivos, pastaDe } from "../regras/espera";
-import { leaderStart, norm, type AlvoLider } from "../regras/painel";
-import { comSemLider, semLider } from "../regras/projetos";
+import { leaderStart, leaderTarget, norm, type AlvoLider } from "../regras/painel";
+import { comPastaDeCima, comSemLider, semLider } from "../regras/projetos";
 import type { Time } from "../regras/times";
 import { voltando } from "../regras/volta";
 import type { Equipe, LiderAberto, NovoLider, Terminal } from "../tipos";
 import { useDux, useTimes } from "./useDux";
 
+/** Um líder que a pessoa mandou abrir. */
+interface Mandado {
+  /** A `chaveDoAlvo`. */
+  chave: string;
+  /** O projeto onde ele fica, por `norm`; numa frente, o que a contém. */
+  projeto: string;
+  /** "CTO de horta" */
+  lider: string;
+}
+interface Resultado extends Mandado {
+  alvo: AlvoLider<Terminal>;
+  /** Por que não abriu. */
+  motivo?: string;
+  /** O que o rodapé diz, se nada mais na tela diz. */
+  recado?: string;
+  /** O terminal que não foi aberto, para não tomar o lugar da pessoa. */
+  terminal?: { terminal: string; nome: string; created_ms: number | null };
+}
+
 interface AbrirLider {
   /** Os projetos do Dux, com o `team.md` de cada um. Os da última leitura que deu certo. */
   equipes: Equipe[];
+  /** Nenhuma leitura deu certo ainda. */
+  lendo: boolean;
+  /** Por que a última não deu. */
+  naoLeu?: string;
   reler(): void;
-  /** A `chaveDoAlvo` do líder que está abrindo. */
-  abrindo: string | null;
-  /** `chaveDoAlvo` → por que o último clique não abriu. */
-  erro: Record<string, string>;
+  abrindo?: Mandado;
+  /** O do último pedido, se ainda há o que dizer dele. */
+  resultado?: Resultado;
+  dispensar(): void;
   /** Por que não dá para abrir nenhum agora. */
   motivo?: string;
-  /** Verdadeiro quando um líder novo abriu, com a `tarefa`. Um que já estava aberto só é mostrado. */
-  abrir(alvo: AlvoLider<Terminal>, tarefa: string): Promise<boolean>;
+  /** `de`: o projeto, como está na tela. Verdadeiro quando um líder novo abriu, com a `tarefa`. Um que já estava aberto só é mostrado. */
+  abrir(alvo: AlvoLider<Terminal>, de: string, tarefa: string): Promise<boolean>;
 }
 
 const Contexto = createContext<AbrirLider | null>(null);
 
 export const chaveDoAlvo = ({ folder, kind, front }: AlvoLider<Terminal>) => `${norm(folder)}|${kind}|${front}`;
+
+/** "CTO" ou "líder de Vendas". */
+export const quem = (kind: string, front: string) => (kind === "lider" ? `líder de ${front}` : kind.toUpperCase());
+/** "CTO de horta" ou, com a pasta de cima, "CTO de site, em clienteB,": o começo de uma frase. */
+const sujeito = (lider: string) => (lider.includes(", em ") ? `${lider},` : lider);
+export const naoAbriu = ({ lider, motivo }: Resultado) => `O ${sujeito(lider)} não abriu: ${motivo}`;
+
+const NENHUMA: Equipe[] = [];
 
 /** Onde o terminal que acabou de abrir tomaria o lugar de quem já faz outra coisa. */
 const ocupada = () => !!document.querySelector("dialog[open]") || !!document.activeElement?.matches("textarea, input:not([type=checkbox], [type=radio])");
@@ -35,15 +66,20 @@ const ocupada = () => !!document.querySelector("dialog[open]") || !!document.act
 export function AbrirLiderProvider({ children }: { children: ReactNode }) {
   const { conhecidos, terminais, conexao, volta, agora } = useDux();
   const { abrirBloco } = useArranjo();
-  const [equipes, setEquipes] = useState<Equipe[]>([]);
-  const [abrindo, setAbrindo] = useState<string | null>(null);
-  const [erro, setErro] = useState<Record<string, string>>({});
+  const [lidas, setLidas] = useState<Equipe[]>();
+  const [naoLeu, setNaoLeu] = useState<string>();
+  const [abrindo, setAbrindo] = useState<Mandado>();
+  const [resultado, setResultado] = useState<Resultado>();
   const leitura = useRef(0), trava = useRef(false);
 
   const reler = useCallback(() => {
     const esta = ++leitura.current;
+    const seForAUltima = (fazer: () => void) => { if (esta === leitura.current) fazer(); };
     // Uma que falha não apaga a anterior: a próxima vem com o foco da janela.
-    invoke<Equipe[]>("equipes").then((lidas) => { if (esta === leitura.current) setEquipes(lidas); }, () => {});
+    invoke<Equipe[]>("equipes").then(
+      (lidas) => seForAUltima(() => { setLidas(lidas); setNaoLeu(undefined); }),
+      (e) => seForAUltima(() => setNaoLeu(String(e))),
+    );
   }, []);
   // Um líder que abre ou fecha pode ter montado o time.
   const mudou = JSON.stringify([conhecidos, lideresVivos(terminais ?? []).map((t) => [t.address, t.created_ms, pastaDe(t)]).sort()]);
@@ -58,31 +94,48 @@ export function AbrirLiderProvider({ children }: { children: ReactNode }) {
     : voltando(volta, agora) ? "Espere os líderes voltarem."
     : undefined;
 
-  const abrir = useCallback(async (alvo: AlvoLider<Terminal>, tarefa: string) => {
+  // O time ganhou um líder: o que não abriu antes já não interessa, nem se ele fechar depois.
+  if (resultado?.motivo) {
+    const { folder = "", kind = "", front } = resultado.alvo;
+    if (leaderTarget(terminais ?? [], folder, { kind, front }, kind, front).open) setResultado(undefined);
+  }
+
+  const abrir = useCallback(async (alvo: AlvoLider<Terminal>, de: string, tarefa: string) => {
     const { folder, kind, front = "", parent } = alvo;
     // Na hora, sem esperar o React: o segundo clique de um duplo pediria outro.
     if (motivo || trava.current || !folder || !kind) return false;
     trava.current = true;
-    setAbrindo(chaveDoAlvo(alvo));
-    setErro({});
+    const mandado = { chave: chaveDoAlvo(alvo), projeto: norm(parent ?? folder), lider: `${quem(kind, front)} de ${de}` };
+    setAbrindo(mandado);
+    setResultado(undefined);
     const caixa = document.querySelector<HTMLDialogElement>("dialog[open]");
     const { stem, prompt } = leaderStart(kind, folder, tarefa.trim(), front, parent);
+    // Quem fechou a caixa já faz outra coisa.
+    const saiu = () => !!caixa && !caixa.open;
     const pedido: NovoLider = { pasta: parent ?? folder, sub: parent ? folder.split("/").pop()! : null, tipo: kind as NovoLider["tipo"], frente: front, nome: stem, mensagem: prompt };
     try {
       const { terminal, nome, created_ms, ja_aberto } = await invoke<LiderAberto>("abrir_lider", { pedido });
+      const fica = saiu(), naoFoi = ja_aberto && !!tarefa.trim();
       caixa?.close();
-      if (!ocupada()) abrirBloco("terminal", { terminal, nome, created_ms });
+      const mostra = !fica && !ocupada();
+      if (mostra) abrirBloco("terminal", { terminal, nome, created_ms });
+      if (!mostra || naoFoi) {
+        const recado = naoFoi ? `O ${sujeito(mandado.lider)} já estava aberto. A primeira tarefa não foi enviada.` : `${sujeito(mandado.lider).replace(/^l/, "L")} aberto`;
+        setResultado({ ...mandado, alvo, recado, terminal: mostra ? undefined : { terminal, nome, created_ms } });
+      }
       return !ja_aberto;
     } catch (e) {
-      setErro({ [chaveDoAlvo(alvo)]: String(e) });
+      const falha = { ...mandado, alvo, motivo: String(e) };
+      setResultado({ ...falha, recado: saiu() ? naoAbriu(falha) : undefined });
       return false;
     } finally {
       trava.current = false;
-      setAbrindo(null);
+      setAbrindo(undefined);
     }
   }, [motivo, abrirBloco]);
 
-  const valor = useMemo(() => ({ equipes, reler, abrindo, erro, motivo, abrir }), [equipes, reler, abrindo, erro, motivo, abrir]);
+  const dispensar = useCallback(() => setResultado(undefined), []);
+  const valor = useMemo(() => ({ equipes: lidas ?? NENHUMA, lendo: !lidas, naoLeu, reler, abrindo, resultado, dispensar, motivo, abrir }), [lidas, naoLeu, reler, abrindo, resultado, dispensar, motivo, abrir]);
   return createElement(Contexto, { value: valor }, children);
 }
 
@@ -97,5 +150,5 @@ export function useTimesDaTela(): Time[] | null {
   const { terminais, tirados } = useDux();
   const { equipes } = useAbrirLider();
   const times = useTimes();
-  return useMemo(() => times && comSemLider(times, semLider(equipes, terminais ?? [], tirados)), [times, equipes, terminais, tirados]);
+  return useMemo(() => times && comPastaDeCima(comSemLider(times, semLider(equipes, terminais ?? [], tirados)), equipes), [times, equipes, terminais, tirados]);
 }

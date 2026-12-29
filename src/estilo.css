@@ -20,6 +20,8 @@
   --roda: light-dark(#2558c9, #86abff);
   --ok: light-dark(#1b7040, #62c48a);
   --ruim: light-dark(#b3183a, #ff8298);
+  /* Por cima da janela, atrás de uma caixa. */
+  --veu: rgb(0 0 0 / 0.45);
 
   /* As cores dos projetos, iguais nos dois temas: ver `corDoProjeto`. */
   --projeto-0: #58b09c;

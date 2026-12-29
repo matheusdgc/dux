@@ -456,6 +456,14 @@ test("um time montado e sem líder fica no fim da árvore, com Abrir CTO; o Foco
   expect(screen.getByRole("dialog", { name: "Novo líder" })).toBeTruthy();
 });
 
+test("dois projetos de mesmo nome dizem a pasta de cima, no item, no `title` e no botão", async () => {
+  const equipes = ["clienteA", "clienteB"].map((c) => ({ pasta: `C:/projetos/${c}/site`, existe: true, time: "# Time" }));
+  await montar({ terminais: [], equipes, aparencia: { menuFoco: false } });
+  expect(times()).toEqual(["site, em clienteA, CTO, sem líder", "site, em clienteB, CTO, sem líder"]);
+  expect(botao(/^site, em clienteB/).title).toBe("site, em clienteB (CTO)");
+  expect(botao("Abrir CTO: site, em clienteB")).toBeTruthy();
+});
+
 test("com os líderes voltando, o motivo é um só embaixo da árvore, e vale para todos os botões", async () => {
   const equipes = ["jardim", "horta"].map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time" }));
   const { emitir } = await montar({ terminais: [], equipes, aparencia: { menuFoco: false } });

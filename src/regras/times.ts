@@ -24,6 +24,8 @@ export interface Time {
   chave: string;
   /** "loja (CTO)", "loja/marketing (CMO)" */
   nome: string;
+  /** O `nome` sem a pasta de cima, como em Esperando você, se ele a tem. Ver `comPastaDeCima`. */
+  nomeCurto?: string;
   /** O mesmo, sem o líder. */
   projeto: string;
   /** A do projeto, como veio. */

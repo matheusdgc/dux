@@ -1,23 +1,22 @@
 /** Abrir um líder: o botão, também usado em Times e no menu, e a caixa que escolhe a frente e o projeto. */
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { chaveDoAlvo, useAbrirLider } from "../estado/useAbrirLider";
+import { chaveDoAlvo, naoAbriu, quem, useAbrirLider } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
-import { frontOfTeam, leaderTarget, norm, type AlvoLider } from "../regras/painel";
+import { frontOfTeam, leaderTarget, norm, slug, type AlvoLider } from "../regras/painel";
 import { nomeNaCaixa, projetosDaCaixa } from "../regras/projetos";
 import type { Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Botao, LetraDoProjeto, TrazerLider } from "./comum";
+import { Aviso, Botao, LetraDoProjeto, TrazerLider } from "./comum";
 import { anotar, useEscrita } from "./EscreverPedido";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Icone, type NomeDoIcone } from "./Icone";
 import { alvoDe } from "./registro";
 import "./novo-lider.css";
 
-/** "CTO" ou "líder de Vendas". */
-const quem = (kind: string, front: string) => (kind === "lider" ? `líder de ${front}` : kind.toUpperCase());
+const ESPERE = "Espere o outro líder abrir.";
 
-/** "Abrir CTO", "Abrir CMO em marketing/". `de`: o projeto. `motivoEm`: o `id` de onde a tela já diz por que ele está preso. */
+/** "Abrir CTO", "Abrir CMO em marketing/". `de`: o projeto. `motivoEm`: o `id` de onde a tela já diz por que ele está preso. Com um `Andamento` ao lado. */
 export function AbrirLider({ alvo, de, tarefa = "", motivoEm, quieto, aoAbrir }: {
   alvo: AlvoLider<Terminal>;
   de: string;
@@ -27,9 +26,8 @@ export function AbrirLider({ alvo, de, tarefa = "", motivoEm, quieto, aoAbrir }:
   /** Um líder novo abriu, e levou a tarefa. */
   aoAbrir?(): void;
 }) {
-  const { abrindo, erro, motivo, abrir } = useAbrirLider();
-  const id = useId(), chave = chaveDoAlvo(alvo), este = abrindo === chave;
-  const doOutro = !motivo && !este && abrindo && "Espere o outro líder abrir.";
+  const { abrindo, motivo, abrir } = useAbrirLider();
+  const id = useId(), porque = motivo ?? (abrindo && abrindo.chave !== chaveDoAlvo(alvo) && ESPERE);
   return (
     <>
       <Botao
@@ -38,13 +36,38 @@ export function AbrirLider({ alvo, de, tarefa = "", motivoEm, quieto, aoAbrir }:
         escreve
         quieto={quieto}
         preso={!!(alvo.wait || motivo || abrindo)}
-        porque={doOutro ? id : alvo.wait || motivo ? motivoEm ?? id : undefined}
-        aoClicar={() => void abrir(alvo, tarefa).then((abriu) => { if (abriu) aoAbrir?.(); })}
+        porque={alvo.wait || porque ? motivoEm ?? id : undefined}
+        aoClicar={() => void abrir(alvo, de, tarefa).then((abriu) => { if (abriu) aoAbrir?.(); })}
       />
-      {doOutro ? <span id={id} className="so-leitor">{doOutro}</span> : motivo && !motivoEm && <p id={id} className="menor nao-voltou">{motivo}</p>}
-      <p role="status" className="menor nao-voltou">{este && `Abrindo o ${quem(alvo.kind!, alvo.front!)} de ${de}…`}</p>
-      {erro[chave] && <p role="alert" className="menor nao-voltou">{erro[chave]}</p>}
+      {!motivoEm && porque && (motivo ? <p id={id} className="menor nao-voltou">{motivo}</p> : <span id={id} className="so-leitor">{porque}</span>)}
     </>
+  );
+}
+
+/** "Abrindo o CTO de horta…", e por que ele não abriu. `projeto`, por `norm`: também o de outra frente dele. */
+export function Andamento({ alvo, projeto }: { alvo: AlvoLider<Terminal>; projeto?: string }) {
+  const { abrindo, resultado } = useAbrirLider();
+  const chave = chaveDoAlvo(alvo), daqui = (x: typeof abrindo) => (projeto ? x?.projeto === projeto : x?.chave === chave);
+  return (
+    <>
+      <p role="status" className="menor nao-voltou">{daqui(abrindo) && `Abrindo o ${abrindo!.lider}…`}</p>
+      {resultado?.motivo && daqui(resultado) && <p role="alert" className="menor nao-voltou">{resultado.chave === chave ? resultado.motivo : naoAbriu(resultado)}</p>}
+    </>
+  );
+}
+
+/** O que o último pedido deu, no rodapé, quando nada mais na tela diz. `aoFechar`: o foco precisa de outro lugar. */
+export function RecadoDoLider({ aoFechar }: { aoFechar(): void }) {
+  const { resultado, dispensar } = useAbrirLider();
+  const { abrirBloco } = useArranjo();
+  if (!resultado?.recado) return null;
+  const { recado, terminal, lider } = resultado;
+  return (
+    <p>
+      {recado}{" "}
+      {terminal && <Botao nome="Abrir terminal" de={lider} aoClicar={() => { abrirBloco("terminal", terminal); dispensar(); }} />}{" "}
+      <Botao nome="Fechar aviso" de={lider} aoClicar={() => { dispensar(); aoFechar(); }} />
+    </p>
   );
 }
 
@@ -61,11 +84,13 @@ const OUTRA = "outra-pasta";
 export function NovoLider({ aoFechar }: { aoFechar(): void }) {
   const { terminais, tirados, ctx } = useDux();
   const { abrirBloco } = useArranjo();
-  const { equipes, reler, abrindo, motivo } = useAbrirLider();
+  const { equipes, lendo, naoLeu, reler, abrindo, motivo } = useAbrirLider();
   const id = useId();
   const caixa = useRef<HTMLDialogElement>(null);
   const [tipo, setTipo] = useState("cto");
-  const [frente, setFrente] = useState("");
+  const [escrita, setEscrita] = useState("");
+  // Sem letra nem número não há pasta para ela: é como não ter nome.
+  const frente = slug(escrita) && escrita;
   const { texto } = useEscrita(TAREFA);
   const [escolhida, setEscolhida] = useState<string>();
   const [escolhendo, setEscolhendo] = useState(false);
@@ -83,14 +108,17 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
   const linhas = daLista.filter((e) => principais.includes(e) || norm(e.pasta) === escolhida).map(({ pasta, existe, time }) => {
     const alvo = leaderTarget(terminais ?? [], pasta, frontOfTeam(time), tipo, frente);
     // A subpasta de uma frente que o Dux ainda não conhece passa por "sem time": o próprio líder descobre ao abrir.
-    const montado = equipes.find((e) => norm(e.pasta) === norm(alvo.folder))?.time;
+    const montado = equipes.find((e) => norm(e.pasta) === norm(alvo.folder))?.time, dela = frontOfTeam(montado);
+    const deOutra = dela && (dela.kind !== alvo.kind || (dela.front ?? "").toLowerCase() !== alvo.front!.toLowerCase());
     const quemE = tipo === "lider" ? quem(tipo, alvo.open?.labels["herdr.frente"] || frente.trim() || frontOfTeam(time)?.front || "") : quem(tipo, "");
-    const diz = !existe ? "não achei a pasta"
-      : alvo.open ? `${quemE} ${ctx.semAgente?.get(alvo.open.address) ?? "aberto"}`
+    const diz = alvo.open ? `${quemE} ${ctx.semAgente?.get(alvo.open.address) ?? "aberto"}`
+      : !existe ? "não achei a pasta"
       : alvo.wait ? ""
+      : deOutra ? `${alvo.folder!.split("/").pop()}/ já é do ${quem(dela.kind, dela.front ?? "")}`
       : montado ? "time montado" : "sem time: ele entrevista você";
     return { chave: norm(pasta), pasta, nome: nomeNaCaixa(pasta, equipes), alvo, existe, diz };
   });
+  const outro = abrindo && linhas.some(({ alvo, existe }) => existe && !alvo.open && chaveDoAlvo(alvo) !== abrindo.chave) && ESPERE;
   const semNome = linhas.some(({ alvo, existe }) => existe && alvo.wait) && "Escreva o nome da frente.";
   const foco = useFocoQueFica([...linhas.map((l) => l.chave), OUTRA]);
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
@@ -142,7 +170,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
         {tipo === "lider" && (
           <label className="escrito">
             <span className="menor">Nome da frente</span>
-            <input type="text" spellCheck={false} value={frente} readOnly={!!abrindo} onChange={(e) => setFrente(e.target.value)} />
+            <input type="text" spellCheck={false} maxLength={60} value={escrita} readOnly={!!abrindo} onChange={(e) => setEscrita(e.target.value)} />
           </label>
         )}
         <label className="escrito">
@@ -152,20 +180,22 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
         {/* Na linha do título, para o motivo aparecer e sumir sem mexer nos botões. */}
         <div className="cabecalho">
           <h3 id={`${id}-projetos`} className="menor">Projeto</h3>
-          <p id={`${id}-motivo`} className="menor">{motivo ?? semNome}</p>
+          <p id={`${id}-motivo`} className="menor">{motivo ?? (outro || semNome)}</p>
         </div>
+        {lendo && (naoLeu ? <Aviso titulo="Não deu para ler os projetos" erro={naoLeu} tentar={reler} /> : <p className="menor">Lendo os projetos…</p>)}
         <ul aria-labelledby={`${id}-projetos`}>
           {linhas.map(({ chave, pasta, nome, alvo, existe, diz }) => (
-            <li key={chave} data-chave={chave} tabIndex={-1}>
+            <li key={chave} data-chave={chave} title={pasta} tabIndex={-1}>
               <LetraDoProjeto pasta={pasta} nome={nome} />
               <span className="projeto">{nome}</span>
               <span className="menor">{diz}</span>
-              {existe && (alvo.open ? (
+              {alvo.open ? (
                 <>
                   <TrazerLider lider={alvo.open} de={nome} />
                   <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => { caixa.current!.close(); abrirBloco("terminal", alvoDe(alvo.open!)); }} />
                 </>
-              ) : <AbrirLider alvo={alvo} de={nome} tarefa={texto} motivoEm={`${id}-motivo`} aoAbrir={() => anotar(TAREFA, { texto: "" })} />)}
+              ) : existe && <AbrirLider alvo={alvo} de={nome} tarefa={texto} motivoEm={`${id}-motivo`} aoAbrir={() => anotar(TAREFA, { texto: "" })} />}
+              <Andamento alvo={alvo} projeto={chave} />
             </li>
           ))}
           <li ref={escolher} data-chave={OUTRA} tabIndex={-1}>

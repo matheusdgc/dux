@@ -14,7 +14,7 @@ import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Amparo, Aviso, Botao, Estado, LetraDoProjeto } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { Icone } from "./Icone";
-import { AbrirLider } from "./NovoLider";
+import { AbrirLider, Andamento } from "./NovoLider";
 import { alvoDe, BLOCOS, UNICOS } from "./registro";
 import { useIrALinha, useIrAoTime } from "./Times";
 
@@ -151,7 +151,7 @@ function Itens({ faixa }: { faixa: boolean }) {
           {faixa && abrirNovo}
           <ul aria-labelledby="menu-times" className="arvore">
             {nos.map(({ time, nome, terminal, ramo: chave, estado, novos, tarefas, aberto, aoAbrir }) => {
-              const tipo = tipoDoLider(time);
+              const tipo = tipoDoLider(time), alvo = !faixa && time.vaga && alvoDoTime(time.vaga, equipes);
               return (
                 <Ramo
                   key={chave}
@@ -162,11 +162,11 @@ function Itens({ faixa }: { faixa: boolean }) {
                   item={<>
                     <button type="button" data-item title={faixa ? `${nome}, ${estado}` : nome} onClick={() => irAoTime(time.chave)}>
                       <LetraDoProjeto pasta={time.pasta} nome={time.projeto} />
-                      <span className="texto"><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
+                      <span className="texto" data-inteiro={time.nomeCurto && true}><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
                       <span className="so-leitor">,</span> <span className="embaixo">{terminal && <><span>{terminal}</span>, </>}<Estado texto={estado} /></span>
                       <Contagem n={novos} um="retorno novo" varios="retornos novos" />
                     </button>
-                    {!faixa && time.vaga && <AbrirLider alvo={alvoDoTime(time.vaga, equipes)} de={time.projeto} quieto motivoEm={presos} />}
+                    {alvo && <><AbrirLider alvo={alvo} de={time.projeto} quieto motivoEm={motivo && presos} /><Andamento alvo={alvo} /></>}
                   </>}
                 >
                   {tarefas.map(({ linha, papeis }) => {

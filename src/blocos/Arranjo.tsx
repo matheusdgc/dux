@@ -23,7 +23,7 @@ import { Icone } from "./Icone";
 import { Lateral } from "./Lateral";
 import { Limites } from "./Limites";
 import { Mapa } from "./Mapa";
-import { NovoLider } from "./NovoLider";
+import { NovoLider, RecadoDoLider } from "./NovoLider";
 import { Relatorio } from "./Relatorio";
 import { BlocoTerminal } from "./Terminal";
 import { Times } from "./Times";
@@ -238,11 +238,12 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
     setAntes(antes ?? api?.toJSON());
     api?.fromJSON(arranjoInicial());
   }
+  /** De um botão do rodapé que some com o aviso dele. */
+  const focarOMenu = () => raiz.current?.querySelector<HTMLElement>("[popovertarget]")?.focus();
   function desfazer() {
     api?.fromJSON(antes!);
     setAntes(undefined);
-    // Este botão some com o aviso.
-    raiz.current?.querySelector<HTMLElement>("[popovertarget]")?.focus();
+    focarOMenu();
   }
 
   function aoPronto({ api }: DockviewReadyEvent) {
@@ -278,6 +279,8 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
           <footer>
             <Ligacao />
             <div aria-live="polite">
+              {/* Atrás da caixa ninguém o alcança, nem o leitor de tela o diz: ele espera ela fechar. */}
+              {!novo && <RecadoDoLider aoFechar={focarOMenu} />}
               {antes && <>Arranjo inicial aplicado. <Botao nome="Desfazer" de="arranjo inicial" aoClicar={desfazer} /></>}
               {atualizacao.baixando && " No fim, o Dux fecha e abre de novo. Os agentes continuam."}
               {atualizacao.falha && ` ${atualizacao.falha}`}
