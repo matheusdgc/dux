@@ -4,7 +4,9 @@ import { tresBlocos } from "../../tests/arranjo";
 import { run } from "../../tests/exemplos";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import { Arranjo } from "./Arranjo";
 import { lerTexto } from "./formatador";
 
@@ -23,7 +25,7 @@ function guardado() {
 async function montar(ler_relatorio: unknown, respostas: Record<string, unknown> = {}) {
   const nucleo = nucleoFalso({ estado_atual: tudoLido, ler_relatorio, ...respostas });
   await act(async () => {
-    render(<DuxProvider responderDepois={{}}><Arranjo salvo={guardado()} aoMudar={vi.fn()} /></DuxProvider>);
+    render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={guardado()} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
   });
   return nucleo;
 }

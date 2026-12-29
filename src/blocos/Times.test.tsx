@@ -5,7 +5,9 @@ import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
 import App from "../App";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import type { Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
 
@@ -28,7 +30,7 @@ interface Inicio { runs?: Run[]; terminais?: Terminal[]; ultima?: number | null;
 async function montar({ runs = [], terminais = [cto], ultima = ONTEM, salvo = tresBlocos(), ...respostas }: Inicio = {}) {
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG } }, marcar_visto: ({ ate }: { ate: number }) => ate, ler_relatorio: "", ...respostas });
   await act(async () => {
-    render(<DuxProvider responderDepois={{}} ultimaVisita={ultima}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider>);
+    render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}} ultimaVisita={ultima}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
   });
   return nucleo;
 }
@@ -199,7 +201,7 @@ describe("a última visita", () => {
     await passar(3 * 3600_000);
     await emitir("tarefas", { runs: [quase], lido_em: SEG });
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times(?!, grupo)/ })); });
     expect(linhas()).toEqual(["Trocar a vitrine"]);
     expect(de("marcar_visto")).toEqual([]);
     await clicar(VISTO);
@@ -271,7 +273,7 @@ describe("a última visita", () => {
     expect(de("marcar_visto")).toHaveLength(1);
     await act(async () => responder(SEG));
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times(?!, grupo)/ })); });
     expect(linhas()).toEqual([]);
   });
 
@@ -457,7 +459,7 @@ describe("fechar o Dux conta como visita", () => {
     const { de, emitir } = await montar({ runs: [pronta], salvo: guardado });
     await passar(5000);
     expect(de("times_na_tela")).toEqual([]);
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times(?!, grupo)/ })); });
     await passar(1000);
     expect(de("times_na_tela")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
@@ -512,7 +514,7 @@ describe("a escolha e os papéis abertos", () => {
     expect(abertos()).toEqual(["false"]);
     await escolher("Trocar a vitrine");
     fireEvent.click(screen.getByRole("button", { name: "Fechar Times" }));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Times(?!, grupo)/ })); });
     expect([nome(), abertos()]).toEqual(["Trocar a vitrine", ["false"]]);
   });
 

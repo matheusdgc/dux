@@ -5,7 +5,11 @@
   min-height: 0;
 }
 
-/* O menu lateral. */
+.arranjo:has(> .lateral[data-faixa]) {
+  grid-template-columns: var(--lateral-estreita) minmax(0, 1fr);
+}
+
+/* O menu lateral: o alto e o rodapé ficam, e só o meio rola. Numa janela baixa demais para isso, rola ele inteiro. */
 .lateral {
   background: var(--menu);
   border-right: var(--traco) solid var(--linha);
@@ -13,9 +17,9 @@
   display: flex;
   flex-direction: column;
   grid-row: 1 / -1;
-  overflow: auto;
+  overflow: hidden auto;
   overflow-wrap: anywhere;
-  padding: var(--e2) var(--e1);
+  padding: var(--e2) 0;
   /* O anel de foco não encosta na borda. */
   scroll-padding: calc(var(--anel) + var(--anel-fora));
 }
@@ -26,9 +30,32 @@
   padding: 0;
 }
 
+.lateral > .alto,
+.itens > :not(.rolagem) {
+  flex: none;
+  margin-inline: var(--e1);
+}
+
+.lateral p {
+  font-size: var(--t-detalhe);
+  margin: 0;
+  padding: calc(var(--e1) / 2) var(--e1);
+}
+
+.lateral p:empty {
+  padding: 0;
+}
+
+.lateral .alto {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  min-height: var(--controle);
+  padding: 0 0 var(--e1) var(--e1);
+}
+
 .lateral h1 {
   margin: 0;
-  padding: 0 var(--e1) var(--e2);
 }
 
 .lateral h1 img {
@@ -56,13 +83,132 @@
   }
 }
 
+.lateral > .itens {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  /* O meio encolhe até aqui: três itens à vista, além do campo e do Foco. */
+  height: calc(12rem * var(--tamanho));
+  margin-inline: 0;
+}
+
+.rolagem {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding-inline-start: var(--e1);
+  /* O que só leitores de tela usam não estica a área. */
+  position: relative;
+  /* O lugar da barra é a margem da direita: quando ela aparece, nada anda. */
+  scrollbar-gutter: stable;
+  scroll-padding: calc(var(--anel) + var(--anel-fora));
+}
+
+.busca {
+  display: grid;
+  margin-bottom: var(--e1);
+}
+
+/* A lupa fica por cima do começo do campo. */
+.busca > :is(.icone, input) {
+  grid-area: 1 / 1;
+}
+
+.busca > .icone {
+  align-self: center;
+  color: var(--tinta-2);
+  margin-inline-start: var(--e1);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.busca > input {
+  background: var(--campo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
+  box-sizing: border-box;
+  color: var(--tinta);
+  font: inherit;
+  font-size: var(--t-menu);
+  min-height: var(--controle);
+  min-width: 0;
+  padding: 0 var(--e1) 0 calc(var(--e1) * 2 + var(--icone));
+  width: 100%;
+}
+
+.busca > input::placeholder {
+  color: var(--tinta-2);
+  opacity: 1;
+}
+
+/* Um controle só, de dois lados. */
+.modo {
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
+  display: flex;
+  margin-bottom: var(--e1);
+}
+
+.modo > button:not([class]) {
+  border-color: transparent;
+  color: var(--tinta-2);
+  flex: 1;
+  justify-content: center;
+}
+
+.modo > button[aria-pressed="true"]:not([class]) {
+  background: var(--sobre);
+  color: var(--tinta);
+  font-weight: var(--peso-forte);
+}
+
+/* O título de um grupo, com a seta à esquerda. */
+.lateral .titulo {
+  align-items: center;
+  display: flex;
+}
+
+.lateral section + section {
+  margin-top: var(--e1);
+}
+
+.lateral h2 {
+  flex: 1;
+  font-size: inherit;
+  font-weight: inherit;
+  margin: 0;
+  min-width: 0;
+}
+
+.lateral h2 > button:not([class]) {
+  border-color: transparent;
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  gap: calc(var(--e1) / 2);
+  padding-inline: calc(var(--e1) / 2) var(--e1);
+  width: 100%;
+}
+
+.lateral button[aria-expanded] > .icone {
+  height: var(--t-detalhe);
+  transition: transform var(--rapido);
+  width: var(--t-detalhe);
+}
+
+.lateral button[aria-expanded="true"] > .icone {
+  transform: rotate(90deg);
+}
+
 .lateral button[data-item] {
   background: none;
   border-color: transparent;
+  /* A barra do que está escolhido: a mesma largura nos outros, para o texto não andar. */
+  border-inline-start-width: var(--barra-do-item);
   color: var(--tinta-2);
   gap: var(--e1);
   line-height: var(--altura-titulo);
-  padding-inline: var(--e1);
+  min-height: var(--item);
+  padding-inline: calc(var(--e1) - var(--anel)) var(--e1);
   /* O texto que a faixa de ícones esconde não alarga nem rola o menu. */
   position: relative;
   width: 100%;
@@ -71,6 +217,14 @@
 .lateral button[data-item]:is(:hover, [aria-current]) {
   background: var(--sobre);
   color: var(--tinta);
+}
+
+.lateral button[data-item][aria-current] {
+  border-inline-start-color: var(--destaque);
+}
+
+.arvore button[data-item][aria-current] {
+  background: var(--destaque-leve);
 }
 
 .lateral button[data-item][aria-current] > .icone {
@@ -87,9 +241,23 @@
 }
 
 .lateral .conta {
+  background: var(--sobre);
+  border-radius: var(--canto);
+  box-sizing: border-box;
   color: var(--tinta-2);
+  flex: none;
   font-size: var(--t-detalhe);
   font-variant-numeric: tabular-nums;
+  line-height: var(--altura-titulo);
+  margin-inline-start: auto;
+  min-width: calc(1.25rem * var(--tamanho));
+  padding-inline: calc(var(--e1) / 2);
+  text-align: center;
+}
+
+/* Sobre um item que já tem esse fundo, ele continua à vista. */
+.lateral button:is(:hover, [aria-current]) > .conta {
+  background: var(--menu);
 }
 
 .lateral .conta[data-espera] {
@@ -97,123 +265,145 @@
   font-weight: var(--peso-forte);
 }
 
-.lateral h2 {
-  color: var(--tinta-2);
-  font-size: var(--t-detalhe);
-  font-weight: 400;
-  margin: var(--e2) 0 0;
+/* A árvore: uma linha por item, da mesma altura, para um estado novo não empurrar o que está embaixo. O nome inteiro está no `title`. */
+.arvore .texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.lista-times h2 {
-  align-content: center;
-  min-height: var(--controle);
-  padding-inline: var(--e1);
-}
-
-.lista-times .texto {
-  color: var(--tinta);
-}
-
-.lista-times small {
-  color: var(--tinta-2);
-  display: block;
-  font-size: var(--t-detalhe);
-}
-
-/* No meio da largura de um ícone, para os nomes começarem na mesma linha. */
-.lista-times i {
-  background: var(--borda);
-  border-radius: 50%;
-  flex: none;
-  height: var(--ponto);
-  margin-inline: calc((var(--icone) - var(--ponto)) / 2);
-  width: var(--ponto);
-}
-
-.lista-times i[data-estado="esperando você"] {
-  background: var(--espera);
-}
-
-.lista-times i[data-estado="rodando"] {
-  background: var(--roda);
-}
-
-.lista-limites button[data-item] {
-  font-size: inherit;
-}
-
-.lista-limites .icone {
-  display: none;
-}
-
-.lista-limites p,
-.lista-limites li {
-  font-size: var(--t-detalhe);
-  margin: 0;
-  padding: calc(var(--e1) / 2) var(--e1);
-}
-
-.lista-limites li {
+/* Num time, o tipo do líder fica inteiro: ele é o que separa dois times do mesmo projeto. */
+.arvore > li > .ramo .texto {
   align-items: baseline;
+  color: var(--tinta);
   display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--e1) / 2) var(--e1);
-  justify-content: space-between;
+  gap: calc(var(--e1) / 2);
+}
+
+.arvore > li > .ramo .texto > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arvore > li > .ramo > button[data-item] {
+  border-inline-start-width: var(--traco);
+  gap: calc(var(--e1) * 0.75);
+  padding-inline: 0 calc(var(--e1) / 2);
+}
+
+.arvore small {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+}
+
+.arvore .estado {
+  flex: none;
+}
+
+.arvore .estado:is([data-estado="reprovou"], [data-estado="bloqueou"], [data-estado="parou sem entregar"]) {
+  color: var(--ruim);
+}
+
+.ramo {
+  display: flex;
+  padding-inline-start: var(--seta);
   position: relative;
 }
 
+.ramo > button[data-item] {
+  min-width: 0;
+}
+
+/* A seta fica embaixo da do grupo, e sobra mais linha para o nome. */
+.arvore {
+  margin-inline-start: calc(var(--e1) / -2);
+}
+
+/* Um papel começa depois do nome da tarefa dele. */
+.arvore ul ul button[data-item] {
+  padding-inline-start: calc(var(--e1) * 1.75);
+}
+
+.ramo > button[data-seta]:not([class]) {
+  border-color: transparent;
+  color: var(--tinta-2);
+  inset: 0 auto 0 0;
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+  position: absolute;
+  width: var(--seta);
+}
+
+.arvore ul {
+  padding-inline-start: var(--seta);
+}
+
+.lateral .uso li {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--t-detalhe);
+  gap: 0 var(--e1);
+  justify-content: space-between;
+  padding: calc(var(--e1) / 2) var(--e1);
+}
+
 .lateral .rodape {
-  margin-top: auto;
-  padding-top: var(--e2);
+  border-top: var(--traco) solid var(--linha);
+  flex: none;
+  margin-top: var(--e1);
+  padding: var(--e1) var(--e1) 0;
 }
 
 /* Uma faixa de ícones: os textos saem da vista, e os nomes continuam para leitores de tela. */
-@media (width < 900px) {
-  .arranjo {
-    grid-template-columns: var(--lateral-estreita) minmax(0, 1fr);
-  }
+.lateral[data-faixa] .alto {
+  flex-direction: column;
+  gap: calc(var(--e1) / 2);
+  padding-inline: 0;
+}
 
-  .lateral h1 {
-    padding-inline: 0;
-  }
+.lateral[data-faixa] h1 .simbolo {
+  display: block;
+}
 
-  .lateral h1 .simbolo {
-    display: block;
-    margin-inline: auto;
-  }
+:root .lateral[data-faixa] h1 :is(.claro, .escuro) {
+  display: none !important;
+}
 
-  :root .lateral h1 :is(.claro, .escuro) {
-    display: none !important;
-  }
+.lateral[data-faixa] button[data-item] {
+  flex-direction: column;
+  gap: 0;
+  justify-content: center;
+  padding: calc(var(--e1) / 2) var(--anel) calc(var(--e1) / 2) 0;
+}
 
-  .lateral button[data-item] {
-    flex-direction: column;
-    gap: 0;
-    justify-content: center;
-    padding: calc(var(--e1) / 2) 0;
-  }
+.lateral[data-faixa] button[data-item] :is(.texto, .estado) {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
 
-  .lateral button[data-item] .texto {
-    clip-path: inset(50%);
-    height: 1px;
-    overflow: hidden;
-    position: absolute;
-    white-space: nowrap;
-    width: 1px;
-  }
+.lateral[data-faixa] .conta {
+  margin-inline: auto;
+  min-width: 0;
+}
 
-  .lista-limites .icone {
-    display: block;
-  }
+/* O lugar da barra de rolagem dos dois lados: com ela ou sem ela, os ícones ficam no meio. */
+.lateral[data-faixa] .rolagem {
+  padding: 0;
+  scrollbar-gutter: stable both-edges;
+}
 
-  .lista-limites h2 {
-    margin: 0;
-  }
+.lateral[data-faixa] .arvore {
+  margin: 0;
+}
 
-  .lista-times,
-  .lista-limites > :not(h2) {
-    display: none;
-  }
+.lateral[data-faixa] .ramo {
+  padding: 0;
 }
 
 .rodape > li > button[popovertarget] {

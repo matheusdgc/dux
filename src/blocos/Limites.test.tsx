@@ -3,7 +3,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
 import uso from "../../tests/fixtures/uso.json";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import { Arranjo } from "./Arranjo";
 
 afterEach(() => vi.restoreAllMocks());
@@ -12,7 +14,7 @@ const comUso = { uso, pendentes: [], erro: null };
 async function montar(limites: unknown = comUso) {
   vi.useFakeTimers({ now: 1790000060_000 });
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, limites } });
-  await act(async () => { render(<DuxProvider responderDepois={{}}><Arranjo salvo={tresBlocos()} aoMudar={vi.fn()} /></DuxProvider>); });
+  await act(async () => { render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={tresBlocos()} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   return nucleo;
 }
 const painel = () => screen.getByRole("tabpanel", { name: "Limites" });

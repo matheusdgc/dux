@@ -62,6 +62,20 @@ export function useIrALinha() {
   };
 }
 
+/** Abre Times e leva a rolagem e o foco ao grupo de um time. */
+export function useIrAoTime() {
+  const { abrirBloco } = useArranjo();
+  return (chave: string) => {
+    abrirBloco("times");
+    const time = [...document.querySelectorAll<HTMLElement>("[data-time]")].find((t) => t.dataset.time === chave);
+    const lista = time?.closest(".lista");
+    // Onde só cabe um dos dois, o detalhe pode estar na frente dela.
+    if (lista && getComputedStyle(lista).display === "none") lista.parentElement!.querySelector<HTMLElement>(".detalhe > .volta button")?.click();
+    time?.scrollIntoView();
+    time?.focus({ preventScroll: true });
+  };
+}
+
 const nomeDaPasta = (pasta: string) => pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta;
 
 function LinhaDaLista({ linha, atual, escolher }: { linha: Linha; atual: boolean; escolher(chave: string): void }) {

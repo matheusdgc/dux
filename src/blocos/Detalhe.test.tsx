@@ -4,7 +4,9 @@ import { act, createEvent, fireEvent, render, screen, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import type { Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
 import { esquecerEscritas } from "./EscreverPedido";
@@ -33,7 +35,7 @@ const soTimes = { grid: { orientation: "HORIZONTAL", width: 1000, height: 800, r
 async function montar({ runs = [pronta, login], terminais = [cto, front()], emAndamento, ...respostas }: { runs?: Run[]; terminais?: Terminal[]; emAndamento?: string[]; [comando: string]: unknown } = {}) {
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG } }, marcar_visto: ({ ate }: { ate: number }) => ate, ler_relatorio: "", enviar_pedido: "r8d3", ...respostas });
   await act(async () => {
-    render(<DuxProvider responderDepois={{}} ultimaVisita={ONTEM} emAndamento={emAndamento}><Arranjo salvo={soTimes} aoMudar={vi.fn()} /></DuxProvider>);
+    render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}} ultimaVisita={ONTEM} emAndamento={emAndamento}><Arranjo salvo={soTimes} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
   });
   return nucleo;
 }

@@ -106,7 +106,7 @@
   color: var(--ruim);
 }
 
-.estado[data-estado="esperando você"] {
+.estado:is([data-estado="esperando você"], [data-estado="espera você"]) {
   color: var(--espera);
 }
 

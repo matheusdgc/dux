@@ -1,0 +1,132 @@
+import { describe, expect, test } from "vitest";
+import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
+import type { Pendente, Run, Terminal } from "../tipos";
+import { esperando } from "./espera";
+import { listaDeTimes, nomeDaLinha } from "./lista";
+import { achaTime, arvore, estadoNoMenu } from "./menu";
+import { times } from "./times";
+
+const AGORA = 100_000, DESDE = 50_000;
+const cto = (projeto: string, t: Partial<Terminal> = {}) => terminal({ address: `cto-${projeto}`, name: `cto-${projeto}`, template: "cto", status: "idle", cwd: `C:/projetos/${projeto}`, ...t });
+const tarefa = (projeto: string, nome: string, r: Partial<Run> = {}) => run({
+  run: nome, grupo: nome, objetivo: nome, mtime: AGORA - 500, project: `C:/projetos/${projeto}`, folder: `C:/projetos/${projeto}`, dir: `C:/projetos/${projeto}/${nome}`,
+  cto: { address: `cto-${projeto}`, name: `cto-${projeto}` }, ...r,
+});
+/** Uma entrega que a pessoa ainda não viu. */
+const nova = (projeto: string, nome: string) => tarefa(projeto, nome, { roles: [entregou("back", { report_em: AGORA - 500 })] });
+
+function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false }: { runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean }) {
+  const itens = esperando(all, seguradas, new Set(), new Map(), new Map(), {});
+  const ctx = { esperando: new Set(itens.flatMap((i) => i.terminal?.address ?? [])), pendentes: seguradas, agora: AGORA };
+  const lista = times(runs, all, DESDE, ctx);
+  const nos = arvore(listaDeTimes(lista, itens, [], all).grupos, all, ctx, { busca, foco });
+  for (const { time, estado } of nos) expect(estado).toBe(estadoNoMenu(time, ctx));
+  return nos;
+}
+const nomes = (nos: ReturnType<typeof montar>) => nos.map(({ time, estado, novos }) => [time.nome, estado, novos]);
+const tarefas = (nos: ReturnType<typeof montar>) => nos.map(({ tarefas }) => tarefas.map(({ linha }) => nomeDaLinha(linha)));
+
+const front = (projeto: string, nome: string, t: Partial<Terminal> = {}) =>
+  terminal({ address: `front-${projeto}`, name: `${nome}-front-claude`, parent: `cto-${projeto}`, status: "working", cwd: `C:/projetos/${projeto}`, ...t });
+const parou = { status: "blocked", status_kind: "question", status_msg: "Qual?\n1. Sim\n2. Não" };
+
+describe("o estado de um time", () => {
+  test("espera você: uma tarefa ou o próprio líder", () => {
+    expect(nomes(montar({ all: [cto("loja", parou)] }))).toEqual([["loja (CTO)", "espera você", 0]]);
+    expect(nomes(montar({ all: [cto("loja", { status: "working" }), front("loja", "login", parou)], runs: [tarefa("loja", "login", { roles: [papel("front")] })] })))
+      .toEqual([["loja (CTO)", "espera você", 0]]);
+  });
+
+  test("trabalhando: o líder ou, com ele parado, uma tarefa dele", () => {
+    expect(nomes(montar({ all: [cto("loja", { status: "working" })] }))[0][1]).toBe("trabalhando");
+    expect(nomes(montar({ all: [cto("loja"), front("loja", "login")], runs: [tarefa("loja", "login", { roles: [papel("front")] })] }))[0][1]).toBe("trabalhando");
+  });
+
+  test("parado, e líder fechado", () => {
+    expect(nomes(montar({ all: [cto("loja")] }))[0][1]).toBe("parado");
+    expect(nomes(montar({ runs: [nova("loja", "vitrine")] }))).toEqual([["loja (CTO)", "líder fechado", 1]]);
+  });
+});
+
+describe("a árvore", () => {
+  test("cada tarefa com os papéis na ordem das etapas, o estado de cada um e o terminal de quem está aberto", () => {
+    const aberto = front("loja", "login");
+    const [{ tarefas: [{ linha, papeis }] }] = montar({
+      all: [cto("loja"), aberto],
+      runs: [tarefa("loja", "login", { roles: [papel("qa", { label: "QA", phase: "Revisão" }), papel("front"), entregou("back"), papel("po", { label: "PO", phase: "Produto" })] })],
+    });
+    expect(nomeDaLinha(linha)).toBe("login");
+    expect(papeis).toEqual([
+      { nome: "PO", estado: "sem relatório" }, { nome: "Back", estado: "entregou" }, { nome: "Front", estado: "trabalhando", terminal: aberto }, { nome: "QA", estado: "sem relatório" },
+    ]);
+  });
+
+  test("um papel que espera a pessoa diz o mesmo que o time, também segurado, sem terminal", () => {
+    const runs = [tarefa("loja", "login", { roles: [papel("front")] })];
+    const parado = front("loja", "login", parou);
+    expect(montar({ all: [cto("loja"), parado], runs })[0].tarefas[0].papeis).toEqual([{ nome: "Front", estado: "espera você", terminal: parado }]);
+    const [{ estado, tarefas }] = montar({ all: [cto("loja")], runs, seguradas: [pendente()] });
+    expect([estado, tarefas[0].papeis]).toEqual(["espera você", [{ nome: "Front", estado: "espera você" }]]);
+  });
+
+  test("um papel que está em dois runs da tarefa aparece uma vez", () => {
+    const base = tarefa("loja", "login", { roles: [entregou("front")] });
+    const depois = tarefa("loja", "login-2", { grupo: "login", mtime: AGORA - 100, roles: [papel("front")] });
+    expect(montar({ all: [cto("loja"), front("loja", "login-2")], runs: [base, depois] })[0].tarefas.map((t) => t.papeis.map((p) => p.estado))).toEqual([["trabalhando"]]);
+  });
+
+  test("o pedido do próprio líder é uma linha sem papéis", () => {
+    const [{ tarefas: [{ linha, papeis }] }] = montar({ all: [cto("loja", parou)] });
+    expect([nomeDaLinha(linha), papeis]).toEqual(["Pedido do líder", []]);
+  });
+
+  test("times e tarefas ficam em ordem alfabética: ninguém muda de lugar quando passa a esperar", () => {
+    const runs = [nova("loja", "vitrine"), tarefa("loja", "login", { roles: [papel("front")] }), nova("loja", "Água")];
+    const antes = montar({ all: [cto("padaria"), cto("loja"), cto("horta")], runs });
+    const depois = montar({ all: [cto("padaria", parou), cto("loja"), cto("horta"), front("loja", "login", parou)], runs });
+    for (const nos of [antes, depois]) {
+      expect(nos.map((n) => n.time.projeto)).toEqual(["horta", "loja", "padaria"]);
+      expect(tarefas(nos)[1]).toEqual(["Água", "login", "vitrine"]);
+    }
+  });
+});
+
+describe("Foco", () => {
+  test("tira quem está parado ou com o líder fechado e deixa quem espera, trabalha ou tem retorno novo", () => {
+    const cena = {
+      all: [cto("horta"), cto("jardim", { status: "working" }), cto("loja", parou), cto("padaria")],
+      runs: [nova("padaria", "forno"), nova("oficina", "bancada"), tarefa("escola", "sala", { roles: [papel("back")] })],
+    };
+    expect(nomes(montar(cena)).map(([nome]) => nome)).toEqual(["escola (CTO)", "horta (CTO)", "jardim (CTO)", "loja (CTO)", "oficina (CTO)", "padaria (CTO)"]);
+    expect(nomes(montar({ ...cena, foco: true }))).toEqual([
+      ["jardim (CTO)", "trabalhando", 0], ["loja (CTO)", "espera você", 0], ["oficina (CTO)", "líder fechado", 1], ["padaria (CTO)", "parado", 1],
+    ]);
+  });
+});
+
+describe("a busca", () => {
+  const cena = { all: [cto("Padaria"), cto("loja", { template: "cmo", name: "cmo-loja" })], runs: [nova("Padaria", "Forno novo"), nova("Padaria", "Pão de queijo")] };
+
+  test("sem acento nem maiúscula, no projeto e no tipo do líder, com todas as tarefas do time", () => {
+    const achou = montar({ ...cena, busca: " padária " });
+    expect([nomes(achou).map(([nome]) => nome), tarefas(achou)]).toEqual([["Padaria (CTO)"], [["Forno novo", "Pão de queijo"]]]);
+    expect(achaTime(achou[0].time, "padária")).toBe(true);
+    expect(nomes(montar({ ...cena, busca: "cmo" })).map(([nome]) => nome)).toEqual(["loja (CMO)"]);
+    expect(nomes(montar({ ...cena, busca: "loja cmo" })).map(([nome]) => nome)).toEqual(["loja (CMO)"]);
+  });
+
+  test("por uma tarefa, traz o time só com ela", () => {
+    const achou = montar({ ...cena, busca: "pao" });
+    expect([nomes(achou).map(([nome]) => nome), tarefas(achou)]).toEqual([["Padaria (CTO)"], [["Pão de queijo"]]]);
+    expect(achaTime(achou[0].time, "pao")).toBe(false);
+  });
+
+  test("ignora o Foco, e só espaços não são uma busca", () => {
+    const parado = { all: [cto("horta")], foco: true };
+    expect(montar(parado)).toEqual([]);
+    expect(montar({ ...parado, busca: "hor" })).toHaveLength(1);
+    expect(montar({ ...parado, busca: "  " })).toEqual([]);
+  });
+
+  test("o que ninguém tem não acha nada", () => expect(montar({ ...cena, busca: "xyz" })).toEqual([]));
+});

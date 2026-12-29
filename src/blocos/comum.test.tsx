@@ -4,7 +4,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import { Arranjo } from "./Arranjo";
 import { Botao, IconeDoEstado, LetraDoProjeto } from "./comum";
 
@@ -106,7 +108,7 @@ test("um bloco que quebra diz isso e volta com Tentar de novo, e os outros segue
   // O React registra todo erro que um limite segura.
   const registro = vi.spyOn(console, "error").mockImplementation(() => {});
   nucleoFalso({ estado_atual: tudoLido });
-  await act(async () => { render(<DuxProvider responderDepois={{}}><Arranjo salvo={tresBlocos()} aoMudar={vi.fn()} /></DuxProvider>); });
+  await act(async () => { render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={tresBlocos()} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   const painel = (nome: string) => screen.getByRole("tabpanel", { name: nome });
   const tentar = () => act(async () => { fireEvent.click(within(painel("Limites")).getByRole("button", { name: /^Tenta/ })); });
   const outros = () => {

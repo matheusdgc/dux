@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { destino, entregou, mensagem, papel, pedido, run, terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import type { PedidoDaCentral, Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
 import { esquecerEscritas } from "./EscreverPedido";
@@ -29,7 +31,7 @@ async function montar({ terminais = [loja()], runs = [], lista = [], rascunho = 
     ...respostas,
   });
   let tela!: ReturnType<typeof render>;
-  await act(async () => { tela = render(<DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider>); });
+  await act(async () => { tela = render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   return { ...nucleo, ...tela, chegam: (lista: PedidoDaCentral[]) => nucleo.emitir("pedidos", { lista, rascunho, erro: null }) };
 }
 

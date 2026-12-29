@@ -22,11 +22,21 @@ export type Aparencia = { [A in Ajuste]: keyof (typeof AJUSTES)[A]["opcoes"] } &
   /** Os dois se escolhem no próprio Mapa, e não no bloco Aparência. */
   mapaParados: boolean;
   mapaModelos: boolean;
+  /** Os três se escolhem no próprio menu. */
+  menuFoco: boolean;
+  menuRecolhido: boolean;
+  menuFechados: GrupoDoMenu[];
 };
+
+export const GRUPOS_DO_MENU = ["telas", "times", "limites"] as const;
+export type GrupoDoMenu = (typeof GRUPOS_DO_MENU)[number];
+
+/** O bloco Aparência não os mostra: nem voltam com ele nem deixam de desfazer por causa deles. */
+export const FORA_DO_BLOCO = ["mapaParados", "mapaModelos", "menuFoco", "menuRecolhido", "menuFechados"] as const satisfies (keyof Aparencia)[];
 
 export const INICIAL: Aparencia = {
   tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", cantos: "suaves", movimento: "sistema",
-  cor: "#fd5d01", nomeDaLetra: "", mapaParados: true, mapaModelos: true,
+  cor: "#fd5d01", nomeDaLetra: "", mapaParados: true, mapaModelos: true, menuFoco: false, menuRecolhido: false, menuFechados: [],
 };
 
 export const MAXIMO_DO_NOME = 100;
@@ -43,8 +53,9 @@ export function normalizar(salvo: unknown): Aparencia {
   else if (a.destaque === "outra") a.destaque = INICIAL.destaque;
   if (typeof lido.nomeDaLetra === "string" && lido.nomeDaLetra.trim()) a.nomeDaLetra = lido.nomeDaLetra.trim().slice(0, MAXIMO_DO_NOME);
   else if (a.letra === "outra") a.letra = INICIAL.letra;
-  if (typeof lido.mapaParados === "boolean") a.mapaParados = lido.mapaParados;
-  if (typeof lido.mapaModelos === "boolean") a.mapaModelos = lido.mapaModelos;
+  for (const campo of ["mapaParados", "mapaModelos", "menuFoco", "menuRecolhido"] as const) if (typeof lido[campo] === "boolean") a[campo] = lido[campo];
+  const fechados = lido.menuFechados;
+  if (Array.isArray(fechados)) a.menuFechados = GRUPOS_DO_MENU.filter((grupo) => fechados.includes(grupo));
   return a;
 }
 

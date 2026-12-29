@@ -50,6 +50,9 @@
   --canto-menor: calc(var(--canto) * 0.7);
   --traco: 1px;
   --controle: 30px;
+  --item: 29px;
+  --barra-do-item: 3px;
+  --seta: calc(1.5rem * var(--tamanho));
   --anel: 2px;
   --anel-fora: 2px;
   --icone: calc(1rem * var(--tamanho));
@@ -204,7 +207,7 @@ button[data-so-icone]:not([class]) {
   width: var(--icone);
 }
 
-/* A barra de uso de um modelo, no menu e em Limites. */
+/* A barra de uso de um modelo, em Limites. */
 meter {
   appearance: none;
   background: var(--linha);

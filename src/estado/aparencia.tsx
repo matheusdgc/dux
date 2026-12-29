@@ -1,7 +1,7 @@
 /** A aparência em vigor: quem a põe na janela, quem a guarda e o que dá para desfazer. */
 import { invoke } from "@tauri-apps/api/core";
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
-import { citar, INICIAL, TODOS, type Aparencia } from "../regras/aparencia";
+import { citar, FORA_DO_BLOCO, INICIAL, TODOS, type Aparencia } from "../regras/aparencia";
 import { destaqueDe } from "../regras/cor";
 
 /** Muda o estilo da janela com as transições desligadas: um tema novo não passa de uma cor à outra aos poucos. */
@@ -90,9 +90,8 @@ export function AparenciaProvider({ salva, children }: { salva: Aparencia; child
   return (
     <Contexto value={{
       atual, lado, erro,
-      // As do Mapa: o bloco Aparência não as mostra, então nem voltam com ele nem deixam de desfazer por causa delas.
-      mudar: (parte) => por({ ...atual, ...parte }, "mapaParados" in parte || "mapaModelos" in parte ? antes && { ...antes, ...parte } : undefined),
-      voltarAoInicial: () => por({ ...INICIAL, mapaParados: atual.mapaParados, mapaModelos: atual.mapaModelos }, atual),
+      mudar: (parte) => por({ ...atual, ...parte }, FORA_DO_BLOCO.some((campo) => campo in parte) ? antes && { ...antes, ...parte } : undefined),
+      voltarAoInicial: () => por({ ...INICIAL, ...Object.fromEntries(FORA_DO_BLOCO.map((campo) => [campo, atual[campo]])) }, atual),
       desfazer: antes && (() => por(antes)),
       salvarDeNovo: () => salvar(atual),
     }}>

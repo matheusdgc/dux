@@ -4,7 +4,9 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, tudoLido } from "../../tests/nucleo";
+import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
+import { INICIAL } from "../regras/aparencia";
 import type { Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
 import { alvoDe } from "./registro";
@@ -850,7 +852,7 @@ describe("o fim", () => {
 describe("quem é", () => {
   test("abrir pelo Dux leva o foco para a aba, nunca para o campo de digitação", async () => {
     const { chamadas } = nucleoFalso({ estado_atual: { ...tudoLido, terminais: [cto, front({ status: "blocked", status_msg: "answer: Pode?" })] }, abrir_terminal: 1 });
-    render(<DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={() => {}} /></DuxProvider>);
+    render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={() => {}} /></DuxProvider></AparenciaProvider>);
     await passar();
     // A Central está na frente.
     fireEvent.click(screen.getByTitle("Times"));

@@ -12,7 +12,7 @@ export interface LinhaDeUso {
   nome: string;
   /** "5 h: 55% usado", ou "semana: 100% usado, volta às 14:00" */
   usos: string[];
-  /** Para o menu, o da janela mais cheia: "semana: 30%", ou "volta sex, 11:17" se acabou. Um modelo parado diz isso antes: "sem login", "pausado: 85%". */
+  /** Para o menu, o da janela mais cheia: "30%", ou "volta sex, 11:17" se acabou. Um modelo parado diz isso antes: "sem login", "pausado: 85%". */
   curto: string;
   /** De 0 a 100, o da mesma janela; falta se ninguém informou. */
   parte?: number;
@@ -56,7 +56,7 @@ function linha(m: UsoModelo, agora: number): LinhaDeUso {
   return {
     nome: m.rotulo || m.nome || "Modelo sem nome",
     curto: tipo !== "sem-login" && cheia?.usado >= 100 && cheia.volta ? volta(cheia.volta, agora).slice(2)
-      : palavra || (cheia ? `${pausada ? "pausado" : nomeCurto(cheia.nome)}: ${Math.round((pausada ?? cheia).usado)}%` : saldo || "sem limite informado"),
+      : palavra || (cheia ? `${pausada ? "pausado: " : ""}${Math.round((pausada ?? cheia).usado)}%` : saldo || "sem limite informado"),
     parte: cheia && Math.min(100, Math.max(0, cheia.usado)),
     usos: usos.length ? usos : [saldo || "sem limite informado"],
     estado: [estado, pausada && `pausado em ${corte}%`].filter(Boolean).join(", "),

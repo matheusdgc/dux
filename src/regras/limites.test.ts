@@ -11,7 +11,7 @@ const comJanelas = (janelas: unknown[], m: object = {}) => de({ limites: { em: A
 
 test("o exemplo: uso, estado e um modelo de que só se sabe o nome", () => {
   expect(linhasDeUso(uso, 1790000060)).toEqual([
-    { nome: "Codex", usos: ["5 h: 55% usado", "semana: 41% usado"], curto: "5 h: 55%", parte: 55, estado: "", lido: "" },
+    { nome: "Codex", usos: ["5 h: 55% usado", "semana: 41% usado"], curto: "55%", parte: 55, estado: "", lido: "" },
     { nome: "Modelo A", usos: ["saldo R$ 12,00 de R$ 20,00"], curto: "sem cota", estado: "pulado às 15:01: sem cota", lido: "" },
     { nome: "modelo-b", usos: ["sem limite informado"], curto: "sem limite informado", estado: "", lido: "" },
   ]);
@@ -39,10 +39,10 @@ describe("quando volta", () => {
 
 test("no menu, só a janela mais cheia: quanto foi usado ou, se acabou, quando volta", () => {
   const curto = (...janelas: unknown[]) => { const { curto, parte } = comJanelas(janelas); return [curto, parte]; };
-  expect(curto(janela("5 horas", 12.4), janela("semana", 30))).toEqual(["semana: 30%", 30]);
+  expect(curto(janela("5 horas", 12.4), janela("semana", 30))).toEqual(["30%", 30]);
   expect(curto(janela("5 horas", 100), janela("semana", 41))).toEqual(["volta às 14:00", 100]);
   expect(curto(janela("5 horas", 104, null))).toEqual(["sem cota", 100]);
-  expect(curto(janela("5 horas", 100, as(9)))).toEqual(["5 h: 0%", 0]);
+  expect(curto(janela("5 horas", 100, as(9)))).toEqual(["0%", 0]);
 });
 
 test("no menu, um modelo parado diz isso antes de quanto foi usado", () => {

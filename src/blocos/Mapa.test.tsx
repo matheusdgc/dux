@@ -105,10 +105,10 @@ describe("a faixa", () => {
     await montar({ terminais: [cto({ cwd: "C:/worktrees/loja-nova" })], runs: [vitrine] });
     expect(faixas().map((f) => f.querySelector("h2")!.textContent)).toEqual(["loja (CTO)"]);
     const menu = within(screen.getByRole("navigation", { name: "Menu" }));
-    expect(within(menu.getByRole("list", { name: "Times" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["loja, CTO, rodando"]);
+    expect(menu.getByRole("button", { name: "loja, CTO, trabalhando" })).toBeTruthy();
     await clicar(/^Abrir terminal: loja \(CTO\)$/);
     expect(document.querySelector(".terminal .cabecalho span")!.textContent).toBe("loja (CTO)");
-    await noMenu(/^Times/);
+    await noMenu(/^Times(?!, grupo)/);
     expect(screen.getByRole("heading", { name: "loja (CTO)" })).toBeTruthy();
   });
 
@@ -237,7 +237,7 @@ describe("os cliques", () => {
 
   test("com o pedido deixado para depois, o papel abre o terminal", async () => {
     await montar(cena);
-    await noMenu(/^Times/);
+    await noMenu(/^Times(?!, grupo)/);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Responder depois/ })); });
     await noMenu("Mapa");
     expect(etapas()[2]).toContain("espera você");
@@ -491,7 +491,7 @@ describe("o modelo de cada papel", () => {
 
   test("com o Mapa escondido, nada é conferido", async () => {
     const { de, emitir } = await comModelos();
-    await noMenu(/^Times/);
+    await noMenu(/^Times(?!, grupo)/);
     const antes = de("conferir_modelos").length;
     await emitir("limites", { ...semLimites, uso });
     expect(de("conferir_modelos")).toHaveLength(antes);
