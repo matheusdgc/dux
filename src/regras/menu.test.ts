@@ -57,16 +57,17 @@ describe("a árvore", () => {
     });
     expect(nomeDaLinha(linha)).toBe("login");
     expect(papeis).toEqual([
-      { nome: "PO", estado: "sem relatório" }, { nome: "Back", estado: "entregou" }, { nome: "Front", estado: "trabalhando", terminal: aberto }, { nome: "QA", estado: "sem relatório" },
+      { role: "po", nome: "PO", estado: "sem relatório" }, { role: "back", nome: "Back", estado: "entregou" },
+      { role: "front", nome: "Front", estado: "trabalhando", terminal: aberto }, { role: "qa", nome: "QA", estado: "sem relatório" },
     ]);
   });
 
   test("um papel que espera a pessoa diz o mesmo que o time, também segurado, sem terminal", () => {
     const runs = [tarefa("loja", "login", { roles: [papel("front")] })];
     const parado = front("loja", "login", parou);
-    expect(montar({ all: [cto("loja"), parado], runs })[0].tarefas[0].papeis).toEqual([{ nome: "Front", estado: "espera você", terminal: parado }]);
+    expect(montar({ all: [cto("loja"), parado], runs })[0].tarefas[0].papeis).toEqual([{ role: "front", nome: "Front", estado: "espera você", terminal: parado }]);
     const [{ estado, tarefas }] = montar({ all: [cto("loja")], runs, seguradas: [pendente()] });
-    expect([estado, tarefas[0].papeis]).toEqual(["espera você", [{ nome: "Front", estado: "espera você" }]]);
+    expect([estado, tarefas[0].papeis]).toEqual(["espera você", [{ role: "front", nome: "Front", estado: "espera você" }]]);
   });
 
   test("um papel que está em dois runs da tarefa aparece uma vez", () => {
@@ -88,6 +89,45 @@ describe("a árvore", () => {
       expect(nos.map((n) => n.time.projeto)).toEqual(["horta", "loja", "padaria"]);
       expect(tarefas(nos)[1]).toEqual(["Água", "login", "vitrine"]);
     }
+  });
+});
+
+describe("dois líderes iguais no mesmo projeto", () => {
+  const dois = [cto("loja", { address: "t2", name: "cto-loja-2", status: "working", created_ms: 1 }), cto("loja", { created_ms: 5 }), cto("horta")];
+
+  test("têm o nome do terminal, também quando o Foco ou a busca só mostram um deles", () => {
+    expect(montar({ all: dois }).map((n) => [n.nome, n.terminal])).toEqual([
+      ["horta (CTO)", undefined], ["loja (CTO), cto-loja", "cto-loja"], ["loja (CTO), cto-loja-2", "cto-loja-2"],
+    ]);
+    expect(montar({ all: dois, foco: true }).map((n) => n.nome)).toEqual(["loja (CTO), cto-loja-2"]);
+  });
+
+  test("sem nome, o endereço", () => {
+    expect(montar({ all: [cto("loja"), cto("loja", { address: "t2", name: null })] }).map((n) => n.terminal)).toContain("t2");
+  });
+});
+
+describe("o ramo de um time", () => {
+  const ramos = (all: Terminal[], runs = [nova("loja", "vitrine")]) => montar({ all, runs }).map((n) => n.ramo);
+
+  test("é o mesmo com o líder aberto, fechado e de volta noutro endereço", () => {
+    const antes = ramos([cto("loja")]);
+    expect(antes).toEqual([expect.any(String)]);
+    expect(ramos([])).toEqual(antes);
+    expect(ramos([cto("loja", { address: "t9" })])).toEqual(antes);
+  });
+
+  test("separa dois líderes iguais, e quem volta reencontra o dele", () => {
+    const outro = cto("loja", { address: "t2", name: "cto-loja-2" });
+    const antes = ramos([cto("loja"), outro]);
+    expect(new Set(antes).size).toBe(2);
+    // O segundo não muda o do primeiro.
+    expect(ramos([cto("loja")])).toEqual([antes[0]]);
+    expect(ramos([outro, cto("loja", { address: "t9" })])).toEqual(antes);
+  });
+
+  test("separa os tipos e os projetos", () => {
+    expect(new Set(ramos([cto("loja"), cto("loja", { address: "m", name: "cmo-loja", template: "cmo" }), cto("horta")])).size).toBe(3);
   });
 });
 

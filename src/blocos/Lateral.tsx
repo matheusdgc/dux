@@ -8,7 +8,6 @@ import type { GrupoDoMenu } from "../regras/aparencia";
 import { linhasDeUso } from "../regras/limites";
 import { listaDeTimes, nomeDaLinha } from "../regras/lista";
 import { achaTime, arvore, tipoDoLider } from "../regras/menu";
-import { timeEspera } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Amparo, Aviso, Botao, Estado, LetraDoProjeto } from "./comum";
 import { useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
@@ -43,16 +42,14 @@ function Item({ bloco, aoClicar, children }: { bloco: (typeof UNICOS)[number]; a
   );
 }
 
-/** Um grupo que abre e fecha pelo título, e fica assim guardado. Na faixa não há título, e tudo aparece. */
-function Grupo({ id, nome, faixa, conta, botao, children }: { id: GrupoDoMenu; nome: string; faixa: boolean; /** Quem espera a pessoa lá dentro. */ conta?: ReactNode; botao?: ReactNode; children: ReactNode }) {
-  const { atual: { menuFechados }, mudar } = useAparencia();
-  const aberto = faixa || !menuFechados.includes(id);
+/** Um grupo que abre e fecha pelo título. Na faixa não há título, e tudo aparece. */
+function Grupo({ id, nome, faixa, aberto, aoAbrir, conta, botao, children }: { id: GrupoDoMenu; nome: string; faixa: boolean; aberto: boolean; aoAbrir(): void; /** Quem espera a pessoa lá dentro. */ conta?: ReactNode; botao?: ReactNode; children: ReactNode }) {
   return (
     <section>
       <div className="titulo">
         <h2 className={faixa ? "so-leitor" : undefined}>
           {faixa ? <span id={`menu-${id}`}>{nome}</span> : (
-            <button type="button" aria-expanded={aberto} onClick={() => mudar({ menuFechados: aberto ? [...menuFechados, id] : menuFechados.filter((g) => g !== id) })}>
+            <button type="button" aria-expanded={aberto} onClick={aoAbrir}>
               <Icone nome="seta" />
               {/* "grupo": há um item com o nome de cada um. */}
               <span id={`menu-${id}`}>{nome}</span><span className="so-leitor">, grupo</span>
@@ -94,24 +91,31 @@ function Itens({ faixa }: { faixa: boolean }) {
   const [escrita, setEscrita] = useState("");
   // Na faixa o campo não está à vista: a busca deixada nele esconderia times sem dizer por quê.
   const busca = faixa ? "" : escrita.trim();
-  /** Os times e as tarefas que a pessoa abriu ou fechou. Vale enquanto o Dux está aberto. */
+  /** O que a pessoa abriu ou fechou na árvore e, durante uma busca, o grupo Times. Vale enquanto o Dux está aberto. */
   const [ramos, setRamos] = useState<Record<string, boolean>>({});
   const ramo = (chave: string, deInicio = false) => {
     const aberto = ramos[chave] ?? deInicio;
     return { aberto, aoAbrir: () => setRamos({ ...ramos, [chave]: !aberto }) };
   };
+  const grupo = (id: GrupoDoMenu) => {
+    const fechado = menuFechados.includes(id);
+    return { id, faixa, aberto: faixa || !fechado, aoAbrir: () => mudar({ menuFechados: fechado ? menuFechados.filter((g) => g !== id) : [...menuFechados, id] }) };
+  };
+  // O que a busca acha tem de estar à vista; fechar vale só para ela, e nada disso é guardado.
+  const grupoTimes = { ...grupo("times"), ...(busca && ramo(`${busca}|`, true)) };
   const all = terminais ?? [];
-  const nos = arvore(listaDeTimes(times ?? [], itens, adiados, all).grupos, all, ctx, { busca, foco: menuFoco });
+  const { grupos } = listaDeTimes(times ?? [], itens, adiados, all);
+  const nos = arvore(grupos, all, ctx, { busca, foco: menuFoco }).map((no) => {
+    // Achado por uma tarefa, abre nela, e fechar também vale só para esta busca.
+    const porTarefa = !!busca && !achaTime(no.time, busca);
+    return { ...no, ...ramo(porTarefa ? `${busca}|${no.ramo}` : no.ramo, porTarefa) };
+  });
   const novos = (times ?? []).flatMap((t) => t.cartoes).flatMap((c) => c.retornos).filter((r) => r.novo).length;
-  const esperam = (times ?? []).filter((t) => timeEspera(t, ctx.esperando)).length;
-  const foco = useFocoQueFica(nos.flatMap(({ time, tarefas }) => [time.chave, ...tarefas.map(({ linha }) => linha.chave)].map(noMenu)));
+  // Como em Esperando você: o que ficou para depois não conta.
+  const esperam = grupos.filter((g) => g.linhas.some((l) => l.pedidos.some((p) => itens.includes(p)))).length;
+  // Só o que está à vista: o foco de quem sumiu não cabe numa tarefa dobrada.
+  const foco = useFocoQueFica(grupoTimes.aberto ? nos.flatMap((no) => [no.ramo, ...(no.aberto && !faixa ? no.tarefas.map(({ linha }) => linha.chave) : [])].map(noMenu)) : []);
   const completo = useRef<HTMLButtonElement>(null);
-
-  function buscar(texto: string) {
-    setEscrita(texto);
-    // O que a busca acha tem de estar à vista.
-    if (texto.trim() && menuFechados.includes("times")) mudar({ menuFechados: menuFechados.filter((g) => g !== "times") });
-  }
 
   return (
     <div className="itens" {...foco}>
@@ -120,7 +124,7 @@ function Itens({ faixa }: { faixa: boolean }) {
           <label className="busca">
             <Icone nome="lupa" />
             <span className="so-leitor">Buscar time ou tarefa</span>
-            <input type="search" placeholder="Buscar time ou tarefa" spellCheck={false} value={escrita} onChange={(e) => buscar(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") buscar(""); }} />
+            <input type="search" placeholder="Buscar time ou tarefa" spellCheck={false} value={escrita} onChange={(e) => setEscrita(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setEscrita(""); }} />
           </label>
           <div className="modo" role="group" aria-label="O que o menu mostra">
             <button type="button" aria-pressed={menuFoco} onClick={() => mudar({ menuFoco: true })}>Foco</button>
@@ -129,7 +133,7 @@ function Itens({ faixa }: { faixa: boolean }) {
         </>
       )}
       <div className="rolagem">
-        <Grupo id="telas" nome="Telas" faixa={faixa} conta={<Contagem n={itens.length} um="pedido esperando você" varios="pedidos esperando você" espera />}>
+        <Grupo {...grupo("telas")} nome="Telas" conta={<Contagem n={itens.length} um="pedido esperando você" varios="pedidos esperando você" espera />}>
           <ul aria-labelledby="menu-telas">
             <li><Item bloco="central"><Contagem n={respondidos} um="pedido com resposta nova" varios="pedidos com resposta nova" /></Item></li>
             <li><Item bloco="esperando" aoClicar={() => irAosPedidos()}><Contagem n={itens.length} um="pedido" varios="pedidos" espera /></Item></li>
@@ -137,22 +141,22 @@ function Itens({ faixa }: { faixa: boolean }) {
             <li><Item bloco="mapa" /></li>
           </ul>
         </Grupo>
-        <Grupo id="times" nome="Times" faixa={faixa} conta={<Contagem n={esperam} um="time esperando você" varios="times esperando você" espera />}>
+        <Grupo {...grupoTimes} nome="Times" conta={<Contagem n={esperam} um="time esperando você" varios="times esperando você" espera />}>
           <ul aria-labelledby="menu-times" className="arvore">
-            {nos.map(({ time, estado, novos, tarefas }) => {
-              const tipo = tipoDoLider(time), porTarefa = !!busca && !achaTime(time, busca);
+            {nos.map(({ time, nome, terminal, ramo: chave, estado, novos, tarefas, aberto, aoAbrir }) => {
+              const tipo = tipoDoLider(time);
               return (
                 <Ramo
-                  key={time.chave}
-                  chave={noMenu(time.chave)}
-                  seta={!faixa && tarefas.length ? `Tarefas: ${time.nome}` : undefined}
-                  // Achado por uma tarefa, abre nela; fechar vale só para esta busca.
-                  {...ramo(porTarefa ? `${busca}|${time.chave}` : time.chave, porTarefa)}
+                  key={chave}
+                  chave={noMenu(chave)}
+                  seta={!faixa && tarefas.length ? `Tarefas: ${nome}` : undefined}
+                  aberto={aberto}
+                  aoAbrir={aoAbrir}
                   item={(
-                    <button type="button" data-item title={`${time.nome}, ${estado}`} onClick={() => irAoTime(time.chave)}>
+                    <button type="button" data-item title={faixa ? `${nome}, ${estado}` : nome} onClick={() => irAoTime(time.chave)}>
                       <LetraDoProjeto pasta={time.pasta} nome={time.projeto} />
                       <span className="texto"><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
-                      <span className="so-leitor">,</span> <Estado texto={estado} />
+                      <span className="so-leitor">,</span> <span className="embaixo">{terminal && <><span>{terminal}</span>, </>}<Estado texto={estado} /></span>
                       <Contagem n={novos} um="retorno novo" varios="retornos novos" />
                     </button>
                   )}
@@ -164,13 +168,13 @@ function Itens({ faixa }: { faixa: boolean }) {
                         key={linha.chave}
                         chave={noMenu(linha.chave)}
                         seta={papeis.length ? `Papéis: ${nome}` : undefined}
-                        {...ramo(`${time.chave}|${linha.chave}`)}
+                        {...ramo(linha.chave)}
                         item={<button type="button" data-item aria-current={linha.chave === escolhida || undefined} title={nome} onClick={irATarefa}><span className="texto">{nome}</span></button>}
                       >
-                        {papeis.map(({ nome: papel, estado, terminal }, i) => (
-                          <li key={i}>
-                            <button type="button" data-item title={terminal ? "Abrir terminal" : "Ver em Times"} onClick={terminal ? () => abrirBloco("terminal", alvoDe(terminal)) : irATarefa}>
-                              <span className="texto">{papel}</span><span className="so-leitor">,</span> <Estado texto={estado} />
+                        {papeis.map(({ role, nome: papel, estado, terminal }) => (
+                          <li key={role}>
+                            <button type="button" data-item title={`${papel}: ${terminal ? "abrir terminal" : "ver em Times"}`} onClick={terminal ? () => abrirBloco("terminal", alvoDe(terminal)) : irATarefa}>
+                              <span className="texto">{papel}</span><span className="so-leitor">,</span> <span className="embaixo"><Estado texto={estado} /></span>
                             </button>
                           </li>
                         ))}
@@ -191,7 +195,7 @@ function Itens({ faixa }: { faixa: boolean }) {
             </>
           )}
         </Grupo>
-        <Grupo id="limites" nome="Limites" faixa={faixa} botao={<Botao nome="Abrir o bloco" de="Limites" quieto icone="limites" aoClicar={() => abrirBloco("limites")} />}>
+        <Grupo {...grupo("limites")} nome="Limites" botao={<Botao nome="Abrir o bloco" de="Limites" quieto icone="limites" aoClicar={() => abrirBloco("limites")} />}>
           {faixa ? <Item bloco="limites" /> : (
             <>
               {(erro || limites?.erro) && <p>Não deu para ler agora.</p>}
@@ -199,7 +203,8 @@ function Itens({ faixa }: { faixa: boolean }) {
                 {linhasDeUso(limites?.uso, agora / 1000).map(({ nome, curto, usos, estado }, i) => (
                   <li key={i} title={[...usos, estado].filter(Boolean).join(", ")}>
                     <span>{nome}</span> <span className="menor">{curto}</span>
-                    {estado && <span className="so-leitor">, {estado}</span>}
+                    {/* "sem login" já está à vista: só o motivo. */}
+                    {estado && <span className="so-leitor">{estado.startsWith(curto) ? estado.slice(curto.length) : `, ${estado}`}</span>}
                   </li>
                 ))}
               </ul>

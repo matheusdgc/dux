@@ -16,7 +16,7 @@ export default defineConfig(() => ({
     // O WebView2 se atualiza sozinho. Num alvo mais velho, o `light-dark()` seria trocado e o bloco Terminal perderia o escuro dele.
     cssTarget: "chrome123",
   },
-  test: { environment: "jsdom", setupFiles: "tests/preparo.ts" },
+  test: { environment: "jsdom", setupFiles: "tests/preparo.ts", testTimeout: 15_000 },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

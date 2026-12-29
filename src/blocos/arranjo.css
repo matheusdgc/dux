@@ -265,8 +265,8 @@
   font-weight: var(--peso-forte);
 }
 
-/* A árvore: uma linha por item, da mesma altura, para um estado novo não empurrar o que está embaixo. O nome inteiro está no `title`. */
-.arvore .texto {
+/* A árvore: o estado de um time e de um papel tem uma linha só dele, sempre, para um novo não empurrar o que está embaixo. O nome inteiro está no `title`. */
+.arvore :is(.texto, .embaixo) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -285,19 +285,36 @@
   text-overflow: ellipsis;
 }
 
-.arvore > li > .ramo > button[data-item] {
+.lateral:not([data-faixa]) .arvore button[data-item]:has(> .embaixo) {
+  column-gap: calc(var(--e1) * 0.75);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-block: calc(var(--e1) / 2);
+  row-gap: 0;
+}
+
+.lateral:not([data-faixa]) .arvore > li > .ramo > button[data-item] {
   border-inline-start-width: var(--traco);
-  gap: calc(var(--e1) * 0.75);
   padding-inline: 0 calc(var(--e1) / 2);
+}
+
+.arvore :is(.letra-do-projeto, .texto, .conta) {
+  grid-row: 1;
+}
+
+.arvore .texto {
+  grid-column: 2;
+}
+
+.arvore .embaixo {
+  color: var(--tinta-2);
+  font-size: var(--t-detalhe);
+  grid-area: 2 / 2 / auto / -1;
 }
 
 .arvore small {
   color: var(--tinta-2);
   font-size: var(--t-detalhe);
-}
-
-.arvore .estado {
-  flex: none;
 }
 
 .arvore .estado:is([data-estado="reprovou"], [data-estado="bloqueou"], [data-estado="parou sem entregar"]) {
@@ -321,7 +338,7 @@
 
 /* Um papel começa depois do nome da tarefa dele. */
 .arvore ul ul button[data-item] {
-  padding-inline-start: calc(var(--e1) * 1.75);
+  padding-inline: calc(var(--e1) * 1.25) calc(var(--e1) / 2);
 }
 
 .ramo > button[data-seta]:not([class]) {
@@ -335,7 +352,12 @@
   width: var(--seta);
 }
 
+/* O recuo das tarefas é menor que a seta: "reprovou na rodada anterior" tem de caber num papel. */
 .arvore ul {
+  padding-inline-start: calc(var(--e1) * 2);
+}
+
+.arvore ul ul {
   padding-inline-start: var(--seta);
 }
 
@@ -378,7 +400,7 @@
   padding: calc(var(--e1) / 2) var(--anel) calc(var(--e1) / 2) 0;
 }
 
-.lateral[data-faixa] button[data-item] :is(.texto, .estado) {
+.lateral[data-faixa] button[data-item] :is(.texto, .embaixo) {
   clip-path: inset(50%);
   height: 1px;
   overflow: hidden;

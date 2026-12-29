@@ -52,7 +52,7 @@
   --controle: 30px;
   --item: 29px;
   --barra-do-item: 3px;
-  --seta: calc(1.5rem * var(--tamanho));
+  --seta: max(24px, calc(1.5rem * var(--tamanho)));
   --anel: 2px;
   --anel-fora: 2px;
   --icone: calc(1rem * var(--tamanho));

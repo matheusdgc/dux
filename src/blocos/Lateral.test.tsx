@@ -222,10 +222,80 @@ test("os três grupos abrem e fecham pelo título, ficam guardados, e um fechado
   await clicar("Limites, grupo");
   expect(botao("Limites, grupo").getAttribute("aria-expanded")).toBe("false");
   expect(salvas(nucleo).map((a) => a.menuFechados)).toEqual([["telas"], ["telas", "times"], ["telas", "times", "limites"]]);
-  // O que a busca acha tem de estar à vista.
+});
+
+test("com texto na busca, o grupo Times aparece aberto, e depois volta como estava, sem gravar nada", async () => {
+  const nucleo = await montar({ ...loja, aparencia: { menuFechados: ["times"] } });
+  expect(arvore()).toBeNull();
   await buscar("loja");
   expect(times()).toHaveLength(1);
-  expect(salvas(nucleo).slice(-1)[0].menuFechados).toEqual(["telas", "limites"]);
+  expect(botao("Times, grupo").getAttribute("aria-expanded")).toBe("true");
+  // Fechar vale para esta busca, como num time.
+  await clicar("Times, grupo");
+  expect(arvore()).toBeNull();
+  await buscar("vitrine");
+  expect(times()).toEqual(["loja, CTO, espera você, 1 retorno novo", "Trocar a vitrine"]);
+  await buscar("");
+  expect(arvore()).toBeNull();
+  expect(salvas(nucleo)).toEqual([]);
+});
+
+test("o grupo Times fechado conta só quem espera e não ficou para depois, como Esperando você", async () => {
+  await montar(loja);
+  await clicar("Times, grupo");
+  expect(botao("Times, grupo, 1 time esperando você")).toBeTruthy();
+  await clicar(/^Esperando você/);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Responder depois/ })); });
+  expect(botao("Esperando você")).toBeTruthy();
+  await clicar("Times, grupo");
+  // O time continua dizendo que espera.
+  expect(times()).toEqual(["loja, CTO, espera você, 1 retorno novo"]);
+});
+
+test("dois líderes iguais no mesmo projeto têm o nome do terminal, também na seta e na lista dela", async () => {
+  const outro = { ...cto, address: "t9", name: "cto-loja-2" };
+  await montar({ terminais: [cto, outro], runs: [pronta, { ...doLogin, cto: { address: "t9", name: "cto-loja-2" } }] });
+  expect(times()).toEqual(["loja, CTO, cto-loja, parado, 1 retorno novo", "loja, CTO, cto-loja-2, parado"]);
+  await clicar("Tarefas: loja (CTO), cto-loja-2");
+  expect(menu().getByRole("list", { name: "Tarefas: loja (CTO), cto-loja-2" }).textContent).toBe("Arrumar o login");
+  expect(botao("Tarefas: loja (CTO), cto-loja").getAttribute("aria-expanded")).toBe("false");
+});
+
+test("um papel que entra antes não toma o botão de outro, nem o foco", async () => {
+  const { emitir } = await montar(loja);
+  await clicar("Tarefas: loja (CTO)");
+  await clicar("Papéis: Arrumar o login");
+  const back = botao("Back, entregou");
+  back.focus();
+  await emitir("tarefas", { runs: [pronta, { ...doLogin, roles: [papel("po", { label: "PO", phase: "Produto" }), ...doLogin.roles] }], lido_em: SEG });
+  expect(times().slice(2, 4)).toEqual(["PO, sem relatório", "Back, entregou"]);
+  expect(botao("Back, entregou")).toBe(back);
+  expect(document.activeElement).toBe(back);
+});
+
+test("o que a pessoa abriu e o foco continuam quando o líder fecha e volta noutro endereço", async () => {
+  const { emitir } = await montar({ terminais: [cto], runs: [doLogin] });
+  await clicar("Tarefas: loja (CTO)");
+  await clicar("Papéis: Arrumar o login");
+  const nomes = () => times().map((linha) => linha!.split(",")[0]);
+  const abertos = nomes();
+  expect(abertos).toEqual(["loja", "Arrumar o login", "Back", "Front"]);
+  const seta = botao("Tarefas: loja (CTO)");
+  seta.focus();
+  await emitir("terminais", []);
+  expect([times()[0], nomes()]).toEqual(["loja, CTO, líder fechado", abertos]);
+  await emitir("terminais", [{ ...cto, address: "t9" }]);
+  expect([times()[0], nomes()]).toEqual(["loja, CTO, parado", abertos]);
+  expect(document.activeElement).toBe(seta);
+});
+
+test("o title de um time é o nome dele e, na faixa, também o estado; o de um papel diz o nome e o que o clique faz", async () => {
+  await montar(loja);
+  await clicar("Tarefas: loja (CTO)");
+  await clicar("Papéis: Arrumar o login");
+  expect(["loja, CTO, espera você, 1 retorno novo", "Back, entregou", "Front, espera você"].map((nome) => botao(nome).title)).toEqual(["loja (CTO)", "Back: ver em Times", "Front: abrir terminal"]);
+  await clicar("Recolher o menu");
+  expect(botao(/^loja/).title).toBe("loja (CTO), espera você");
 });
 
 test("recolher deixa os ícones e as letras, com o nome de cada um, fica guardado, e o foco não se perde", async () => {
@@ -283,7 +353,14 @@ test("o que chega não abre um time, não troca ninguém de lugar e não tira o 
   // Quem estava com o foco sumiu: ele fica no vizinho, e não no começo da janela.
   await emitir("tarefas", { runs: [], lido_em: SEG });
   await emitir("terminais", [cmo]);
-  expect(arvore()!.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).toBe(botao(/^padaria/).closest("li"));
+});
+
+test("o foco de um time que sumiu vai para o time vizinho, e não para uma tarefa dobrada dentro dele", async () => {
+  const { emitir } = await montar({ terminais: [cto, cmo], runs: [doLogin] });
+  botao(/^padaria/).focus();
+  await emitir("terminais", [cto]);
+  expect(document.activeElement).toBe(botao(/^loja/).closest("li"));
 });
 
 test("Esperando você abre o bloco dele e leva o foco a ele, nunca a um botão de resposta; Times não muda", async () => {
@@ -332,16 +409,18 @@ test("Limites: uma linha por modelo, sem barra, uma frase quando não deu para l
   const uso = [
     { nome: "claude", rotulo: "Claude", limites: { em: SEG, janelas: [{ nome: "semana", usado: 26 }] } },
     { nome: "codex", rotulo: "Codex", limites: { em: SEG, janelas: [{ nome: "semana", usado: 100, volta: SEG + 36_000 }] } },
+    { nome: "local", rotulo: "Local", estado: { tipo: "sem-login" } },
+    { nome: "outro", rotulo: "Outro", estado: { tipo: "sem-login", texto: "entre de novo" } },
   ];
   const { emitir } = await montar({ limites: { ...semLimites, uso } });
   const linhas = () => within(menu().getByRole("list", { name: "Limites" })).getAllByRole("listitem");
-  expect(linhas().map((l) => l.textContent)).toEqual(["Claude 26%", "Codex volta às 20:00, sem cota"]);
-  expect(linhas().map((l) => l.title)).toEqual(["semana: 26% usado", "semana: 100% usado, volta às 20:00, sem cota"]);
+  expect(linhas().map((l) => l.textContent)).toEqual(["Claude 26%", "Codex volta às 20:00, sem cota", "Local sem login", "Outro sem login: entre de novo"]);
+  expect(linhas().map((l) => l.title)).toEqual(["semana: 26% usado", "semana: 100% usado, volta às 20:00, sem cota", "sem limite informado, sem login", "sem limite informado, sem login: entre de novo"]);
   expect(menu().queryByRole("meter")).toBeNull();
   expect(menu().queryByText("Não deu para ler agora.")).toBeNull();
   await emitir("limites", { ...semLimites, uso, erro: "O herdr-uso não respondeu." });
   expect(menu().getByText("Não deu para ler agora.")).toBeTruthy();
-  expect(linhas()).toHaveLength(2);
+  expect(linhas()).toHaveLength(4);
   await clicar("Abrir o bloco: Limites");
   expect(abas()).toContain("Limites");
 });
