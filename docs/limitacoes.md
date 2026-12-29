@@ -44,5 +44,5 @@
 - Uma pergunta com opções do Antigravity pode aparecer sem os botões. Responda no terminal.
 - Permissões, logins e avisos de confiança se respondem no terminal, de propósito.
 - No terminal, Ctrl+clique só abre os links que o programa marca como link. Um endereço escrito como texto comum não abre.
-- Com o Herdr core parado, o Dux não o liga sozinho: só o "Tentar de novo" liga.
+- O Dux liga o Herdr core parado sozinho uma vez só, ao abrir. Depois disso, só o "Tentar de novo" liga.
 - Abrir o Dux de novo enquanto ele ainda está fechando pode não abrir nada. Abra outra vez.

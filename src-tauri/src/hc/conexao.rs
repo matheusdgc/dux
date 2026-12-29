@@ -86,7 +86,12 @@ pub(super) fn nao_abriu(e: io::Error) -> ErroHc {
     }
 }
 
-pub async fn conectar(programa: &OsStr, args: &[&str]) -> Result<HcConexao, ErroHc> {
+/// `prazo` é quanto o hc tem para responder ao hello.
+pub async fn conectar(
+    programa: &OsStr,
+    args: &[&str],
+    prazo: Duration,
+) -> Result<HcConexao, ErroHc> {
     let mut filho = comando(programa)
         .args(args)
         .stdin(Stdio::piped())
@@ -106,7 +111,7 @@ pub async fn conectar(programa: &OsStr, args: &[&str]) -> Result<HcConexao, Erro
     escrita.flush().await.map_err(|_| ErroHc::Fechada)?;
 
     let mut resposta = String::new();
-    match tokio::time::timeout(Duration::from_secs(10), leitura.read_line(&mut resposta)).await {
+    match tokio::time::timeout(prazo, leitura.read_line(&mut resposta)).await {
         Err(_) => return Err(ErroHc::Protocolo("o hc não respondeu ao hello".into())),
         Ok(Err(_) | Ok(0)) => return Err(ErroHc::Fechada),
         Ok(Ok(_)) => {}
