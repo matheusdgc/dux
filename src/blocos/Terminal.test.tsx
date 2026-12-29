@@ -82,6 +82,12 @@ async function montar({ lista = [cto, front()], alvo = alvoDe(front()), abrir, a
   return { ...nucleo, ...tela, mandar, ativarTudo };
 }
 
+test("um líder que ainda não tem o agente diz o mesmo que em Times", async () => {
+  const semAgente = { ...cto, status: null, turn: 13 };
+  await montar({ lista: [semAgente], alvo: alvoDe(semAgente) });
+  expect(document.querySelector(".estado")!.textContent).toBe("não voltou");
+});
+
 /** A janela do Dux perde ou ganha o foco. O campo segue sendo o `activeElement`, como no navegador. */
 const janela = async (comFoco: boolean) => {
   vi.spyOn(document, "hasFocus").mockReturnValue(comFoco);

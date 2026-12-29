@@ -213,7 +213,7 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
       <p role="status">
         {[
           semReceber.length > 0 && `${juntos(semReceber)} ${semReceber.length > 1 ? "fecharam e não vão" : "fechou e não vai"} receber.`,
-          naoProntos.length > 0 && `${juntos(naoProntos)} ainda não ${naoProntos.length > 1 ? "estão prontos e não vão" : "está pronto e não vai"} receber.`,
+          naoProntos.length > 0 && `${juntos(naoProntos)} ainda não ${naoProntos.length > 1 ? "estão prontos: só recebem se voltarem" : "está pronto: só recebe se voltar"} antes de você enviar.`,
         ].filter(Boolean).join(" ")}
       </p>
       <Campo

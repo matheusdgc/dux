@@ -87,9 +87,9 @@
 }
 
 /* Numa linha só dele, embaixo do botão: no meio, empurraria os outros botões. */
-.bloco .nao-voltou[role="alert"] {
+.bloco p.nao-voltou {
   flex: 1 0 100%;
-  margin: 0;
+  margin: 0 0 var(--e1);
   order: 1;
 }
 

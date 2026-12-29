@@ -266,7 +266,8 @@ function ligar(mudou: (dados: Dados) => void): () => void {
 
 const daEquipe = (t: Terminal) => isCto(t) || !!roleName(t.name);
 const pedeAtencao = (t: Terminal) => t.status === "blocked" || t.status === "error";
-const semComeco = (t: Terminal) => !t.status && !t.turn && t.created_ms !== null;
+/** Um líder volta do reinício com o `turn` de antes, e pode parar numa pergunta como um novo. */
+const semComeco = (t: Terminal) => !t.status && (!t.turn || isCto(t)) && t.created_ms !== null;
 /** Travado, ou bloqueado por um registro filho, que não mexe no `status_ms`: outro diálogo só muda a tela. */
 const soATelaDiz = (t: Terminal) => semComeco(t) || (t.status_ms === null && pedeAtencao(t));
 const naoComecou = (t: Terminal, agora: number) => t.state === "live" && semComeco(t) && agora - t.created_ms! > COMECO && daEquipe(t);

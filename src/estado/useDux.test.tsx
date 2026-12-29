@@ -1,10 +1,16 @@
-import { act } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AGORA, chaves, cto, dux, front, lado, lidas, montar, passar, times } from "../../tests/dux";
 import { papel, pedido, pendente, rodada, run, terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, semLimites, semTarefas, tudoLido } from "../../tests/nucleo";
 import { rememberAgents } from "../regras/painel";
 import { listaCortada, MAXIMO_DE_TAREFAS } from "../regras/times";
+import { DuxProvider, useDux, type Dux } from "./useDux";
+
+/** Antes de `useFakeTimers` trocar o dele. */
+const esperarDeVerdade = globalThis.setTimeout;
 
 beforeEach(() => void vi.useFakeTimers({ now: AGORA }));
 afterEach(() => {
@@ -287,13 +293,50 @@ test("se nem dá para perguntar o estado, o erro aparece", async () => {
 
 describe("um líder sem agente", () => {
   const PARADA = { rodando: false, ate_ms: 0, erro: null };
-  const velho = cto({ status: null, turn: 0, created_ms: AGORA - 600_000 });
+  // O núcleo guarda o `turn` de antes do reinício.
+  const velho = cto({ status: null, turn: 36, created_ms: AGORA - 600_000 });
   const estado = () => dux.ctx.semAgente!.get("t1");
   const comecar = async (respostas: Record<string, unknown> = {}) => {
     const nucleo = nucleoFalso({ ler_tela: "PS C:\\projetos\\loja>", estado_atual: { ...tudoLido, terminais: [velho] }, ...respostas });
     await montar();
     return nucleo;
   };
+
+  test("um que já trabalhou e parou numa pergunta na tela é um pedido; com o prompt vazio, não voltou", async () => {
+    const nucleo = await comecar({ ler_tela: "Do you trust this folder?" });
+    expect([chaves(), estado()]).toEqual([["t1"], undefined]);
+    nucleo.respostas.ler_tela = "PS C:\\projetos\\loja>";
+    await passar(3_000);
+    expect([chaves(), estado()]).toEqual([[], "não voltou"]);
+  });
+
+  test("um motivo que chega antes do efeito da tela de antes não se perde", async () => {
+    const semAct = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    let recusar!: (motivo: string) => void, armado = false;
+    nucleoFalso({ ler_tela: "PS>", estado_atual: { ...tudoLido, terminais: [velho] }, retomar_lider: () => new Promise((_, nao) => { recusar = nao; }) });
+    let visto!: Dux;
+    function Ouvinte() {
+      visto = useDux();
+      // Depois de a tela "voltando…" ser desenhada, e antes dos efeitos dela.
+      useLayoutEffect(() => {
+        if (armado) recusar("O líder não voltou.");
+      });
+      return null;
+    }
+    render(<DuxProvider responderDepois={{}}><Ouvinte /></DuxProvider>);
+    await passar(0);
+    await act(async () => { void visto.retomarLider(velho); });
+    armado = true;
+    semAct.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await emit("dux://terminais", [velho, front()]);
+      await vi.waitFor(() => expect(visto.retomando.size).toBe(0));
+      await new Promise((r) => { esperarDeVerdade(r, 50); });
+    } finally {
+      semAct.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(visto.naoVoltou).toEqual({ t1: "O líder não voltou." });
+  });
 
   test("volta pelo estado_atual e pelo evento, e o prazo que vence entre dois tiques não pisca", async () => {
     const nucleo = await comecar({ estado_atual: { ...tudoLido, terminais: [velho], volta: null } });

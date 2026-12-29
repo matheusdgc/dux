@@ -387,6 +387,14 @@ describe("tirar um projeto da lista", () => {
     expect(document.activeElement).toBe(outro);
   });
 
+  test("o foco vai para o Desfazer também com outro time ao lado", async () => {
+    const { emitir } = await montar({ runs: [pronta], terminais: [terminal({ address: "t9", name: "cto-padaria", template: "cto", cwd: "C:/projetos/padaria" })] });
+    botao(TIRAR).focus();
+    await clicar(TIRAR);
+    await emitir("tirados", tirados);
+    expect(document.activeElement).toBe(botao("Desfazer: loja"));
+  });
+
   test("sem conexão não há o botão: ninguém sabe se há um líder", async () => {
     const { emitir } = await montar({ runs: [pronta], terminais: [] });
     expect(botao(TIRAR)).toBeTruthy();

@@ -115,8 +115,9 @@ function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, 
   const { abrirBloco } = useArranjo();
   const id = useId();
   const lista = (linhas: Linha[]) => <ul>{linhas.map((l) => <LinhaDaLista key={l.chave} linha={l} atual={l.chave === atual} escolher={escolher} />)}</ul>;
+  // Só com líder: o foco de um projeto tirado da lista vai para o "Desfazer", e não para um vizinho.
   return (
-    <section className="time" data-time={chave} tabIndex={-1} aria-labelledby={id}>
+    <section className="time" data-time={chave} data-chave={lider && chave} tabIndex={-1} aria-labelledby={id}>
       <div className="nome-do-time">
         <LetraDoProjeto pasta={pasta} nome={projeto} />
         <h2 id={id}>{nome}</h2>
@@ -143,7 +144,7 @@ function Grupo({ time: { chave, nome, projeto, pasta, lider, cartoes }, linhas, 
 /** Uma lista à esquerda e, ao lado, a linha escolhida inteira. O que chega muda a lista, nunca a escolha, a rolagem ou o foco da pessoa. */
 export function Times({ api, containerApi }: IDockviewPanelProps) {
   const {
-    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler,
+    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler,
   } = useDux();
   const [marcando, setMarcando] = useState(false);
   const [naoSalvou, setNaoSalvou] = useState<string>();
@@ -178,7 +179,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
     if (escolhida === null && primeira !== undefined) escolher(primeira);
   }, [escolhida, primeira, escolher]);
 
-  const foco = useFocoQueFica([...(atual?.linha.pedidos ?? []).map((i) => i.chave), "detalhe", ...naLista.map(({ linha }) => linha.chave)]);
+  const foco = useFocoQueFica([...grupos.flatMap(({ time }) => (time.lider ? time.chave : [])), ...(atual?.linha.pedidos ?? []).map((i) => i.chave), "detalhe", ...naLista.map(({ linha }) => linha.chave)]);
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
   const coluna = useRef<HTMLDivElement>(null), detalhe = useRef<HTMLElement>(null);
 
@@ -235,7 +236,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
           {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
           {conexao?.ok === false && <p>{PERGUNTAS_VOLTAM}</p>}
-          {volta?.erro && <Aviso titulo="Não deu para trazer os líderes de volta" erro={volta.erro} />}
+          {volta?.erro && !!ctx.semAgente?.size && <Aviso titulo="Não deu para trazer os líderes de volta" erro={volta.erro} />}
           {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
           {naoSalvou && <Aviso titulo="Não deu para marcar como visto. As entregas continuam aqui." erro={naoSalvou} />}
           {listaNaoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={listaNaoSalvou} />}

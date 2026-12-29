@@ -21,7 +21,8 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null }, RODANDO = { ...PARADA, rodando: true };
-const semStatus = { status: null, turn: 0, created_ms: AGORA - HORA };
+/** O núcleo guarda o `turn` de antes do reinício. */
+const semStatus = { status: null, turn: 13, created_ms: AGORA - HORA };
 const loja = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", cwd: "C:/projetos/loja", ...semStatus, ...t });
 const padaria = terminal({ address: "t5", name: "cto-padaria", template: "cto", status: "idle", cwd: "C:/projetos/padaria", created_ms: AGORA - HORA });
 const vitrine = run({ run: "vitrine", grupo: "vitrine", objetivo: "Trocar a vitrine", mtime: SEG - 60, project: "C:/projetos/loja", folder: "C:/projetos/loja", roles: [entregou("back", { report_em: SEG - 60 })], cto: { address: "t1", name: "cto-loja" } });
@@ -53,7 +54,7 @@ const preso = (b: HTMLElement) => b.getAttribute("aria-disabled") === "true";
 test.each([
   ["voltando…", {}, RODANDO],
   ["voltando…", {}, null],
-  ["abrindo…", { created_ms: AGORA - 5_000 }, PARADA],
+  ["abrindo…", { turn: 0, created_ms: AGORA - 5_000 }, PARADA],
   ["não voltou", {}, PARADA],
   ["parado", { status: "idle" }, RODANDO],
 ])("%s: o mesmo no grupo, no menu, no Mapa e na Central", async (estado, t, volta) => {
@@ -92,21 +93,34 @@ describe.each(["Times", "Mapa"])("Trazer de volta, em %s", (nome) => {
     expect([de("retomar_lider").length, time(bloco).queryByRole("alert")]).toEqual([2, null]);
   });
 
-  test("quando o agente chega, o estado é o dele e o botão some", async () => {
+  test("sem conexão, o botão fica preso, com o motivo de sempre", async () => {
+    const { de, emitir } = await montar();
+    const bloco = await abrir(nome), botao = () => time(bloco).getByRole("button", { name: TRAZER });
+    await emitir("conexao", { ok: false, erro: "caiu" });
+    expect([preso(botao()), porque(botao())]).toEqual([true, "Sem conexão com o Herdr."]);
+    await act(async () => { fireEvent.click(botao()); });
+    expect(de("retomar_lider")).toEqual([]);
+    await emitir("conexao", conectado);
+    expect([preso(botao()), time(bloco).queryByText("Sem conexão com o Herdr.")]).toEqual([false, null]);
+  });
+
+  test("quando o agente chega, o estado é o dele, o botão some e o foco fica no time", async () => {
     const { emitir } = await montar();
     const bloco = await abrir(nome);
+    time(bloco).getByRole("button", { name: TRAZER }).focus();
     await act(async () => { fireEvent.click(time(bloco).getByRole("button", { name: TRAZER })); });
     await emitir("terminais", [loja({ status: "working" })]);
     expect([doTime(bloco), time(bloco).queryByRole("button", { name: TRAZER })]).toEqual(["trabalhando", null]);
+    expect(document.activeElement).toBe(bloco.getByRole("region", { name: "loja (CTO)" }));
   });
 });
 
-test("o motivo de os líderes não voltarem fica no alto de Times, sem botão", async () => {
+test("o motivo de os líderes não voltarem fica no alto de Times, sem botão, enquanto falta algum", async () => {
   const { emitir } = await montar({ volta: { ...PARADA, erro: "O Herdr está demorando para trazer os líderes." } });
   const times = await abrir("Times"), aviso = times.getByRole("alert");
   expect(aviso.textContent).toBe("Não deu para trazer os líderes de voltaO Herdr está demorando para trazer os líderes.");
   expect(within(aviso).queryByRole("button")).toBeNull();
-  await emitir("volta", PARADA);
+  await emitir("terminais", [loja({ status: "idle" })]);
   expect(times.queryByRole("alert")).toBeNull();
 });
 
@@ -134,7 +148,7 @@ describe("na Central", () => {
     await emitir("terminais", [loja(), padaria]);
     const campo = central.getByRole<HTMLTextAreaElement>("textbox", { name: "O que você precisa" });
     expect([marcas(), campo.value]).toEqual([[false, true], "Troque a cor"]);
-    expect(central.getByText("loja (CTO) ainda não está pronto e não vai receber.").getAttribute("role")).toBe("status");
+    expect(central.getByText("loja (CTO) ainda não está pronto: só recebe se voltar antes de você enviar.").getAttribute("role")).toBe("status");
     // Apagado, ele não se deixa marcar.
     await act(async () => { fireEvent.click(caixa(central, /^loja/)); });
     expect(marcas()).toEqual([false, true]);

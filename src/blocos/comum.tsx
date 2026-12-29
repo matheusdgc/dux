@@ -1,7 +1,7 @@
 /** As peças que os blocos dividem. */
 import { invoke } from "@tauri-apps/api/core";
 import { Icone, type NomeDoIcone } from "./Icone";
-import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useDux } from "../estado/useDux";
 import { corDoProjeto } from "../regras/projetos";
 import type { Terminal } from "../tipos";
@@ -66,12 +66,14 @@ export const EstadoDoLider = ({ texto }: { texto: string }) => <>{texto.endsWith
 
 /** O botão de um líder que não voltou, com o motivo se ele falhar. `de`: o time. Fica, preso, enquanto o líder volta: sumir levaria o foco. */
 export function TrazerLider({ lider, de }: { lider: Terminal; de: string }) {
-  const { ctx, retomando, naoVoltou, retomarLider } = useDux();
+  const { ctx, conexao, retomando, naoVoltou, retomarLider } = useDux();
+  const id = useId(), semConexao = conexao?.ok === false;
   const estado = ctx.semAgente?.get(lider.address), trazendo = retomando.has(lider.address), motivo = naoVoltou[lider.address];
   if (!estado || (estado !== "não voltou" && !trazendo)) return null;
   return (
     <>
-      <Botao nome="Trazer de volta" de={`o líder, ${de}`} escreve preso={trazendo} aoClicar={() => void retomarLider(lider)} />
+      <Botao nome="Trazer de volta" de={`o líder, ${de}`} escreve preso={trazendo || semConexao} porque={semConexao ? id : undefined} aoClicar={() => void retomarLider(lider)} />
+      {semConexao && <p id={id} className="menor nao-voltou">{SEM_CONEXAO}.</p>}
       {motivo && <p role="alert" className="menor nao-voltou">{motivo}</p>}
     </>
   );
