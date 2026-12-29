@@ -128,7 +128,7 @@ pub async fn rodar(script: &Path, args: &[&str]) -> Result<(), ErroScript> {
 
 /// A cada conexão com um núcleo ligado há pouco, traz os líderes de volta, para sempre e uma chamada por vez.
 /// `idade` é a do núcleo, e `rodar`, o script sem argumentos. Cada conexão publica `None`, "ainda não se sabe", e
-/// sempre algo depois.
+/// algo depois, a não ser que a conexão caia antes: aí é a próxima que publica.
 pub async fn seguir<Idade, Script>(
     conectou: &Notify,
     conectado: impl Fn() -> bool,

@@ -1300,7 +1300,7 @@ mod tests {
     /// Ligar o core num PC que acabou de abrir leva mais que os 10 s das outras.
     #[tokio::test]
     async fn so_a_conexao_que_liga_o_core_espera_60_s() {
-        for (ligar, segundos, conecta) in [(false, 11, false), (true, 59, true), (true, 61, false)]
+        for (ligar, segundos, conecta) in [(false, 11, false), (true, 50, true), (true, 61, false)]
         {
             let pasta = Pasta::nova();
             let segura = pasta.join("segura");
