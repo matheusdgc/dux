@@ -103,14 +103,16 @@ fn ler_projeto(pasta: &Path) -> Projeto {
 }
 
 /// Abre o líder, ou devolve o que já está aberto. Uma chamada por vez: quem chama garante. Só volta com o terminal
-/// novo na `lista`, ou depois de esperar por ele.
+/// novo na `lista`, ou depois de esperar por ele. `pode` recusa sem a conexão ou com os líderes voltando.
 pub async fn abrir(
     ligacao: &Ligacao,
+    pode: impl Fn() -> Result<(), String>,
     mut lista: watch::Receiver<Vec<Terminal>>,
     conhecidos: &[String],
     core: &Path,
     pedido: NovoLider,
 ) -> Result<LiderAberto, String> {
+    pode()?;
     // Escrita como na lista do Dux: é dela que sai o `dir` das tarefas.
     let mut conhecidos = conhecidos.iter();
     let projeto = conhecidos.find(|p| norm(p) == norm(&pedido.pasta));
@@ -175,7 +177,9 @@ pub async fn abrir(
     };
 
     let espaco = espaco(ligacao, projeto).await;
-    // O disco e os espaços demoram: o painel do Herdr pode ter aberto o mesmo líder nesse meio-tempo.
+    // O disco e os espaços demoram: nesse meio-tempo o núcleo pode ter reiniciado, ou o painel do Herdr, aberto o
+    // mesmo líder.
+    pode()?;
     if let Some(lider) = ja_aberto() {
         return Ok(lider);
     }
