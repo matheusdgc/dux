@@ -42,7 +42,7 @@ pub struct NovoLider {
     pub tipo: String,
     /// O nome da frente, num "lider".
     pub frente: String,
-    /// `<tipo>-<projeto>`.
+    /// `<tipo>-<projeto>`, ou só o tipo.
     pub nome: String,
     /// A primeira.
     pub mensagem: String,
@@ -126,7 +126,9 @@ pub async fn abrir(
         sub, tipo, nome, ..
     } = &pedido;
     let frente = pedido.frente.trim();
-    let nome_valido = nome.strip_prefix(tipo).is_some_and(|n| n.starts_with('-')) && simples(nome);
+    // Só o tipo é o que sobra de um projeto de nome comprido.
+    let resto = nome.strip_prefix(tipo);
+    let nome_valido = simples(nome) && resto.is_some_and(|r| r.is_empty() || r.starts_with('-'));
     if !["cto", "cmo", "lider"].contains(&&**tipo)
         || (tipo == "lider" && frente.is_empty())
         || !nome_valido
@@ -139,21 +141,18 @@ pub async fn abrir(
         Some(sub) => format!("{}/{sub}", projeto.trim_end_matches(['/', '\\'])),
         None => projeto.clone(),
     };
-    let vivos: Vec<_> = {
+    let ja_aberto = || {
         let lista = lista.borrow();
-        lista
-            .iter()
-            .filter(|t| t.state == "live")
-            .cloned()
-            .collect()
-    };
-    if let Some(t) = vivos.iter().find(|t| e_este(t, &destino, tipo, frente)) {
-        return Ok(LiderAberto {
+        let t = lista.iter().find(|t| e_este(t, &destino, tipo, frente))?;
+        Some(LiderAberto {
             terminal: t.address.clone(),
             nome: t.name.clone().unwrap_or_default(),
             created_ms: t.created_ms,
             ja_aberto: true,
-        });
+        })
+    };
+    if let Some(lider) = ja_aberto() {
+        return Ok(lider);
     }
 
     let preparar = {
@@ -175,9 +174,14 @@ pub async fn abrir(
         _ => return Err("O disco desta pasta não respondeu.".into()),
     };
 
-    let nome = primeiro_livre(nome, &vivos);
+    let espaco = espaco(ligacao, projeto).await;
+    // O disco e os espaços demoram: o painel do Herdr pode ter aberto o mesmo líder nesse meio-tempo.
+    if let Some(lider) = ja_aberto() {
+        return Ok(lider);
+    }
+    let nome = primeiro_livre(nome, &lista.borrow());
     let mut rotulos = vec![format!("herdr.project={destino}")];
-    if let Some(espaco) = espaco(ligacao, projeto).await {
+    if let Some(espaco) = espaco {
         rotulos.push(format!("herdr.space={espaco}"));
     }
     if tipo == "lider" {
@@ -207,21 +211,25 @@ fn simples(nome: &str) -> bool {
     !nome.is_empty() && nome.bytes().all(letra)
 }
 
-/// Se este é o líder desta frente nesta pasta, como o `leaderTarget` de `painel.ts`: um sem o nome da frente serve
+/// Se este é o líder vivo desta frente nesta pasta, como o `leaderTarget` de `painel.ts`: um sem o nome da frente serve
 /// para qualquer uma.
 fn e_este(t: &Terminal, pasta: &str, tipo: &str, frente: &str) -> bool {
     let dele = t.labels.get("herdr.frente").filter(|f| !f.is_empty());
-    tipo_do_lider(t) == Some(tipo)
+    t.state == "live"
+        && tipo_do_lider(t) == Some(tipo)
         && norm(projeto_de(t)) == norm(pasta)
         && (tipo != "lider" || dele.is_none_or(|f| f.to_lowercase() == frente.to_lowercase()))
 }
 
 /// `nome`, `nome-2`... Pula também o que seria lido como o de um papel: ninguém veria ali um líder, e o clique
 /// seguinte abriria outro.
-fn primeiro_livre(nome: &str, vivos: &[Terminal]) -> String {
+fn primeiro_livre(nome: &str, lista: &[Terminal]) -> String {
     let nomes = (2..).map(|n| format!("{nome}-{n}"));
     let livre = |n: &String| {
-        tipo_pelo_nome(n).is_some() && vivos.iter().all(|t| t.name.as_ref() != Some(n))
+        tipo_pelo_nome(n).is_some()
+            && lista
+                .iter()
+                .all(|t| t.state != "live" || t.name.as_ref() != Some(n))
     };
     let mut nomes = [nome.to_owned()].into_iter().chain(nomes);
     nomes.find(livre).unwrap()
@@ -370,8 +378,18 @@ mod tests {
                         INVALIDO,
                     ));
                 }
-                // O último não seria lido como de um CTO, e o Dux o abriria de novo a cada clique.
-                for nome in ["", "cto loja", "CTO-loja", "cto-loja;", "--rm", "loja"] {
+                // Os quatro últimos nunca seriam lidos como de um CTO, nem com um número no fim.
+                for nome in [
+                    "",
+                    "cto loja",
+                    "CTO-loja",
+                    "cto-loja;",
+                    "--rm",
+                    "loja",
+                    "ctoloja",
+                    "cto2",
+                    "cmo",
+                ] {
                     let nome = nome.to_owned();
                     casos.push((NovoLider { nome, ..cto(loja) }, INVALIDO));
                 }
@@ -554,6 +572,85 @@ mod tests {
             );
             assert!(abrir(pedido).await.unwrap().ja_aberto);
         })
+        .await;
+    }
+
+    /// O `leaderStart` corta o nome em 29 letras, e de uma palavra só comprida sobra o tipo.
+    #[tokio::test]
+    async fn um_projeto_de_nome_comprido_tambem_ganha_lider() {
+        let pasta = Pasta::nova();
+        let (plataforma, sistema) = (
+            "plataformadeatendimentoaocliente",
+            "sistemadegestaodeestoque",
+        );
+        com_loja(&pasta, json!({}), json!([]), async |painel, guarda, _| {
+            for (projeto, tipo, stem, aberto) in [
+                (plataforma, "cto", "cto", "cto-2"),
+                (plataforma, "cmo", "cmo", "cmo-2"),
+                (plataforma, "lider", "lider", "lider-2"),
+                (
+                    sistema,
+                    "cto",
+                    "cto-sistemadegestaodeestoque",
+                    "cto-sistemadegestaodeestoque",
+                ),
+                (
+                    sistema,
+                    "cmo",
+                    "cmo-sistemadegestaodeestoque",
+                    "cmo-sistemadegestaodeestoque",
+                ),
+                (sistema, "lider", "lider", "lider-3"),
+            ] {
+                let projeto = pasta.join(projeto);
+                fs::create_dir_all(&projeto).unwrap();
+                let projeto = projeto.to_str().unwrap();
+                conhecer(painel, guarda, projeto);
+                let pedido = NovoLider {
+                    tipo: tipo.into(),
+                    nome: stem.into(),
+                    ..frente(projeto, "Vendas")
+                };
+                let core = pasta.join("core");
+                let abrir = || painel.abrir_lider(guarda, &core, pedido.clone());
+                let fim = abrir().await.unwrap();
+                assert_eq!((&*fim.nome, fim.ja_aberto), (aberto, false));
+                assert!(abrir().await.unwrap().ja_aberto, "{aberto}");
+            }
+        })
+        .await;
+    }
+
+    /// O painel do Herdr abre o mesmo líder enquanto o Dux espera pelos espaços, que não vêm.
+    #[tokio::test]
+    async fn um_lider_que_aparece_na_espera_conta() {
+        let pasta = Pasta::nova();
+        com_loja(
+            &pasta,
+            json!({"mudo": "doc.get"}),
+            json!([]),
+            async |painel, guarda, loja| {
+                let core = pasta.join("core");
+                let lidos = || {
+                    registro(&pasta)
+                        .iter()
+                        .filter(|l| l.starts_with("doc.get"))
+                        .count()
+                };
+                let antes = lidos();
+                let aparecer = async {
+                    ate("a espera pelos espaços", || lidos() > antes).await;
+                    let do_herdr =
+                        json!({"address": "t7", "name": "cto-loja", "state": "live", "cwd": loja});
+                    fs::write(pasta.join("registro.abertos"), format!("{do_herdr}\n")).unwrap();
+                };
+                let (fim, ()) =
+                    tokio::join!(painel.abrir_lider(guarda, &core, cto(loja)), aparecer);
+                let fim = fim.unwrap();
+                assert_eq!((&*fim.terminal, fim.ja_aberto), ("t7", true));
+                assert!(abertos(&pasta).is_empty());
+            },
+        )
         .await;
     }
 

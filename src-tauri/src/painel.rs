@@ -209,7 +209,7 @@ impl Painel {
             return Err(erro.unwrap_or("Sem conexão com o Herdr.").into());
         }
         // Digitariam no líder novo.
-        if self.voltando() {
+        if self.voltando() || self.trazendo.todos() {
             return Err(ESPERE.into());
         }
         let conhecidos = guarda.estado().projetos;
@@ -664,6 +664,13 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         .await;
     }
 
+    /// De uma pasta que o Dux não conhece: passando da guarda, não abre nada.
+    fn um_cto() -> NovoLider {
+        let pedido = json!({"pasta": "C:/loja", "sub": null, "tipo": "cto", "frente": "",
+            "nome": "cto-loja", "mensagem": "Oi"});
+        serde_json::from_value(pedido).unwrap()
+    }
+
     #[tokio::test]
     async fn com_os_lideres_voltando_nao_se_retoma_nem_se_abre_um() {
         let pasta = Pasta::nova();
@@ -675,12 +682,9 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 volta,
                 ..Default::default()
             };
-            let pedido = json!({"pasta": "C:/loja", "sub": null, "tipo": "cto", "frente": "",
-                "nome": "cto-loja", "mensagem": "Oi"});
-            let pedido = serde_json::from_value(pedido).unwrap();
             let script = pasta.join("retomar.py");
             let retomou = painel.retomar_lider(&script, "t1", Some(5)).await;
-            let abriu = painel.abrir_lider(&guarda, &pasta, pedido).await;
+            let abriu = painel.abrir_lider(&guarda, &pasta, um_cto()).await;
             [retomou.unwrap_err(), abriu.unwrap_err()]
         };
         let parada = |ate_ms| json!({"rodando": false, "ate_ms": ate_ms, "erro": null});
@@ -696,25 +700,27 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
 
     /// Depois dos 5 minutos a tela já não diz que voltam, mas o script ainda pode digitar.
     #[tokio::test]
-    async fn com_o_script_vivo_nao_se_retoma_um() {
+    async fn com_o_script_vivo_nao_se_retoma_nem_se_abre_um() {
         let pasta = Pasta::nova();
         mandar(&pasta, Some("esperar"));
         let mut roteiro = ligado_ha(60_000);
         roteiro["terminais"] = json!({});
         roteiro["telas"] = json!({"": "$ "});
-        com_falsos(&pasta, roteiro, async |painel, _, vistos| {
+        com_falsos(&pasta, roteiro, async |painel, guarda, vistos| {
             ate("a chamada", || chamadas(&pasta).0.len() == 1).await;
             let script = pasta.join("retomar.py");
-            let retomar = async || {
+            let pedir = async || {
                 let demorou = json!({"rodando": false, "ate_ms": 0, "erro": "demorou"});
                 painel.atual.lock().unwrap().volta = demorou;
-                let fim = painel.retomar_lider(&script, "t1", Some(5)).await;
-                fim.unwrap_err()
+                let retomou = painel.retomar_lider(&script, "t1", Some(5)).await;
+                let abriu = painel.abrir_lider(guarda, &pasta, um_cto()).await;
+                [retomou.unwrap_err(), abriu.unwrap_err()]
             };
-            assert_eq!(retomar().await, ESPERE);
+            assert_eq!(pedir().await, [ESPERE; 2]);
             mandar(&pasta, None);
             ate("o fim", || voltas(vistos).last() == Some(&json!(false))).await;
-            assert_ne!(retomar().await, ESPERE);
+            let depois = pedir().await;
+            assert!(!depois.contains(&ESPERE.to_owned()), "{depois:?}");
         })
         .await;
     }

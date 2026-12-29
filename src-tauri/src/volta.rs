@@ -80,7 +80,7 @@ impl Trazendo {
         })
     }
 
-    fn todos(&self) -> bool {
+    pub fn todos(&self) -> bool {
         self.0.lock().unwrap().contains(TODOS)
     }
 }
