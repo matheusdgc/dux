@@ -82,7 +82,7 @@ pub fn devolver(estado: &mut EstadoDux, pasta: &str) {
 
 /// O `leaderType` do painel: pelo template ou, se o Herdr reiniciou e o perdeu, pelo nome `cto-...`
 /// que não seja de um papel (`<tarefa>-<papel>-<agente>`).
-fn e_lider(t: &Terminal) -> bool {
+pub fn e_lider(t: &Terminal) -> bool {
     if t.template.as_deref().is_some_and(|m| LIDERES.contains(&m)) {
         return true;
     }

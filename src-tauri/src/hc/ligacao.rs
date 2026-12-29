@@ -1,4 +1,4 @@
-//! Como o Dux chega ao core: sem ligá-lo sozinho, e com uma conexão própria para os comandos da tela.
+//! Como o Dux chega ao core: só o liga quem pede para ligar, e os comandos da tela têm uma conexão própria.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -15,6 +15,7 @@ use super::dialogo::{self, limpo};
 use super::terminais::ler_terminal;
 use crate::dados::agora_ms;
 use crate::dados::pedidos::{Envio, EstadoEnvio};
+use crate::dados::projetos::e_lider;
 use crate::processo::comando;
 
 pub const PRAZO: Duration = Duration::from_secs(10);
@@ -41,6 +42,7 @@ const PERMISSAO: &str = "Permissão se responde no terminal.";
 const LIDER_FECHOU: &str = "Este líder fechou.";
 const LIDER_ESPERA: &str = "O líder está esperando você.";
 const ENVIO_INCERTO: &str = "Não deu para saber se o pedido chegou. Confira no terminal.";
+pub const NAO_VAZIO: &str = "O terminal deste líder não está vazio. Abra para ver.";
 
 /// O programa `hc`.
 pub struct Nucleo {
@@ -64,23 +66,32 @@ impl Nucleo {
     /// core já de pé.
     pub async fn conectar(&self, ligar: bool) -> Result<HcConexao, ErroHc> {
         if !ligar {
-            self.exigir_ligado().await?;
+            self.status().await?;
         }
         let antes = self.antes.iter().map(String::as_str);
         let args: Vec<&str> = antes.chain(["connect"]).collect();
         conectar(&self.programa, &args).await
     }
 
+    /// Há quanto tempo o core está ligado. Um core parado dá erro, e continua parado.
+    pub async fn idade(&self) -> Result<Duration, ErroHc> {
+        let ligado = self.status().await?["uptime_ms"].as_u64();
+        let sem_idade = || ErroHc::Protocolo("o hc não disse há quanto tempo está ligado".into());
+        ligado.map(Duration::from_millis).ok_or_else(sem_idade)
+    }
+
     /// O `hc server status` é o que pergunta pelo core sem ligá-lo.
-    async fn exigir_ligado(&self) -> Result<(), ErroHc> {
+    async fn status(&self) -> Result<Value, ErroHc> {
         let mut status = comando(&self.programa);
-        status.args(&self.antes).args(["server", "status"]);
+        status
+            .args(&self.antes)
+            .args(["server", "status", "--json"]);
         let saida = timeout(PRAZO, status.stdin(Stdio::null()).output())
             .await
             .map_err(|_| ErroHc::Protocolo("o hc não disse se o core está ligado".into()))?
             .map_err(nao_abriu)?;
         if saida.status.success() {
-            return Ok(());
+            return Ok(serde_json::from_slice(&saida.stdout).unwrap_or_default());
         }
         let erro: Value = serde_json::from_slice(&saida.stderr).unwrap_or_default();
         let erro = &erro["error"];
@@ -103,7 +114,7 @@ pub struct Ligacao {
 }
 
 /// A vez de um terminal, devolvida quando sai de cena.
-struct Vez<'a> {
+pub struct Vez<'a> {
     ocupados: &'a Mutex<HashSet<String>>,
     terminal: &'a str,
 }
@@ -285,6 +296,32 @@ impl Ligacao {
         self.pedir(hc, "terminal.get", params, PRAZO).await
     }
 
+    /// A vez de escrever no terminal, se ninguém está com ela.
+    pub fn vez<'a>(&'a self, terminal: &'a str) -> Option<Vez<'a>> {
+        Vez::pegar(&self.ocupados, terminal)
+    }
+
+    /// `Ok` se ali há um líder sem agente e só o prompt do terminal, onde dá para digitar um comando. O erro vai
+    /// para a tela. `terminal` é o endereço, não o nome.
+    pub async fn conferir_vazio(
+        &self,
+        terminal: &str,
+        created_ms: Option<u64>,
+    ) -> Result<(), String> {
+        let motivo = |e: ErroHc| nao_digitou(&e).unwrap_or_else(|| e.to_string());
+        let hc = &self.conexao().await.map_err(motivo)?;
+        let tela = self.ler(hc, terminal, 0).await.map_err(motivo)?;
+        let registro = self.registro(hc, terminal).await.map_err(motivo)?;
+        let sem_agente = ler_terminal(&registro)
+            .filter(|t| t.address == terminal && t.created_ms == created_ms)
+            .is_some_and(|t| t.state == "live" && !t.lost && t.status.is_none() && e_lider(&t));
+        let prompt = tela.trim_end().ends_with(['$', '#', '>', '%']);
+        match sem_agente && prompt && dialogo::ler(&tela).is_none() {
+            true => Ok(()),
+            false => Err(NAO_VAZIO.into()),
+        }
+    }
+
     /// Responde ao `pedido`, uma pergunta com opções numeradas. Só a partir de um clique da pessoa,
     /// e nunca a uma permissão ou a um login. `terminal` é o endereço, não o nome.
     pub async fn responder(
@@ -312,7 +349,8 @@ impl Ligacao {
         pedido: &Pedido,
     ) -> Result<Resposta, String> {
         // Um segundo clique não espera a vez: responderia ao pedido seguinte.
-        let _vez = Vez::pegar(&self.ocupados, terminal)
+        let _vez = self
+            .vez(terminal)
             .ok_or("Este terminal já está recebendo uma resposta.")?;
         // Uma conexão só, do começo ao fim: se ela cai, o que foi conferido não vale mais.
         let hc = &self.conexao().await.map_err(|e| e.to_string())?;

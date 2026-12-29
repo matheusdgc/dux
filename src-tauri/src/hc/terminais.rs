@@ -261,13 +261,13 @@ async fn assinar(
 }
 
 /// Mantém a lista viva para sempre: assina de novo se o canal acaba, conecta de novo se a conexão
-/// cai. `fabrica` tem de dar uma conexão nova a cada chamada; ela recebe `true` quando a tentativa
-/// é a que a pessoa pediu pelo `de_novo`.
+/// cai. `fabrica` tem de dar uma conexão nova a cada chamada; ela recebe `true`, e pode ligar um core
+/// parado, só na primeira tentativa e nas que a pessoa pediu pelo `de_novo`.
 pub async fn vigiar<Fut>(fabrica: impl Fn(bool) -> Fut, de_novo: &Notify, emitir: impl Fn(Novidade))
 where
     Fut: Future<Output = Result<HcConexao, ErroHc>>,
 {
-    let mut pedida = false;
+    let mut pedida = true;
     loop {
         let erro = match fabrica(pedida).await {
             Ok(hc) => {
@@ -672,7 +672,8 @@ mod tests {
             _ = vigiar(fabrica, &de_novo, emitir) => {}
             _ = pedir => {}
         }
-        let esperado = [(0, false), (5, false), (7, true), (12, false)];
+        // Ao abrir, o Dux liga o core; depois, só a pessoa.
+        let esperado = [(0, true), (5, false), (7, true), (12, false)];
         assert_eq!(*vezes.borrow(), esperado);
         let Novidade::Conexao(c) = &erros.borrow()[0] else {
             panic!("esperava o estado da conexão");
@@ -695,7 +696,8 @@ mod tests {
         let roteiro = roteiro.to_string();
         let conexoes = Cell::new(0);
         let fabrica = |pedida: bool| {
-            assert!(!pedida, "um pedido velho ligaria o core");
+            let primeira = conexoes.get() == 0;
+            assert_eq!(pedida, primeira, "um pedido velho ligaria o core");
             conexoes.set(conexoes.get() + 1);
             let roteiro = roteiro.clone();
             async move { conectar(OsStr::new("python"), &[FALSO, &roteiro]).await }
@@ -767,7 +769,7 @@ mod tests {
                 vistas = duas => vistas,
             }
         });
-        assert_eq!(vistas.await.unwrap(), [Some(false), Some(true)]);
+        assert_eq!(vistas.await.unwrap(), [Some(true), Some(true)]);
     }
 
     /// O hc que falhou ou ficou em silêncio não fica aberto ao lado do seguinte.

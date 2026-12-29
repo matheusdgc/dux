@@ -54,6 +54,16 @@ export interface Conexao {
   erro: string | null;
 }
 
+/** O `dux://volta`: os líderes que voltam depois de o núcleo ligar. */
+export interface Volta {
+  /** O Dux está trazendo os líderes. */
+  rodando: boolean;
+  /** Até quando, em ms, um líder sem agente ainda pode estar voltando, mesmo com `rodando` falso. 0: ninguém volta. */
+  ate_ms: number;
+  /** Por que não deu para trazê-los, ou que está demorando. */
+  erro: string | null;
+}
+
 /** O `dux://limites`. `uso` e `pendentes` são os últimos lidos, `null` antes disso; `erro` é o da última leitura. */
 export interface Limites {
   uso: unknown;

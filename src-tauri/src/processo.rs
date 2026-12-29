@@ -7,8 +7,15 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Um processo filho do Dux: morre com quem o espera e não pisca uma janela de console.
 pub fn comando(programa: impl AsRef<OsStr>) -> Command {
-    let mut comando = Command::new(programa);
+    let mut comando = solto(programa);
     comando.kill_on_drop(true);
+    comando
+}
+
+/// Como o `comando`, mas continua se ninguém mais o espera, e depois que o Dux fecha.
+pub fn solto(programa: impl AsRef<OsStr>) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut comando = Command::new(programa);
     #[cfg(windows)]
     comando.creation_flags(CREATE_NO_WINDOW);
     comando

@@ -1,6 +1,6 @@
 //! O que alimenta a tela: liga os laços na abertura e guarda o último valor de cada um.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use crate::dados::projetos::{juntar, semear, tem_lider, tirar};
 use crate::dados::{scripts, seguir_limites, seguir_tarefas};
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
 use crate::hc::terminais::{Novidade, Terminal, vigiar};
+use crate::volta;
 
 /// O último valor de cada evento, `null` antes do primeiro.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -31,6 +32,8 @@ pub struct EstadoAtual {
     pub projetos: Value,
     /// Os pedidos da pessoa aos líderes: `{lista, rascunho, erro}`.
     pub pedidos: Value,
+    /// Os líderes que voltam depois de o núcleo ligar: ver `Volta`.
+    pub volta: Value,
 }
 
 /// Um laço que a pessoa pode acordar.
@@ -42,10 +45,11 @@ pub enum Laco {
     Limites,
 }
 
-/// De onde vêm as tarefas e os limites.
+/// De onde vêm as tarefas e os limites, e quem traz os líderes de volta.
 pub struct Fontes {
     pub herdr_runs: PathBuf,
     pub herdr_uso: PathBuf,
+    pub herdr_retomar: PathBuf,
     /// A pasta de dados do herdr-core.
     pub core: PathBuf,
 }
@@ -163,6 +167,21 @@ impl Painel {
         self.mudar_projetos(guarda, emitir, |e| tirar(e, pasta, agora_ms))
     }
 
+    /// O "Trazer de volta" de um líder só. Recusa com todos voltando, mesmo que a tela ainda não saiba: seriam dois
+    /// comandos no mesmo terminal.
+    pub async fn retomar_lider(
+        &self,
+        script: &Path,
+        terminal: &str,
+        created_ms: Option<u64>,
+    ) -> Result<(), String> {
+        if self.atual().volta["rodando"] == true {
+            return Err("Espere os líderes voltarem.".into());
+        }
+        let lista = self.terminais.subscribe();
+        volta::retomar(&self.ligacao, lista, script, terminal, created_ms).await
+    }
+
     fn publicar_projetos(&self, projetos: Value, emitir: &impl Fn(&str, &Value)) {
         self.publicar("dux://projetos", projetos, |a| &mut a.projetos, emitir);
     }
@@ -260,7 +279,7 @@ impl Painel {
             self.projetos.subscribe()
         };
         let ouvir_terminais = self.terminais.subscribe();
-        let conectou = Notify::new();
+        let (conectou, ligou) = (Notify::new(), Notify::new());
         let incluir = |mudar: &dyn Fn(&mut EstadoDux)| {
             if let Err(e) = self.mudar_projetos(guarda, &emitir, mudar) {
                 eprintln!("{e}");
@@ -271,6 +290,7 @@ impl Painel {
             Novidade::Conexao(estado) => {
                 if estado.ok {
                     conectou.notify_one();
+                    ligou.notify_one();
                 }
                 let valor = json!(estado);
                 // Com o core parado, cada tentativa dá o mesmo erro.
@@ -312,6 +332,12 @@ impl Painel {
                 ao_mudar
             ),
             espacos,
+            volta::seguir(
+                &ligou,
+                || self.ligacao.nucleo.idade(),
+                || volta::rodar(&fontes.herdr_retomar, &[]),
+                |v| self.publicar("dux://volta", json!(v), |a| &mut a.volta, &emitir),
+            ),
             seguir_tarefas(
                 ouvir_pastas,
                 ouvir_terminais,
@@ -339,7 +365,6 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::fs;
-    use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     use std::time::Duration;
@@ -353,6 +378,7 @@ mod tests {
     use crate::dados::projetos::{acrescentar, devolver, tirar};
     use crate::dados::teste::Pasta;
     use crate::hc::ligacao::teste::{falso, registro};
+    use crate::volta::teste::{chamadas, falso as falso_retomar, mandar};
 
     /// O `runs.json` da pasta ou, sem ele, as pastas que recebeu. Anota os códigos dos pedidos.
     const RUNS: &str = "
@@ -379,6 +405,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let fontes = Fontes {
             herdr_runs: script("runs.py", RUNS),
             herdr_uso: script("uso.py", "print('[]')"),
+            herdr_retomar: falso_retomar(pasta),
             core: pasta.join("core"),
         };
         let painel = Painel::novo(falso(pasta, roteiro));
@@ -486,30 +513,126 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         assert!(painel.pastas_das_tarefas().is_empty());
     }
 
+    /// Um hc sem terminais nem espaços, ligado há tanto tempo.
+    fn ligado_ha(uptime_ms: u64) -> Value {
+        let foto = json!({"channel": 5, "seq": 1, "terminals": []});
+        let doc = json!({"version": 1, "value": null});
+        json!({"respostas": {"events.subscribe": {"result": foto}, "doc.get": {"result": doc}},
+            "nucleo": {"pid": 1, "uptime_ms": uptime_ms}})
+    }
+
+    /// Tudo o que uma conexão nova pergunta já foi respondido: nada mais chama o hc.
+    async fn ate_sossegar(painel: &Painel, pasta: &Path) {
+        ate("a primeira leitura", || {
+            let leu_espacos = registro(pasta).iter().any(|l| l.starts_with("doc.get"));
+            leu_espacos && painel.atual().volta.is_object()
+        })
+        .await;
+    }
+
+    /// Os `rodando` do `dux://volta`, em ordem.
+    fn voltas(vistos: &RefCell<Vec<(String, Value)>>) -> Vec<Value> {
+        let vistos = vistos.borrow();
+        let so = vistos.iter().filter(|(e, _)| e == "dux://volta");
+        so.map(|(_, v)| v["rodando"].clone()).collect()
+    }
+
     #[tokio::test]
-    async fn core_parado_espera_o_clique() {
+    async fn abrir_liga_um_core_parado() {
         let pasta = Pasta::nova();
         fs::write(pasta.join("parado"), "").unwrap();
-        let foto = json!({"channel": 5, "seq": 1, "terminals": []});
-        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}}});
-        com_falsos(&pasta, roteiro, async |painel, _, vistos| {
-            ate("a segunda tentativa", || registro(&pasta).len() == 2).await;
+        com_falsos(&pasta, ligado_ha(3_600_000), async |painel, _, vistos| {
+            ate("a conexão", || painel.atual().conexao["ok"] == true).await;
+            assert_eq!(registro(&pasta)[0], "connect");
+            assert_eq!(conexoes(vistos), [true]);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn core_parado_com_o_dux_aberto_espera_o_clique() {
+        let pasta = Pasta::nova();
+        com_falsos(&pasta, ligado_ha(3_600_000), async |painel, _, vistos| {
+            ate_sossegar(painel, &pasta).await;
+            let antes = registro(&pasta).len();
+            fs::write(pasta.join("parado"), "").unwrap();
+            for vez in 1..=3 {
+                ate("outra tentativa", || registro(&pasta).len() == antes + vez).await;
+            }
             sleep(Duration::from_millis(500)).await;
-            assert_eq!(registro(&pasta), ["server status", "server status"]);
-            assert_eq!(conexoes(vistos), [false], "repetiu o mesmo aviso");
+            assert_eq!(registro(&pasta)[antes..], ["server status"; 3]);
             let erro = painel.atual().conexao["erro"].clone();
-            assert!(
-                erro.as_str()
-                    .unwrap()
-                    .starts_with("O Herdr core está parado.")
-            );
+            let parado = "O Herdr core está parado.";
+            assert!(erro.as_str().unwrap().starts_with(parado), "{erro}");
 
             painel.tentar_de_novo(Laco::Conexao);
             ate("a conexão", || painel.atual().conexao["ok"] == true).await;
-            assert_eq!(registro(&pasta)[2], "connect");
-            assert_eq!(conexoes(vistos), [false, true]);
+            assert_eq!(registro(&pasta)[antes + 3], "connect");
+            assert_eq!(conexoes(vistos).last(), Some(&json!(true)));
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn um_nucleo_novo_traz_os_lideres_uma_vez() {
+        let pasta = Pasta::nova();
+        com_falsos(&pasta, ligado_ha(60_000), async |painel, _, vistos| {
+            ate("o fim da volta", || voltas(vistos) == [true, false]).await;
+            assert_eq!(chamadas(&pasta), (vec![json!([])], 1));
+            assert_eq!(painel.atual().volta["erro"], json!(null));
+        })
+        .await;
+
+        let pasta = Pasta::nova();
+        com_falsos(&pasta, ligado_ha(660_000), async |painel, _, vistos| {
+            ate_sossegar(painel, &pasta).await;
+            let nada = json!({"rodando": false, "ate_ms": 0, "erro": null});
+            assert_eq!(painel.atual().volta, nada);
+            assert_eq!(voltas(vistos), [false]);
+            assert_eq!(chamadas(&pasta), (vec![], 0));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_conexao_refeita_com_o_script_rodando_nao_chama_outro() {
+        let pasta = Pasta::nova();
+        mandar(&pasta, Some("esperar"));
+        com_falsos(&pasta, ligado_ha(60_000), async |painel, _, vistos| {
+            ate("a chamada", || chamadas(&pasta).0.len() == 1).await;
+            let script = pasta.join("retomar.py");
+            let um_so = painel.retomar_lider(&script, "t1", Some(5)).await;
+            assert_eq!(um_so.unwrap_err(), "Espere os líderes voltarem.");
+            ate_sossegar(painel, &pasta).await;
+
+            fs::write(pasta.join("parado"), "").unwrap();
+            ate("a queda", || painel.atual().conexao["ok"] == false).await;
+            painel.tentar_de_novo(Laco::Conexao);
+            ate("a volta", || conexoes(vistos).last() == Some(&json!(true))).await;
+            sleep(Duration::from_millis(500)).await;
+            assert_eq!(voltas(vistos), [true]);
+            mandar(&pasta, None);
+            ate("o fim da volta", || voltas(vistos) == [true, false]).await;
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(voltas(vistos), [true, false]);
+            assert_eq!(chamadas(&pasta), (vec![json!([])], 1));
+        })
+        .await;
+    }
+
+    /// O script só tenta uma vez: fechar o Dux no meio não pode pará-lo.
+    #[tokio::test]
+    async fn largar_o_painel_nao_para_o_script() {
+        let pasta = Pasta::nova();
+        mandar(&pasta, Some("esperar"));
+        com_falsos(&pasta, ligado_ha(60_000), async |_, _, _| {
+            ate("a chamada", || chamadas(&pasta).0.len() == 1).await;
+        })
+        .await;
+        sleep(Duration::from_millis(500)).await;
+        assert_eq!(chamadas(&pasta).1, 0);
+        mandar(&pasta, None);
+        ate("o fim do script", || chamadas(&pasta).1 == 1).await;
     }
 
     #[test]
@@ -683,11 +806,12 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         ]);
         let foto = json!({"channel": 5, "seq": 1, "terminals": terminais});
         let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}}});
-        fs::write(pasta.join("parado"), "").unwrap();
+        fs::write(pasta.join("parado"), "não liga").unwrap();
         com_falsos(&pasta, roteiro, async |painel, guarda, _| {
             // Sem conexão ninguém sabe quem existe.
             ate("a falha", || painel.atual().conexao["ok"] == false).await;
             assert_eq!(guarda.estado(), estado);
+            fs::write(pasta.join("parado"), "").unwrap();
             painel.tentar_de_novo(Laco::Conexao);
             ate("a lista", || painel.atual().terminais.is_array()).await;
             let ficam: Vec<_> = guarda.estado().responder_depois.into_keys().collect();
@@ -940,6 +1064,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let _ = |painel: &Painel, guarda: &Guarda, caixa: &Caixa, fontes: &Fontes, saida: Saida| {
             exige_send(painel.acompanhar(guarda, caixa, fontes, |_, _| {}));
             exige_send(painel.entregar(caixa, &|_, _| {}, saida));
+            exige_send(painel.retomar_lider(&fontes.herdr_retomar, "t1", None));
         };
     }
 

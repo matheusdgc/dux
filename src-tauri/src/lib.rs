@@ -4,6 +4,7 @@ pub mod dados;
 pub mod hc;
 pub mod painel;
 pub mod processo;
+pub mod volta;
 
 use comandos::Guarda;
 use dados::pedidos::{Caixa, caminho_das_regras};
@@ -53,6 +54,7 @@ pub fn run() {
             let fontes = Fontes {
                 herdr_runs: scripts::herdr_runs(),
                 herdr_uso: scripts::herdr_uso(),
+                herdr_retomar: scripts::herdr_retomar(),
                 core: core.unwrap_or_default(),
             };
             abrir_janela(app, tema)?;
@@ -85,6 +87,7 @@ pub fn run() {
             comandos::modelos,
             comandos::responder_depois,
             comandos::trazer_de_volta,
+            comandos::retomar_lider,
             comandos::ler_relatorio,
             comandos::papeis_dos_times,
             comandos::mudar_fila,

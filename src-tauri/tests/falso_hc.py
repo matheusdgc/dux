@@ -1,6 +1,6 @@
 """Um `hc connect` falso para os testes da conexão.
 
-Uso: python falso_hc.py '<roteiro JSON>' [connect | server status]. Chaves do roteiro (todas opcionais):
+Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json]. Chaves do roteiro (todas opcionais):
   hello:      o `result` da resposta ao hello (padrão: geração 1 com framed/attach/events)
   sair_apos:  segundos depois do hello até sair sem responder mais nada
   neto:       com sair_apos, deixa um neto vivo por tantos segundos segurando o stdout
@@ -10,8 +10,9 @@ Uso: python falso_hc.py '<roteiro JSON>' [connect | server status]. Chaves do ro
   mudo:       método que fica sem resposta; se for também o `fim_apos`, o processo sai sem responder
   credito:    [canal, total, texto]: quando os CREDIT do canal somam o total, manda o texto nele
   registro:   arquivo que ganha uma linha por comando e por pedido: `connect`, `terminal.keys {...}`
-  parado:     arquivo que, se existe, quer dizer core parado: o status sai com 5 e o connect o apaga
-              (liga o core, como o de verdade)
+  parado:     arquivo que, se existe, quer dizer core parado: o status sai com 5, um connect aberto cai, e um
+              novo o apaga (liga o core, como o de verdade). Com texto nele, o core não liga: o connect sai com 5
+  nucleo:     o que o status responde (padrão: um core ligado há uma hora)
   telas:      {"": tela inicial, tecla: a tela depois dela}: responde terminal.read e terminal.keys;
               tecla ausente não muda a tela
   registros:  igual a `telas`, com o registro do terminal: responde terminal.get
@@ -36,6 +37,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 roteiro = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
@@ -49,16 +51,30 @@ def registrar(linha):
             arquivo.write(linha + "\n")
 
 
-subcomando = " ".join(sys.argv[2:]) or "connect"
+subcomando = " ".join(a for a in sys.argv[2:] if a != "--json") or "connect"
 registrar(subcomando)
 parado = "parado" in roteiro and os.path.exists(roteiro["parado"])
 if subcomando == "server status":
     if parado:
         erro = {"kind": "unavailable", "message": "core parado"}
         print(json.dumps({"error": erro}), file=sys.stderr)
-    sys.exit(5 if parado else 0)
+        sys.exit(5)
+    print(json.dumps(roteiro.get("nucleo", {"pid": 1, "uptime_ms": 3600000})))
+    sys.exit(0)
 if parado:
+    if os.path.getsize(roteiro["parado"]):
+        sys.exit(5)
     os.remove(roteiro["parado"])
+
+
+def cair_com_o_core():
+    while not os.path.exists(roteiro["parado"]):
+        time.sleep(0.05)
+    os._exit(0)
+
+
+if "parado" in roteiro:
+    threading.Thread(target=cair_com_o_core, daemon=True).start()
 if "vigia" in roteiro:
     vigia = socket.create_connection(("127.0.0.1", roteiro["vigia"]))
 
