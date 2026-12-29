@@ -73,6 +73,10 @@
   color: var(--tinta);
 }
 
+.lateral button[data-item][aria-current] > .icone {
+  color: var(--destaque-texto);
+}
+
 .lateral button[data-item]:active {
   background: var(--linha);
 }
@@ -89,14 +93,8 @@
 }
 
 .lateral .conta[data-espera] {
-  background: var(--destaque);
-  border-radius: var(--canto-menor);
-  box-sizing: border-box;
-  color: var(--sobre-destaque);
+  color: var(--espera);
   font-weight: var(--peso-forte);
-  min-width: calc(1em * var(--altura-titulo));
-  padding-inline: calc(var(--e1) / 2);
-  text-align: center;
 }
 
 .lateral h2 {
@@ -133,7 +131,7 @@
 }
 
 .lista-times i[data-estado="esperando você"] {
-  background: var(--destaque);
+  background: var(--espera);
 }
 
 .lista-times i[data-estado="rodando"] {
@@ -224,7 +222,7 @@
 
 /* Em cima do botão, para a direita dele. O que não couber rola. */
 #menu-blocos {
-  background: var(--cartao);
+  background: var(--fundo);
   border: var(--traco) solid var(--borda);
   border-radius: var(--canto);
   box-sizing: border-box;
@@ -357,7 +355,7 @@
 
 /* O resultado fica à vista de qualquer botão da lista. */
 #menu-blocos details > p {
-  background: var(--cartao);
+  background: var(--fundo);
   margin: 0;
   padding: var(--e1) var(--e2);
   position: sticky;
@@ -424,9 +422,9 @@
   --dv-floating-group-border: none;
   --dv-floating-group-dragging-opacity: 0.5;
   --dv-floating-titlebar-height: var(--controle);
-  --dv-floating-titlebar-background-color: var(--cartao);
+  --dv-floating-titlebar-background-color: var(--fundo);
   --dv-floating-titlebar-border-bottom: var(--dv-floating-border);
-  --dv-context-menu-background-color: var(--cartao);
+  --dv-context-menu-background-color: var(--fundo);
   --dv-context-menu-color: var(--tinta);
   --dv-overlay-z-index: 999;
 }
@@ -500,7 +498,7 @@
 }
 
 .etiqueta-grupo {
-  background: var(--cartao);
+  background: var(--fundo);
   border: var(--traco) solid var(--borda);
   border-radius: var(--canto-menor);
   color: var(--tinta);

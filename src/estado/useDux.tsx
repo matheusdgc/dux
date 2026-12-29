@@ -29,6 +29,8 @@ interface Dados {
   limites: Limites | null;
   /** Os projetos que a pessoa tirou da lista, por `norm` da pasta, e quando, em ms. */
   tirados: Record<string, number>;
+  /** As pastas de projeto da lista do Dux, na ordem em que ele as conheceu. */
+  conhecidos: string[];
   erroTarefas: string | null;
   /** Os da Central. Os últimos bons, como os `runs`; `null` antes do primeiro valor. */
   pedidos: Pedidos | null;
@@ -112,7 +114,7 @@ export interface Dux extends Dados, AcoesDosPedidos {
 }
 
 const NADA: Dados = {
-  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, erroTarefas: null, pedidos: null, erroPedidos: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
 };
 
 /** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
@@ -194,6 +196,7 @@ function ligar(mudou: (dados: Dados) => void): () => void {
       publicar({ limites: { uso: limites.uso, pendentes: dados.limites?.pendentes ?? null, erro: naoEntende("herdr-uso") } });
     },
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
+    projetos: (conhecidos: string[]) => publicar({ conhecidos }),
     pedidos(valor: (Pedidos & { erro: string | null }) | null) {
       const { lista, rascunho, erro = null } = valor ?? {};
       if (!Array.isArray(lista) || !lista.every(ePedido) || typeof rascunho?.texto !== "string" || !Array.isArray(rascunho.para)) {

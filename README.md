@@ -26,7 +26,7 @@ O app para acompanhar os seus times de agentes: você escreve um pedido, vê que
 - **O menu à esquerda** tem um atalho para cada time e o uso de cada modelo. Numa janela estreita, vira uma faixa de ícones.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
 - **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com algum cartão à vista, ou clicar em **Marcar como visto**, conta como visita. O que você já viu continua em **Mostrar**, embaixo de cada time.
-- **Aparência** muda tema, cor, letra, tamanho, espaço, forma, cantos e movimento, na hora. **Voltar ao inicial** desfaz.
+- **Aparência** muda tema, cor, letra, tamanho, espaço, cantos e movimento, na hora. **Voltar ao inicial** desfaz.
 - **Os blocos** podem ser arrastados, divididos e fechados, com o mouse ou pelo menu **Blocos**. O arranjo fica guardado.
 - **Tirar da lista** esconde um projeto parado. Nada é apagado dele, e ele volta quando um líder abrir ali.
 

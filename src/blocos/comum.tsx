@@ -2,10 +2,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Icone, type NomeDoIcone } from "./Icone";
 import { Component, useEffect, useState, type ReactNode } from "react";
+import { useDux } from "../estado/useDux";
+import { corDoProjeto } from "../regras/projetos";
 import "./bloco.css";
 
 /** `aria-disabled` em vez de `disabled`, que tiraria o foco do botão que a pessoa acabou de usar. */
-export function Botao({ nome, de, preso, porque, escreve, responde, quieto, icone, expandido, aoClicar }: {
+export function Botao({ nome, de, preso, porque, escreve, principal, quieto, icone, expandido, aoClicar }: {
   nome: string;
   /** A quem o botão se refere, para quem não vê o item em volta. */
   de: string;
@@ -14,8 +16,8 @@ export function Botao({ nome, de, preso, porque, escreve, responde, quieto, icon
   porque?: string;
   /** Ver `useCliqueCerto`, no Esperando você. */
   escreve?: boolean;
-  /** Escreve e é uma resposta da pessoa: só ele tem a cor de destaque. */
-  responde?: boolean;
+  /** Um por vez: a resposta que o agente recomendou, ou o envio de um campo. */
+  principal?: boolean;
   /** Sem fundo nem contorno: abre ou adia, e pesa menos que o que está em volta. */
   quieto?: boolean;
   icone?: NomeDoIcone;
@@ -23,7 +25,7 @@ export function Botao({ nome, de, preso, porque, escreve, responde, quieto, icon
   aoClicar(): void;
 }) {
   return (
-    <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-describedby={porque} aria-expanded={expandido} data-escreve={escreve || responde} data-responde={responde} data-quieto={quieto} onClick={() => preso || aoClicar()}>
+    <button type="button" aria-label={`${nome}: ${de}`} aria-disabled={preso} aria-describedby={porque} aria-expanded={expandido} data-escreve={escreve} data-principal={principal || undefined} data-quieto={quieto} onClick={() => preso || aoClicar()}>
       {icone && <Icone nome={icone} />}
       {nome}
     </button>
@@ -32,6 +34,25 @@ export function Botao({ nome, de, preso, porque, escreve, responde, quieto, icon
 
 /** O estado escrito, com a cor dele no CSS. */
 export const Estado = ({ texto }: { texto: string }) => <span className="estado" data-estado={texto.toLowerCase()}>{texto}</span>;
+
+const ICONES: [NomeDoIcone, RegExp][] = [
+  ["roda", /^(rodando|trabalhando|refazendo|em revisão)$/],
+  ["espera", /^espera(ndo)? você$/],
+  ["certo", /^entreg(ou|ue)$/],
+  ["erro", /^(falhou|não enviado|reprovou|bloqueou|parou sem entregar|entregou e .+)$/],
+];
+
+/** O ícone de um estado escrito, com as palavras de `Estado`, que fica ao lado. Qualquer outro está na fila. */
+export function IconeDoEstado({ estado }: { estado: string }) {
+  const nome = ICONES.find(([, serve]) => serve.test(estado.toLowerCase()))?.[0] ?? "fila";
+  return <span className="icone-do-estado" data-icone={nome}><Icone nome={nome} /></span>;
+}
+
+/** O quadrado com a cor do projeto. O nome dele vem ao lado. */
+export function LetraDoProjeto({ pasta, nome }: { pasta: string; nome: string }) {
+  const { conhecidos } = useDux();
+  return <span className="letra-do-projeto" style={{ background: `var(--projeto-${corDoProjeto(pasta, conhecidos)})` }} aria-hidden="true">{[...nome][0]?.toUpperCase()}</span>;
+}
 
 /** Ao lado do que chegou depois da última visita. */
 export const Novo = () => <><span className="novo">Novo</span>{" "}</>;

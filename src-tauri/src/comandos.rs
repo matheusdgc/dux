@@ -499,7 +499,7 @@ pub fn vestir(janela: &WebviewWindow, tema: Option<Theme>) -> tauri::Result<()> 
     janela.set_theme(tema)?;
     // Os dois lados do `--fundo`.
     let fundo = match janela.theme()? {
-        Theme::Dark => Color(0x12, 0x13, 0x17, 0xff),
+        Theme::Dark => Color(0x08, 0x09, 0x0c, 0xff),
         _ => Color(0xff, 0xff, 0xff, 0xff),
     };
     janela.set_background_color(Some(fundo))

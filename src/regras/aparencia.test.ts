@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { citar, INICIAL, normalizar, TODOS, type Aparencia } from "./aparencia";
 
 const escolhida: Aparencia = {
-  tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", forma: "linhas", cantos: "redondos", movimento: "reduzido",
+  tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", cantos: "redondos", movimento: "reduzido",
   cor: "#12ab9f", nomeDaLetra: "Georgia", mapaParados: false, mapaModelos: false,
 };
 
@@ -28,6 +28,12 @@ test.each(Object.keys(INICIAL) as (keyof Aparencia)[])("um valor desconhecido em
 test.each(["mapaParados", "mapaModelos"] as const)("%s, do Mapa, vem ligado, e não é um ajuste do bloco Aparência", (campo) => {
   expect(INICIAL[campo]).toBe(true);
   expect(TODOS).not.toContain(campo);
+});
+
+test("um arquivo que ainda traz a forma dos cartões perde só ela", () => {
+  const lida = normalizar({ forma: "linhas", tema: "escuro" });
+  expect(lida).toEqual({ ...INICIAL, tema: "escuro" });
+  expect(lida).not.toHaveProperty("forma");
 });
 
 test("um campo que esta versão não conhece é ignorado", () => {

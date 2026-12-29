@@ -9,7 +9,7 @@ export const conectado = { ok: true, erro: null };
 export const semTarefas = { runs: [] };
 export const semLimites = { uso: {}, pendentes: [], erro: null };
 /** O `estado_atual` de um Dux que já leu tudo e não achou nada. */
-export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites };
+export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites, projetos: [] };
 
 /** O Mapa lê os papéis e os modelos assim que aparece. */
 const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos(), modelos: [], conferir_modelos: conferidos([]) };

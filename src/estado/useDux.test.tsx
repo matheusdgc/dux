@@ -15,7 +15,7 @@ afterEach(() => {
 test("uma assinatura de cada evento, mesmo com dois blocos e StrictMode, e nenhuma ao desmontar", async () => {
   const nucleo = nucleoFalso({ estado_atual: tudoLido });
   const { unmount } = await montar();
-  expect(nucleo.assinaturas()).toBe(6);
+  expect(nucleo.assinaturas()).toBe(7);
   unmount();
   await vi.advanceTimersByTimeAsync(0);
   expect(nucleo.assinaturas()).toBe(0);
@@ -32,6 +32,14 @@ test("um evento que chega antes da resposta de estado_atual não é sobrescrito"
   expect(dux.terminais).toHaveLength(1);
   expect(dux.conexao).toEqual(conectado);
   expect(dux.limites).toEqual(semLimites);
+});
+
+test("os projetos conhecidos chegam no estado_atual e no evento, na ordem do Rust", async () => {
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, projetos: ["C:/projetos/padaria"] } });
+  await montar();
+  expect(dux.conhecidos).toEqual(["C:/projetos/padaria"]);
+  await nucleo.emitir("projetos", ["C:/projetos/padaria", "C:/projetos/loja"]);
+  expect(dux.conhecidos).toEqual(["C:/projetos/padaria", "C:/projetos/loja"]);
 });
 
 test("os modelos das tarefas fazem o papel de um agente registrado aparecer", async () => {

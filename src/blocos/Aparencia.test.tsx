@@ -1,8 +1,9 @@
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import App from "../App";
-import { aplicar } from "../estado/aparencia";
 import { INICIAL, type Aparencia } from "../regras/aparencia";
 
 const raiz = document.documentElement;
@@ -63,11 +64,12 @@ describe("o bloco", () => {
     expect(abas()).toEqual(["Central", "Times", "Mapa", "Aparência"]);
   });
 
-  test("os oito ajustes são grupos com nome, com o inicial marcado, e ele diz o que acontece com o terminal", async () => {
+  test("os sete ajustes são grupos com nome, com o inicial marcado, e ele diz o que acontece com o terminal", async () => {
     await montar();
     await abrir();
-    expect(bloco().getAllByRole("radiogroup")).toHaveLength(8);
-    expect(marcadas()).toEqual(["Igual ao Windows", "Laranja Dux", "Do Windows", "Normal", "Normal", "Cartões", "Suaves", "Igual ao Windows"]);
+    expect(bloco().getAllByRole("radiogroup")).toHaveLength(7);
+    expect(bloco().queryByRole("radiogroup", { name: "Forma" })).toBeNull();
+    expect(marcadas()).toEqual(["Igual ao Windows", "Laranja Dux", "Do Windows", "Normal", "Normal", "Suaves", "Igual ao Windows"]);
     expect(bloco().getByText("O terminal mantém a letra e o fundo escuro.")).toBeTruthy();
   });
 });
@@ -77,7 +79,6 @@ test.each([
   ["Cor de destaque", "Roxo", "destaque", "roxo"],
   ["Tamanho", "Muito maior", "tamanho", "muito-maior"],
   ["Espaço", "Folgado", "espaco", "folgado"],
-  ["Forma", "Linhas", "forma", "linhas"],
   ["Cantos", "Retos", "cantos", "retos"],
   ["Movimento", "Reduzido", "movimento", "reduzido"],
 ])("%s, %s: vale na hora, na janela inteira, e é guardado com o resto", async (nome, valor, ajuste, guardado) => {
@@ -88,6 +89,35 @@ test.each([
   expect(raiz.dataset[ajuste]).toBe(guardado);
   expect(opcao(nome, valor).checked).toBe(true);
   expect(salvas()).toEqual([{ ...INICIAL, [ajuste]: guardado }]);
+});
+
+describe("trocar o tema não anima", () => {
+  /** O que a janela tinha em cada vez que o Dux a fez recalcular o estilo. */
+  const recalculos = () => {
+    const vistos: (string | undefined)[][] = [];
+    vi.spyOn(raiz, "offsetWidth", "get").mockImplementation(() => vistos.push([raiz.dataset.parado, raiz.dataset.tema]));
+    return vistos;
+  };
+
+  test("pelo bloco: o estilo novo é calculado com as transições desligadas, que voltam em seguida", async () => {
+    await montar();
+    await abrir();
+    const vistos = recalculos();
+    await escolher("Tema", "Escuro");
+    expect(vistos).toEqual([["", "escuro"]]);
+    expect(raiz.dataset.parado).toBeUndefined();
+  });
+
+  test("pelo Windows", async () => {
+    await montar();
+    const vistos = recalculos();
+    windowsEscuro = true;
+    await act(async () => mudouWindows());
+    expect(vistos).toEqual([["", "sistema"]]);
+    expect(raiz.dataset.parado).toBeUndefined();
+  });
+
+  test("e o CSS desliga", () => expect(readFileSync("src/estilo.css", "utf8")).toMatch(/:root\[data-parado\] \*[^{]*\{ transition: none !important; \}/));
 });
 
 describe("ao abrir o Dux", () => {
@@ -108,15 +138,16 @@ describe("ao abrir o Dux", () => {
   });
 
   test("um arquivo sem o campo abre na inicial, e um valor desconhecido volta só o ajuste dele", async () => {
-    const { salvas } = await montar({ ...INICIAL, forma: "chaves", cantos: "redondos" });
-    expect(raiz.dataset.forma).toBe("cartoes");
+    const { salvas } = await montar({ ...INICIAL, forma: "linhas", tamanho: "enorme", cantos: "redondos" });
+    expect(raiz.dataset.forma).toBeUndefined();
+    expect(raiz.dataset.tamanho).toBe("normal");
     expect(raiz.dataset.cantos).toBe("redondos");
     expect(salvas()).toEqual([]);
   });
 
   test("sem o campo", async () => {
     await montar();
-    expect({ ...raiz.dataset }).toEqual({ tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", forma: "cartoes", cantos: "suaves", movimento: "sistema" });
+    expect({ ...raiz.dataset }).toEqual({ tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", cantos: "suaves", movimento: "sistema" });
     expect(raiz.getAttribute("style") || null).toBeNull();
   });
 });
@@ -137,7 +168,6 @@ describe("outra cor", () => {
     expect(salvas().slice(-1)[0]).toEqual({ ...INICIAL, destaque: "outra", cor: "#0d9fd8" });
     await escolher("Cor de destaque", "Azul");
     expect(raiz.style.getPropertyValue("--destaque")).toBe("");
-    expect(raiz.style.getPropertyValue("--longe-do-texto")).toBe("");
     // A cor da pessoa continua lá para quando ela voltar.
     await escolher("Cor de destaque", "Outra cor");
     expect(cor().value).toBe("#0d9fd8");
@@ -145,11 +175,6 @@ describe("outra cor", () => {
 
   test("diz para que lado mudou a cor, no tema que está à vista", async () => {
     await montar({ ...INICIAL, destaque: "outra", cor: "#ffff00" });
-    // O texto em cima dela é grafite nos dois temas, e o botão clareia; o de uma cor escura é branco no claro, e escurece.
-    expect(raiz.style.getPropertyValue("--longe-do-texto")).toBe("light-dark(#ffffff, #ffffff)");
-    aplicar({ ...INICIAL, destaque: "outra", cor: "#200060" });
-    expect(raiz.style.getPropertyValue("--longe-do-texto")).toBe("light-dark(#000000, #ffffff)");
-    aplicar({ ...INICIAL, destaque: "outra", cor: "#ffff00" });
     await abrir();
     expect(bloco().getByText("Escureci um pouco a cor, para dar para ler.").getAttribute("role")).toBe("status");
     await escolher("Tema", "Escuro");

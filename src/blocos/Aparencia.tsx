@@ -107,7 +107,6 @@ export function BlocoAparencia() {
       </Grupo>
       {grupo("tamanho")}
       {grupo("espaco")}
-      {grupo("forma")}
       {grupo("cantos")}
       {grupo("movimento")}
       <p className="menor">O terminal mantém a letra e o fundo escuro.</p>

@@ -34,9 +34,9 @@
 }
 
 .campo textarea {
-  background: var(--cartao);
-  border: var(--traco) solid var(--contorno);
-  border-radius: var(--canto-menor);
+  background: var(--campo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
   box-sizing: border-box;
   color: var(--tinta);
   display: block;

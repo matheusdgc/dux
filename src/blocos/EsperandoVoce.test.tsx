@@ -161,21 +161,28 @@ describe("a lista", () => {
   });
 });
 
-describe("a cor de destaque só no que responde", () => {
-  const destacados = () => bloco().queryAllByRole("button").filter((b) => b.dataset.responde !== undefined).map((b) => b.textContent);
+describe("o botão principal", () => {
+  const principais = () => bloco().queryAllByRole("button").filter((b) => b.dataset.principal !== undefined).map((b) => b.textContent);
+  const escrevem = () => bloco().queryAllByRole("button").filter((b) => b.dataset.escreve !== undefined).map((b) => b.textContent);
 
-  test("as opções de uma pergunta e as escolhas de modelo; abrir e deixar para depois, não", async () => {
+  test.each(["(recomendado)", "(Recomendada)"])("é só a opção que o agente marcou como %s", async (marca) => {
+    const { de } = await montar({ terminais: [front({ status_msg: `answer: Qual cor? (Azul · Verde ${marca} · Nada recomendado)` })], pendentes: [pendente()] });
+    expect(principais()).toEqual([`Verde ${marca}`]);
+    await clicar(/^Verde/);
+    expect(de("responder_opcao")).toMatchObject([{ numero: 2, rotulo: `Verde ${marca}` }]);
+  });
+
+  test("sem recomendação não há nenhum, e tudo o que responde tem a trava do clique", async () => {
     const modelos = [{ name: "codex", template: "codex-dev", label: "CODEX", removed: false }];
     await montar({ terminais: [front()], pendentes: [pendente({ proximo: "codex" })], modelos });
     await clicar(/^Escolher modelo/);
-    expect(destacados()).toEqual(["Sim", "Não", "Continuar no Claude", "Trocar para Codex", "Esperar o limite", "CODEX"]);
-    // A proteção de 500 ms continua em todos os que escrevem, também nos neutros.
-    expect(botao(/^Responder depois/).dataset.escreve).toBeDefined();
+    expect(principais()).toEqual([]);
+    expect(escrevem()).toEqual(["Sim", "Não", "Responder depois", "Continuar no Claude", "Trocar para Codex", "Esperar o limite", "CODEX"]);
   });
 
   test("permissão, confiança e erro não têm nenhum", async () => {
     await montar({ terminais: [permissao, comErro] });
-    expect(destacados()).toEqual([]);
+    expect(principais()).toEqual([]);
     // Uma permissão só se responde lá, e o botão diz isso.
     expect(botoes().filter((b) => b!.includes("terminal"))).toEqual(["Responder no terminal", "Abrir terminal"]);
   });

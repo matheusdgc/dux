@@ -4,6 +4,7 @@ import { tresBlocos } from "../../tests/arranjo";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { DuxProvider } from "../estado/useDux";
 import { Arranjo } from "./Arranjo";
+import { Botao, IconeDoEstado, LetraDoProjeto } from "./comum";
 
 const limites = vi.hoisted(() => ({ quebrado: true }));
 vi.mock("./Limites", () => ({
@@ -14,6 +15,36 @@ vi.mock("./Limites", () => ({
 }));
 
 afterEach(() => vi.restoreAllMocks());
+
+test("um botão só é o principal se pedem", () => {
+  render(<>
+    <Botao nome="Sim" de="loja" escreve principal aoClicar={() => {}} />
+    <Botao nome="Não" de="loja" escreve principal={false} aoClicar={() => {}} />
+    <Botao nome="Abrir" de="loja" aoClicar={() => {}} />
+  </>);
+  expect(screen.getAllByRole("button").map((b) => b.hasAttribute("data-principal"))).toEqual([true, false, false]);
+  expect(screen.getAllByRole("button").map((b) => b.hasAttribute("data-escreve"))).toEqual([true, true, false]);
+});
+
+test.each([
+  ["trabalhando", "roda"], ["Rodando", "roda"], ["Refazendo", "roda"], ["Em revisão", "roda"],
+  ["Esperando você", "espera"], ["espera você", "espera"],
+  ["entregou", "certo"], ["Entregue", "certo"],
+  ["Falhou", "erro"], ["Não enviado", "erro"], ["entregou e reprovou", "erro"], ["reprovou", "erro"], ["bloqueou", "erro"], ["parou sem entregar", "erro"],
+  ["aguardando", "fila"], ["sem relatório", "fila"], ["reprovou na rodada anterior", "fila"],
+])("o ícone de %s é %s, e fica fora do que o leitor de tela lê", (estado, icone) => {
+  const { container } = render(<IconeDoEstado estado={estado} />);
+  expect(container.querySelector<HTMLElement>("[data-icone]")!.dataset.icone).toBe(icone);
+  expect(container.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
+});
+
+test("a letra de um projeto tem a cor dele, e o nome fica para o texto ao lado", async () => {
+  nucleoFalso({ estado_atual: { ...tudoLido, projetos: ["C:/projetos/loja", "C:/projetos/padaria"] } });
+  const { container } = render(<DuxProvider responderDepois={{}}><LetraDoProjeto pasta="C:/projetos/padaria/marketing" nome="água e pão" /></DuxProvider>);
+  await act(async () => {});
+  const letra = container.querySelector<HTMLElement>(".letra-do-projeto")!;
+  expect([letra.textContent, letra.style.background, letra.getAttribute("aria-hidden")]).toEqual(["Á", "var(--projeto-1)", "true"]);
+});
 
 test("um bloco que quebra diz isso e volta com Tentar de novo, e os outros seguem", async () => {
   // O React registra todo erro que um limite segura.

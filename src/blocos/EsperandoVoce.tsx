@@ -33,6 +33,9 @@ function desde({ pendente: p, terminal: t, tipo }: ItemEspera, travados: Set<str
   return tipo === "permissao" && t.status !== "blocked" ? null : t.status_ms;
 }
 
+/** Como o agente marca, no texto da opção, a que ele recomenda. */
+const RECOMENDADA = /\(recomendad[oa]\)/i;
+
 /** `item.motivo` é cortado para caber numa linha; aqui há espaço para o texto todo. */
 const motivoInteiro = ({ motivo, terminal: t }: ItemEspera) =>
   (motivo.endsWith("…") && t && mensagemDe(t)) || motivo;
@@ -58,7 +61,7 @@ function EscolherModelo({ cadeia, uso, de, preso, escolher }: { cadeia: string[]
           {!erro && lista?.map(({ name, template, label }) => {
             const nome = rotuloDoModelo(name, uso) ?? label;
             return (
-              <button key={template} type="button" aria-label={`Usar ${nome}: ${de}`} aria-disabled={preso} data-escreve data-responde onClick={() => preso || escolher(`usar:${template}`)}>
+              <button key={template} type="button" aria-label={`Usar ${nome}: ${de}`} aria-disabled={preso} data-escreve onClick={() => preso || escolher(`usar:${template}`)}>
                 {nome}
               </button>
             );
@@ -112,15 +115,15 @@ function Item({ item, time, tarefa, espera, volta, uso, resposta, adiado, abrir,
       <div className="botoes" key={idDoPedido(item)}>
         {/* Permissão, login e aviso de confiança só se respondem no terminal, mesmo com opções no texto. */}
         {item.tipo === "pergunta" && item.opcoes.map((rotulo, i) => (
-          <Botao key={i} nome={rotulo} de={de} preso={preso} responde aoClicar={() => responder(i + 1, rotulo)} />
+          <Botao key={i} nome={rotulo} de={de} preso={preso} escreve principal={RECOMENDADA.test(rotulo)} aoClicar={() => responder(i + 1, rotulo)} />
         ))}
         {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} quieto icone="terminal" aoClicar={abrir} />}
         {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={de} escreve quieto icone={adiado ? undefined : "relogio"} aoClicar={adiar} />}
         {p && p.tipo !== "sem-modelo" && (
           <>
-            <Botao nome={p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar"} de={de} preso={preso} responde aoClicar={() => escolher("continuar")} />
-            {p.proximo && <Botao nome={`Trocar para ${nomeDoModelo(p.proximo, uso)}`} de={de} preso={preso} responde aoClicar={() => escolher("proximo")} />}
-            <Botao nome={volta ? `Esperar até ${volta}` : "Esperar o limite"} de={de} preso={preso} responde aoClicar={() => escolher("esperar")} />
+            <Botao nome={p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar"} de={de} preso={preso} escreve aoClicar={() => escolher("continuar")} />
+            {p.proximo && <Botao nome={`Trocar para ${nomeDoModelo(p.proximo, uso)}`} de={de} preso={preso} escreve aoClicar={() => escolher("proximo")} />}
+            <Botao nome={volta ? `Esperar até ${volta}` : "Esperar o limite"} de={de} preso={preso} escreve aoClicar={() => escolher("esperar")} />
           </>
         )}
         {p && <EscolherModelo cadeia={p.cadeia} uso={uso} de={de} preso={preso} escolher={escolher} />}

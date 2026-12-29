@@ -1,125 +1,132 @@
 # Dux: guia visual
 
-Aprovado em 23/12/2026 sobre a prévia, no lugar do guia das chaves. Toda cor, letra, medida e movimento do app sai daqui. O logo está em `marca/` (02A) e aparece pequeno, só no alto do menu.
+Direção escolhida em 29/12/2026: lista e detalhe, na linguagem do Tandrio. Toda cor, letra, medida e movimento do app sai daqui. O logo está em `marca/` (02A) e aparece pequeno, só no alto do menu.
 
 ## A ideia
 
-**Tese visual:** um painel de trabalho sóbrio, quase preto ou quase branco, com menu lateral, abas finas e um cartão de linha fina por tarefa, na letra do Windows (Segoe UI Variable, feita para ler em tela), sem sombra e sem degradê; o laranja marca só o que espera a pessoa, o azul o que está rodando, o verde o que foi entregue.
+**Tese visual:** um programa de trabalho quase preto ou quase branco, feito de texto e linha fina: menu à esquerda, lista no meio e a tarefa inteira à direita, na letra do Windows (Segoe UI Variable, que a pessoa já lê o dia todo), com cor só em pontos pequenos. O laranja marca o que está escolhido, o amarelo quem espera a pessoa, o azul quem trabalha, o verde o que foi entregue, o vermelho o que falhou, e cada projeto tem a cor da letra dele.
 
-**First screen:** à esquerda, o menu com quem espera, os times e os limites; no centro, o pedido que espera a pessoa com os botões que respondem e, embaixo, cada time com os cartões das tarefas dele: as fases em linha, o último retorno e quem o escreveu. Relatórios e terminais abrem numa coluna à direita. Numa janela com menos de 900 px o menu vira uma faixa de ícones. Tudo isso está à vista em repouso, sem clicar.
+**First screen:** Times. À esquerda, o menu com a árvore dos times e os limites; no meio, uma linha por tarefa, com quem está com ela; à direita, a pergunta do agente com os botões que respondem, os papéis por que a tarefa passou e o que cada um entregou, e o campo para falar com o líder. Tudo em repouso, sem clicar. Sem espaço para a lista e o detalhe, aparece um por vez.
 
-**Tese de interação:** respostas de 120 a 240 ms; ao passar o mouse só o fundo ou a linha muda; nada se mexe ao rolar; nada pisca, se repete ou muda de lugar sozinho.
+**Tese de interação:** respostas de 120 a 240 ms; ao passar o mouse só o fundo muda; nada se mexe ao rolar, entra deslizando ou muda de lugar sozinho.
 
-**The one motion:** quando um papel entrega, a linha da fase dele fica verde, uma vez, em 240 ms. Se nunca rodar, a linha já está na cor certa e o estado está escrito. Com movimento reduzido, a cor troca na hora.
+**The one motion:** quando um papel entrega, o anel azul que girava ao lado dele vira o certo verde, em 240 ms. Se nunca rodar, o certo já está lá, com a palavra ao lado. Com movimento reduzido, a troca é na hora.
 
-**Allowed patterns:** pontos e etiquetas de estado (sempre com a palavra ao lado ou num texto para leitores de tela); a linha de fases; linhas finas entre as áreas; a barra de status embaixo; as barras de uso dos limites, que medem de 0 a 100%.
+**Allowed patterns:** o anel que gira ao lado de quem trabalha (1,8 s por volta, parado com movimento reduzido); o quadrado de 16 px com a letra do projeto; linhas finas entre as áreas; a barra de status embaixo.
 
-**Set aside:** o painel de gráficos; a tela quase vazia; a sala de controle; o quadro de colunas. **Kept:** a linguagem do Tandrio, referência da pessoa.
+**Fica de fora, porque a pessoa recusou:** blocos grandes de cor; caixa em volta de tudo e cartão dentro de cartão; letra de título própria; ícones cheios ou desenhados para enfeitar.
 
 ## Cores
 
 | Nome | Claro | Escuro | Trabalho |
 |---|---|---|---|
-| `--fundo` | `#FBFBFC` | `#0B0C0E` | O centro da janela |
-| `--menu` | `#F3F4F6` | `#101113` | O menu lateral, a barra de status, a coluna de relatórios |
-| `--cartao` | `#FFFFFF` | `#141518` | Cartões, pedidos, botões, o menu Blocos |
-| `--sobre` | `#ECEEF1` | `#1D1F23` | Mouse em cima, item do menu escolhido, trilho |
-| `--linha` | `#E3E5E9` | `#24262B` | Divisória, contorno de cartão, apertado |
-| `--borda` | `#C9CDD4` | `#363940` | Contorno de botão, cartão com o mouse em cima, fase que falta |
-| `--contorno` | `#848995` | `#6B707D` | Contorno de campo de digitação e de opção (3:1) |
-| `--tinta` | `#17191D` | `#ECEEF1` | Texto e anel de foco |
-| `--tinta-2` | `#5B616B` | `#9AA0AA` | Detalhe |
-| `--destaque` | `#FD5D01` | `#FD5D01` | Só o que espera a pessoa: ponto, contagem e botões que respondem |
-| `--destaque-texto` | `#B23F00` | `#FF8A47` | O destaque como texto |
-| `--sobre-destaque` | `#121317` | `#121317` | Texto em cima do destaque |
-| `--roda` | `#1F55CC` | `#82AAFF` | Rodando, trabalhando, refazendo, em revisão |
-| `--ok` | `#1B7A43` | `#56C287` | Entregue |
-| `--ruim` | `#C4123A` | `#FF7089` | Falhou e avisos de erro |
+| `--fundo` | `#FFFFFF` | `#08090C` | A lista, o detalhe, a caixa de Novo líder |
+| `--menu` | `#F6F6F7` | `#111215` | O menu, a barra de status, a coluna de relatórios, uma linha com o mouse em cima |
+| `--sobre` | `#ECECEE` | `#1B1C20` | Item escolhido do menu, botão com o mouse em cima |
+| `--campo` | `#FFFFFF` | `#0C0D10` | Campo de digitação |
+| `--linha` | `#E4E4E7` | `#212327` | Divisória |
+| `--borda` | `#85878E` | `#666972` | Contorno de botão, de campo e de opção (3:1) |
+| `--tinta` | `#18191C` | `#F1F1F3` | Texto, anel de foco e fundo do botão principal |
+| `--tinta-2` | `#5D5F67` | `#9A9CA4` | Detalhe |
+| `--destaque` | `#FD5D01` | `#FD5D01` | A cor da marca, ou a que a pessoa escolheu |
+| `--destaque-texto` | `#B23F00` | `#FF8A47` | O ícone do item escolhido no menu |
+| `--destaque-leve` | 10% do destaque sobre o fundo | 14% | A linha escolhida na lista |
+| `--espera` | `#835700` | `#F2B84B` | Espera a pessoa |
+| `--roda` | `#2558C9` | `#86ABFF` | Trabalhando, rodando, refazendo, em revisão |
+| `--ok` | `#1B7040` | `#62C48A` | Entregou |
+| `--ruim` | `#B3183A` | `#FF8298` | Falhou, sem cota, erro |
 
-Todo texto tem 4,5:1 sobre qualquer uma das quatro superfícies. Outros destaques prontos (destaque / texto no claro / texto no escuro): azul `#4A84F5` / `#1F55CC` / `#82AAFF`, verde `#0E9E8C` / `#0A7467` / `#3CC4B1`, roxo `#9874F8` / `#6A45D6` / `#B79DFF`. Numa cor escolhida pela pessoa, o Dux a ajusta até ela servir (`src/regras/cor.ts`).
+Todo texto tem pelo menos 4,5:1 sobre o fundo, o menu, `--sobre` e `--destaque-leve`, com qualquer destaque. Outros destaques prontos (destaque / texto no claro / texto no escuro): azul `#4A84F5` / `#1F55CC` / `#82AAFF`, verde `#0E9E8C` / `#0A7467` / `#3CC4B1`, roxo `#9874F8` / `#6A45D6` / `#B79DFF`. Numa cor escolhida pela pessoa, o Dux a ajusta até ela servir (`src/regras/cor.ts`).
 
-O estado sempre aparece escrito; a cor só reforça. O terminal fica sempre escuro, nos dois temas.
+**Cor por projeto:** um quadrado de 16 px, canto 4, com a primeira letra do projeto em `#111215`. Oito cores, iguais nos dois temas, pela ordem em que o Dux conheceu os projetos: `#58B09C`, `#A794D6`, `#C2A27C`, `#D08FAE`, `#7FA6C4`, `#A3AD6B`, `#D99580`, `#9AA0AA`. As frentes de um projeto têm a cor dele. A cor nunca está sozinha: o nome vem ao lado.
+
+O estado sempre aparece escrito; a cor e o ícone só reforçam. O terminal fica sempre escuro, nos dois temas.
 
 ## Letras
 
-`"Segoe UI Variable Text", "Segoe UI", sans-serif`: já está no Windows, não baixa nada e tem as letras acentuadas e os números alinhados. A letra do logo fica só no logo. Terminal e código usam `"Cascadia Mono", Consolas, monospace`.
+`"Segoe UI Variable Text", "Segoe UI", sans-serif` em tudo: já está no Windows, não baixa nada e tem as letras acentuadas e os números alinhados. A letra do logo fica só no logo. Terminal e código usam `"Cascadia Mono", Consolas, monospace`.
 
 | Uso | Tamanho | Peso |
 |---|---|---|
-| Pergunta | 18 | 600 |
-| Time, título de relatório | 17 | 600 |
-| Tarefa, texto | 15 | 600 / 400 |
-| Menu, botões, abas | 14 | 400 |
-| Detalhe, etiqueta | 13 | 400 |
+| Nome da tarefa aberta, título de relatório | 22 | 600 |
+| Pergunta, retorno mais novo no detalhe | 16 | 400 |
+| Nome de time ou de pedido, aba da frente | 14 | 600 |
+| Texto, menu, botões, abas | 14 | 400 |
+| Detalhe, hora, título de grupo | 13 | 400 |
 
-Nada abaixo de 13. Altura de linha 1,5; títulos 1,35. Tudo em `rem` vezes `--tamanho` (0,9 / 1 / 1,15 / 1,3). Números com `tabular-nums`. Sem maiúsculas corridas.
+Nada abaixo de 13. Altura de linha 1,5; títulos 1,3. Tudo em `rem` vezes `--tamanho` (0,9 / 1 / 1,15 / 1,3). Números com `tabular-nums`. Sem maiúsculas corridas. Texto corrido para em 70 letras; listas e linhas usam a largura da coluna.
 
 ## Espaço, cantos e medidas
 
 - `--e1` / `--e2` / `--e3`: compacto 4/8/12, normal 8/12/20, folgado 12/16/28.
-- `--canto`: retos 2, suaves 10, redondos 16. Botões e etiquetas usam 70%.
-- `--traco` 1 px. Sem sombra.
-- Controles com pelo menos 30 px de altura. Ícones de 16 px, traço 1,6, sempre ao lado de um texto ou com nome para leitores de tela.
-- Menu lateral de 252 px; faixa de ícones de 56 px. Abas de 40 px. Barra de status de 28 px.
-- Cartões em grade: `repeat(auto-fill, minmax(320px, 1fr))`, no máximo a largura do bloco.
-- Forma: cartões (inicial) ou linhas (uma tarefa por linha, sem contorno, com divisória).
+- `--canto`: retos 2, suaves 8, redondos 14. Vale para o campo e a caixa de Novo líder; botões e itens usam 70%.
+- `--traco` 1 px. Sem sombra e sem degradê.
+- Controles com pelo menos 30 px de altura; as linhas do menu, 29.
+- Menu de 248 px, recolhido 52. Abas de 40 px. Barra de status de 28 px.
+- Lista de Times: 36% do bloco, entre 15 e 20 rem. Com menos de 40 rem no bloco, lista e detalhe se revezam.
+- Contorno, só em botão, campo, na caixa de Novo líder e em quem espera a pessoa no Mapa. O resto se separa por linha fina e espaço.
+
+## Ícones
+
+Traço de 1,6 numa grade de 24, a 16 px, sempre ao lado de um texto ou com nome para leitores de tela. Só onde ajudam a achar: menu, estado de uma tarefa ou papel, botão sem texto. Um botão com texto não tem ícone.
+
+Os de estado: anel que gira (trabalhando), círculo com exclamação (espera a pessoa), certo (entregou), X (falhou), círculo tracejado (na fila).
 
 ## Peso dos botões
 
-1. **Responde** (`data-responde`): fundo `--destaque`, peso 600. Só o que responde a um pedido. A primeira opção e as outras têm o mesmo peso quando o agente não recomendou nenhuma.
-2. **Comum:** fundo `--cartao`, contorno `--borda`.
-3. **Quieto** (`data-quieto`): sem fundo nem contorno, `--tinta-2`, com ícone. É o normal para abrir terminal, relatório, adiar, marcar como visto.
+1. **Principal** (`data-principal`): fundo `--tinta`, texto `--fundo`. Um por vez: a resposta que o agente marcou como recomendada e o envio de um campo. Sem recomendação, todas as respostas são comuns.
+2. **Comum:** sem fundo, contorno `--borda`.
+3. **Quieto** (`data-quieto`): só o texto em `--tinta-2`. É o normal para abrir terminal, relatório, adiar e marcar como visto.
 
 ## Movimento
 
-- `--rapido`: 120 ms `ease-out`, fundo e linha ao passar o mouse.
-- `--fase`: 240 ms `cubic-bezier(.2, .8, .2, 1)`, a cor da fase.
-- Com `prefers-reduced-motion` ou "Movimento: reduzido", nenhum dos dois.
+- `--rapido`: 120 ms `ease-out`, o fundo ao passar o mouse e a seta de um ramo do menu.
+- `--fase`: 240 ms `cubic-bezier(.2, .8, .2, 1)`, o anel que vira certo.
+- `--volta`: 1,8 s, linear, o anel de quem trabalha.
+- Com `prefers-reduced-motion` ou "Movimento: reduzido", nenhum dos três. A troca de tema também não anima.
 
 ## Estados de cada controle
 
-Normal, mouse em cima (`--sobre`, ou o destaque 14% mais longe da cor do texto), foco (anel de 2 px em `--tinta`, afastado 2 px), apertado (`--linha`, ou 24%), indisponível (`aria-disabled`, sem fundo, `--tinta-2`, contorno `--linha`).
+Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px em `--tinta`, afastado 2 px), apertado (`--linha`), indisponível (`aria-disabled`, `--tinta-2`, contorno `--linha`, com o motivo escrito ao lado).
 
-## O que a base de estilos sugeriu
+## Times
 
-Do `ui-ux-pro-max` ficou só "sem emoji como ícone". Saíram a letra enorme, a dupla Lora e Raleway, o ciano, as entradas ao rolar e o modelo de página de loja: nada disso serve a um painel de trabalho. Ajustes: variação 3 ("menu lateral, abas finas"), movimento 2 ("nada se mexe ao rolar"), densidade 6 ("um cartão por tarefa").
+- **Lista:** um grupo por time (quadrado da cor, nome, tipo do líder) e, nele, uma linha por tarefa: ícone do estado, nome, "QA espera você" embaixo, a hora à direita. "Novo" vem antes do estado, só no que é novo. Primeiro quem espera a pessoa, depois o que tem retorno novo; entre os times, a mesma regra. A linha escolhida tem `--destaque-leve` e `aria-current`.
+- **Detalhe:** o nome, de quem é e com quem está; o pedido e os botões que respondem ou, sem pedido, o retorno mais novo com quem o escreveu; o resumo do líder e o plano; uma linha por papel, com ícone, nome, estado, hora e o que voltou, que abre no que foi pedido, no relatório e nas rodadas anteriores; e, embaixo, sempre à vista, o campo para falar com o líder.
+- O que falta, falhou, foi cortado ou é de uma rodada anterior está sempre escrito.
+- Um líder sem agente mostra "voltando…", "abrindo…" ou "não voltou" no cabeçalho do time, com **Trazer de volta** ao lado do último. Os times sem líder ficam no fim da lista, com **Abrir CTO**.
 
-## Tarefas e retornos
+## Central e Esperando você
 
-- Cartão fechado: nome, etiqueta do estado, linha de fases, motivo (se há), o retorno mais novo com quem o escreveu, e no pé "Novo", a hora e os botões quietos Terminal e Relatório.
-- Cada fase tem um ícone, além da cor: certo para quem entregou, seta para quem trabalha, exclamação para quem espera a pessoa, X para quem falhou. Quem ainda não começou fica sem. O estado por extenso aparece com o mouse em cima.
-- Central: uma coluna só, com o campo que escreve no alto e um cartão por pedido. No cartão, uma parte por líder e uma por tarefa, e o motivo sempre junto do que falhou. O alto dele e o botão quieto "Mostrar tudo", no começo do pé, abrem; o resto é texto e outros botões. Uma resposta tardia não reabre um concluído: a linha "Concluídos" e o menu dizem que há algo novo. Um cartão não sai do lugar ao ser aberto. "Enviar" não usa a cor de destaque, que é só de quem espera a pessoa.
-- Tarefa aberta: o resumo do líder, o plano (objetivo e etapas) e, por papel, o que foi pedido, em três linhas com "Mostrar tudo", e o que voltou. As rodadas anteriores ficam fechadas, e os relatórios inteiros abrem ao lado. O que falta, falhou, foi cortado ou é de uma rodada anterior está sempre escrito.
-- No menu, o estado de cada time está escrito embaixo do nome dele.
-- "Novo" fica só ao lado do retorno que é novo.
-- Dentro do time, primeiro quem espera a pessoa, depois o que tem retorno novo. Entre os times, a mesma regra.
+- Uma coluna de até 860 px, com uma linha fina entre um pedido e outro, sem cartão.
+- Central: o campo que escreve no alto, com os líderes a marcar em cima. Num pedido, o texto da pessoa em 600, o estado escrito à direita, a resposta e uma linha por tarefa, com o motivo sempre junto do que falhou. "Mostrar tudo" abre. Uma resposta tardia não reabre um concluído: a linha "Concluídos" e o menu dizem que há algo novo. Um pedido não sai do lugar ao ser aberto.
+- Esperando você: a tarefa e o time em 13, a pergunta em 16 e os botões. Quem espera há mais tempo vem primeiro.
+
+## Menu
+
+De cima para baixo: logo e recolher; busca; Foco e Completo; Central, Esperando você, Times e Mapa; Times, com o botão de novo líder; os limites, uma linha por modelo; Blocos e Aparência. Um time abre em tarefas, e uma tarefa em papéis. O estado está escrito à direita, com a cor dele. Só a contagem de quem espera a pessoa tem cor. Recolhido, ficam os ícones e as letras dos times, com o nome ao passar o mouse.
 
 ## Mapa
 
-Uma faixa por líder aberto, com o time inteiro dele por etapa. Quem está parado fica quieto; o que o olho acha primeiro é quem espera, trabalha ou falhou.
+Uma faixa por líder aberto, separada por linha fina, com o time inteiro dele por etapa. Quem está parado fica quieto; o que o olho acha primeiro é quem espera, trabalha ou falhou.
 
-As seis formas de um papel:
-
-| Estado | Forma | Ícone | Escrito |
+| Estado | Nome do papel | Ícone | Escrito |
 |---|---|---|---|
-| Esperando você | caixa, contorno `--destaque` dobrado | exclamação | "espera você" |
-| Trabalhando | caixa, contorno `--roda` | seta | há quanto tempo |
-| Falhou | caixa, contorno `--ruim` | X | o motivo |
-| Aguardando | caixa, contorno `--borda` | nenhum | o motivo |
-| Entregou | só o nome, em `--ok` | certo | para leitores de tela |
-| Parado | só o nome, em `--tinta-2` | nenhum | para leitores de tela |
+| Esperando você | 600, com contorno `--espera` | exclamação | "espera você" |
+| Trabalhando | 600 | anel | há quanto tempo |
+| Falhou | 600 | X | o motivo, em `--ruim` |
+| Aguardando | 400 | círculo tracejado | o motivo |
+| Entregou | `--tinta-2` | certo | para leitores de tela |
+| Parado | `--tinta-2` | nenhum | para leitores de tela |
 
-- Linha da etapa: a borda de cima dela, de 2 px (`--anel`), com a cor do papel mais urgente; `--borda` com todos parados, aguardando ou entregues. Ela, o contorno e o fundo da caixa são só o que muda, em `--fase`.
-- Quem espera a pessoa é o sinal mais forte. Na caixa, um `outline` de `--traco` por fora da borda. No líder, o estado ganha um `outline` de `--anel` em `--destaque`, por dentro, canto `--canto-menor`. Nenhum dos dois tira nada do lugar.
-- No alto da faixa, "líder" em `--t-detalhe` antes do estado dele, menos em "líder fechado": "parado" ali não é o time.
+- Só quem espera a pessoa tem contorno. Ele não tira nada do lugar.
+- No alto da faixa: o quadrado, o nome, o tipo do líder e o estado dele, com "líder" para leitores de tela.
 - Um botão do Mapa diz, com o mouse em cima, o mesmo que ao leitor de tela: o que abre, e de quem.
-- Etapas lado a lado, da mesma largura, a `--e2` uma da outra. Com menos de 130 px vezes `--tamanho` para cada uma, uma por linha. Os avulsos são a última coluna.
-- Caixa: `--cartao`, canto `--canto-menor`, de 10 a 16 rem vezes `--tamanho`; numa coluna em que não cabem duas, a largura dela. O nome em `--t-menu` com `--peso-forte`, o resto em `--t-detalhe`.
+- Etapas lado a lado, da mesma largura. Com menos de 130 px vezes `--tamanho` para cada uma, menos por linha. Os avulsos são a última coluna.
 - O nome da tarefa vai até duas linhas, e inteiro com o mouse em cima, depois de "Ver em Times" quando é botão. Três tarefas por papel e, acima disso, "e mais 2".
-- Dentro da caixa, o anel de foco fica por dentro do botão, para não cobrir o texto de baixo.
 - "Mostrar modelos" e "Mostrar parados" ficam no alto, ligados de início. Quem está com a fila aberta fica à vista mesmo com os dois desligados.
 
-O modelo por onde a próxima tarefa do papel começa é um botão quieto embaixo do nome, em `--t-detalhe`, com 24 px de altura mínima e o texto alinhado ao do nome. O sublinhado, em `--contorno` e a 3 px do texto, diz que ele abre; com a fila dele aberta, o fundo é `--sobre`. Se o Herdr não começaria por ele agora, o motivo vem escrito: "Codex, sem cota". Com "Mostrar modelos" desligado, só aparecem os que têm motivo.
+O modelo por onde a próxima tarefa do papel começa é um botão quieto embaixo do nome, em `--t-detalhe`, com 24 px de altura mínima e o texto alinhado ao do nome. O sublinhado, em `--borda` e a 3 px do texto, diz que ele abre; com a fila dele aberta, o fundo é `--sobre`. Se o Herdr não começaria por ele agora, o motivo vem escrito: "Codex, sem cota". Com "Mostrar modelos" desligado, só aparecem os que têm motivo.
 
 | Situação | No botão | Na fila aberta | Cor |
 |---|---|---|---|
@@ -134,7 +141,7 @@ O que não deu para saber fica só com o nome no botão, e a fila aberta diz o q
 
 A fila aberta:
 
-- Uma por vez no Mapa, dentro da faixa, embaixo das etapas e na largura toda: `--cartao`, contorno `--borda` de `--traco`, canto `--canto-menor`, a `--e2` das etapas. Abre, fecha e muda na hora, sem animação.
+- Uma por vez no Mapa, dentro da faixa, embaixo das etapas e na largura toda, entre duas linhas finas, a `--e2` das etapas. Abre, fecha e muda na hora, sem animação.
 - O alcance ("Vale para todos os times, a partir da próxima tarefa.") vem logo abaixo do título, antes de qualquer botão que grava: numa janela baixa, os dois ficam à vista juntos.
 - Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 40 em na faixa, a situação e os botões descem para baixo do nome.
 - O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e, se o escolhido está livre, "Fazer o mesmo em…". Depois vêm "Outros modelos" e, por último, "Quem já está trabalhando ou esperando segue como está." As frases do resultado somem se a fila de que falam muda em outro lugar.

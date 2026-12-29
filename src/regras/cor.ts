@@ -1,10 +1,9 @@
 /** A regra do MASTER.md para um destaque escolhido pela pessoa. Cores em `#rrggbb`. */
 
-/** As duas cores possíveis em cima do destaque. */
+/** Também o `--fundo` do tema claro. */
 export const BRANCO = "#ffffff";
-export const GRAFITE = "#121317";
 /** O `--sobre` dos dois temas: das superfícies, a em que um texto colorido menos se destaca. */
-export const SOBRE = { claro: "#eceef1", escuro: "#1d1f23" };
+export const SOBRE = { claro: "#ececee", escuro: "#1b1c20" };
 
 const canais = (cor: string) => [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16));
 
@@ -40,19 +39,15 @@ function clarear(cor: string, serve: (cor: string) => boolean): string {
   return serve(propria) ? propria : ajustar(propria, BRANCO, serve);
 }
 
-const sobre = (cor: string) => (contraste(cor, GRAFITE) >= contraste(cor, BRANCO) ? GRAFITE : BRANCO);
-/** O texto em cima da cor, e a cor para onde ela vai com o mouse em cima e apertada: longe dele. */
-const emCima = (cor: string) => ({ sobre: sobre(cor), longe: sobre(cor) === GRAFITE ? BRANCO : PRETO });
-
 /**
- * O destaque em cada tema, o texto nessa cor sobre o fundo e o texto em cima dela. No claro só escurece e no
- * escuro só clareia: o botão até 3:1 com o cartão, e os textos até 4,5:1 em qualquer superfície.
+ * O destaque em cada tema e o texto nessa cor. No claro só escurece e no escuro só clareia: a cor até 3:1 com o fundo,
+ * e o texto até 4,5:1 em qualquer superfície.
  */
 export function destaqueDe(cor: string) {
-  const claro = ajustar(cor, PRETO, (c) => contraste(c, BRANCO) >= 3 && contraste(c, sobre(c)) >= 4.5);
+  const claro = ajustar(cor, PRETO, (c) => contraste(c, BRANCO) >= 3);
   const escuro = clarear(cor, (c) => contraste(c, SOBRE.escuro) >= 4.5);
   return {
-    claro: { destaque: claro, texto: ajustar(claro, PRETO, (c) => contraste(c, SOBRE.claro) >= 4.5), ...emCima(claro) },
-    escuro: { destaque: escuro, texto: escuro, ...emCima(escuro) },
+    claro: { destaque: claro, texto: ajustar(claro, PRETO, (c) => contraste(c, SOBRE.claro) >= 4.5) },
+    escuro: { destaque: escuro, texto: escuro },
   };
 }

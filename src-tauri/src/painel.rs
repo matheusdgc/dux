@@ -27,6 +27,8 @@ pub struct EstadoAtual {
     pub limites: Value,
     /// Os projetos que a pessoa tirou da lista.
     pub tirados: Value,
+    /// As pastas da lista do Dux, na ordem em que ele as conheceu.
+    pub projetos: Value,
     /// Os pedidos da pessoa aos líderes: `{lista, rascunho, erro}`.
     pub pedidos: Value,
 }
@@ -133,6 +135,9 @@ impl Painel {
             return Ok(());
         }
         let salvou = guarda.alterar(mudar);
+        if antes.projetos != depois.projetos {
+            self.publicar_projetos(json!(depois.projetos), emitir);
+        }
         self.projetos.send_if_modified(|atuais| {
             let mudou = *atuais != depois.projetos;
             *atuais = depois.projetos;
@@ -156,6 +161,10 @@ impl Painel {
             return Err("Há um líder aberto neste projeto ou numa frente dele. Feche-o antes de tirar o projeto da lista.".into());
         }
         self.mudar_projetos(guarda, emitir, |e| tirar(e, pasta, agora_ms))
+    }
+
+    fn publicar_projetos(&self, projetos: Value, emitir: &impl Fn(&str, &Value)) {
+        self.publicar("dux://projetos", projetos, |a| &mut a.projetos, emitir);
     }
 
     fn publicar_tirados(&self, tirados: Value, emitir: &impl Fn(&str, &Value)) {
@@ -244,6 +253,7 @@ impl Painel {
         let ouvir_pastas = {
             let _vez = self.mudando.lock().unwrap();
             let estado = guarda.estado();
+            self.publicar_projetos(json!(estado.projetos), &emitir);
             self.projetos.send_replace(estado.projetos);
             self.publicar_tirados(json!(estado.tirados), &emitir);
             // Depois da lista: assim a primeira leitura já a tem, e não há uma segunda.
@@ -513,8 +523,9 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         // Se avisou quem lê as tarefas, com quantos projetos, e o que foi emitido.
         let mut mudar = |mudar: &dyn Fn(&mut EstadoDux)| {
             let emitir = |evento: &str, valor: &Value| {
-                assert_eq!(evento, "dux://tirados");
-                emitidos.borrow_mut().push(valor.clone());
+                let evento = evento.strip_prefix("dux://").unwrap();
+                assert_eq!(&json!(painel.atual())[evento], valor);
+                emitidos.borrow_mut().push(json!({evento: valor}));
             };
             painel.mudar_projetos(&guarda, &emitir, mudar).unwrap();
             let avisou = ouvir.has_changed().unwrap();
@@ -523,29 +534,81 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         };
         let somar =
             |pasta: &'static str| move |e: &mut EstadoDux| acrescentar(&mut e.projetos, pasta);
-        assert_eq!(mudar(&somar("C:/loja")), (true, 1, vec![]));
+        let projetos = |lista: &[&str]| json!({"projetos": lista});
+        assert_eq!(
+            mudar(&somar("C:/loja")),
+            (true, 1, vec![projetos(&["C:/loja"])])
+        );
         fs::remove_file(&arquivo).unwrap();
         assert_eq!(mudar(&somar("c:\\Loja\\")), (false, 1, vec![]));
         assert!(!arquivo.exists(), "gravou sem mudança");
-        assert_eq!(mudar(&somar("C:/padaria")), (true, 2, vec![]));
+        assert_eq!(
+            mudar(&somar("C:/padaria")),
+            (true, 2, vec![projetos(&["C:/loja", "C:/padaria"])])
+        );
 
-        let tirados = json!({"c:/loja": 5000});
+        let tirados = json!({"tirados": {"c:/loja": 5000}});
         let tirou = mudar(&|e| tirar(e, "C:/loja", 5000));
-        assert_eq!(tirou, (true, 1, vec![tirados.clone()]));
-        assert_eq!(painel.atual().tirados, tirados);
+        assert_eq!(
+            tirou,
+            (true, 1, vec![projetos(&["C:/padaria"]), tirados.clone()])
+        );
         // Um que só aparece pelas worktrees nunca esteve na lista.
         let tirou = mudar(&|e| tirar(e, "C:/doca", 6000));
         assert_eq!(
             tirou,
-            (false, 1, vec![json!({"c:/doca": 6000, "c:/loja": 5000})])
+            (
+                false,
+                1,
+                vec![json!({"tirados": {"c:/doca": 6000, "c:/loja": 5000}})]
+            )
         );
         assert_eq!(
             mudar(&|e| devolver(e, "C:/loja")),
-            (true, 2, vec![json!({"c:/doca": 6000})])
+            (
+                true,
+                2,
+                vec![
+                    projetos(&["C:/padaria", "C:/loja"]),
+                    json!({"tirados": {"c:/doca": 6000}})
+                ]
+            )
         );
         let gravado = Guarda::abrir(arquivo).estado();
         assert_eq!(gravado.projetos, ["C:/padaria", "C:/loja"]);
         assert_eq!(gravado.tirados, BTreeMap::from([("c:/doca".into(), 6000)]));
+    }
+
+    #[tokio::test]
+    async fn os_projetos_saem_ao_abrir_e_quando_um_lider_traz_uma_pasta() {
+        let pasta = Pasta::nova();
+        let estado = EstadoDux {
+            projetos: vec!["C:/padaria".into()],
+            ..Default::default()
+        };
+        salvar(&pasta.join("estado.json"), &estado).unwrap();
+        let lider = json!({"address": "t1", "name": "cto-loja", "state": "live", "cwd": "C:/loja"});
+        let foto = json!({"channel": 5, "seq": 1, "terminals": [lider]});
+        // Os espaços chegam por último, e não trazem nada que o Dux já não conheça.
+        let espacos = json!([{"folder": "c:\\Loja\\"}, {"folder": "C:/padaria"}]);
+        let doc = json!({"version": 1, "value": {"spaces": espacos}});
+        let roteiro = json!({"respostas": {"events.subscribe": {"result": foto}, "doc.get": {"result": doc}}});
+        com_falsos(&pasta, roteiro, async |painel, _, vistos| {
+            ate("os terminais", || painel.atual().terminais.is_array()).await;
+            ate("os espaços", || {
+                registro(&pasta).iter().any(|l| l.starts_with("doc.get"))
+            })
+            .await;
+            sleep(Duration::from_millis(500)).await;
+            let vistos = vistos.borrow();
+            let projetos = vistos.iter().filter(|(e, _)| e == "dux://projetos");
+            let projetos: Vec<_> = projetos.map(|(_, v)| v.clone()).collect();
+            assert_eq!(
+                projetos,
+                [json!(["C:/padaria"]), json!(["C:/padaria", "C:/loja"])]
+            );
+        })
+        .await;
     }
 
     #[tokio::test]

@@ -4,8 +4,17 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 import { citar, INICIAL, TODOS, type Aparencia } from "../regras/aparencia";
 import { destaqueDe } from "../regras/cor";
 
+/** Muda o estilo da janela com as transições desligadas: um tema novo não passa de uma cor à outra aos poucos. */
+function semAnimar(mudar: () => void) {
+  const raiz = document.documentElement;
+  raiz.dataset.parado = "";
+  mudar();
+  void raiz.offsetWidth;   // recalcula o estilo antes de as transições voltarem
+  delete raiz.dataset.parado;
+}
+
 /** Põe a aparência na janela inteira: os atributos que o estilo.css lê, e a cor e a letra que só a pessoa sabe. */
-export function aplicar(a: Aparencia) {
+export const aplicar = (a: Aparencia) => semAnimar(() => {
   const { dataset, style } = document.documentElement;
   for (const ajuste of TODOS) dataset[ajuste] = a[ajuste];
   const cor = a.destaque === "outra" && destaqueDe(a.cor);
@@ -13,15 +22,13 @@ export function aplicar(a: Aparencia) {
     "--destaque": cor && `light-dark(${cor.claro.destaque}, ${cor.escuro.destaque})`,
     "--destaque-no-claro": cor && cor.claro.texto,
     "--destaque-no-escuro": cor && cor.escuro.texto,
-    "--sobre-destaque": cor && `light-dark(${cor.claro.sobre}, ${cor.escuro.sobre})`,
-    "--longe-do-texto": cor && `light-dark(${cor.claro.longe}, ${cor.escuro.longe})`,
     "--letra": a.letra === "outra" && `${citar(a.nomeDaLetra)}, var(--letra-sistema)`,
   };
   for (const [nome, valor] of Object.entries(proprias)) {
     if (valor) style.setProperty(nome, valor);
     else style.removeProperty(nome);
   }
-}
+});
 
 /** Se a letra está neste PC: uma que não existe mede igual a cada reserva. */
 export function temLetra(nome: string): boolean {
@@ -37,8 +44,10 @@ export function temLetra(nome: string): boolean {
 const ESCURO = "(prefers-color-scheme: dark)";
 function assinar(mudou: () => void) {
   const windows = matchMedia(ESCURO);
-  windows.addEventListener("change", mudou);
-  return () => windows.removeEventListener("change", mudou);
+  // O CSS já troca sozinho com o Windows.
+  const trocou = () => semAnimar(mudou);
+  windows.addEventListener("change", trocou);
+  return () => windows.removeEventListener("change", trocou);
 }
 
 interface Controle {

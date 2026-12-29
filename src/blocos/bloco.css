@@ -65,22 +65,6 @@
   margin-inline-start: calc(-1 * var(--e1));
 }
 
-/* Só o que responde à pessoa que espera tem a cor de destaque. */
-.bloco button[data-responde]:not([aria-disabled="true"]) {
-  background: var(--destaque);
-  border-color: transparent;
-  color: var(--sobre-destaque);
-  font-weight: var(--peso-forte);
-}
-
-.bloco button[data-responde]:not([aria-disabled="true"]):hover {
-  background: var(--destaque-mouse);
-}
-
-.bloco button[data-responde]:not([aria-disabled="true"]):active {
-  background: var(--destaque-apertado);
-}
-
 [role="alert"] .titulo {
   color: var(--ruim);
   font-weight: var(--peso-forte);
@@ -144,8 +128,54 @@
 }
 
 .estado[data-estado="esperando você"] {
-  --cor: var(--destaque);
-  color: var(--destaque-texto);
+  --cor: var(--espera);
+  color: var(--espera);
+}
+
+.icone-do-estado {
+  color: var(--tinta-2);
+  display: inline-flex;
+  flex: none;
+}
+
+.icone-do-estado[data-icone="espera"] {
+  color: var(--espera);
+}
+
+.icone-do-estado[data-icone="roda"] {
+  color: var(--roda);
+}
+
+.icone-do-estado[data-icone="roda"] > .icone {
+  animation: gira var(--volta) infinite;
+}
+
+.icone-do-estado[data-icone="certo"] {
+  color: var(--ok);
+}
+
+.icone-do-estado[data-icone="erro"] {
+  color: var(--ruim);
+}
+
+@keyframes gira {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.letra-do-projeto {
+  align-items: center;
+  border-radius: var(--canto-do-projeto);
+  color: var(--letra-do-projeto);
+  display: inline-flex;
+  flex: none;
+  font-size: var(--t-detalhe);
+  font-weight: var(--peso-forte);
+  height: var(--icone);
+  justify-content: center;
+  line-height: 1;
+  width: var(--icone);
 }
 
 /* A etiqueta de uma tarefa e de um pedido. */
@@ -181,13 +211,12 @@
 }
 
 .pedido {
-  background: var(--cartao);
-  border: var(--traco) solid var(--borda);
+  border: var(--traco) solid var(--linha);
   border-radius: var(--canto);
   display: grid;
   gap: var(--e1);
   padding: var(--e2) calc(var(--e1) * 2);
-  transition: border-color var(--rapido);
+  transition: background-color var(--rapido);
 }
 
 .pedido + .pedido {
@@ -199,7 +228,7 @@
 }
 
 .pedido.abre:hover {
-  border-color: var(--contorno);
+  background: var(--menu);
 }
 
 .quem {
@@ -215,8 +244,6 @@
 
 .pergunta {
   font-size: var(--t-pergunta);
-  font-weight: var(--peso-forte);
-  line-height: var(--altura-titulo);
   text-wrap: pretty;
 }
 
@@ -226,7 +253,7 @@
 }
 
 .recusa {
-  background: var(--cartao);
+  background: var(--fundo);
   border: var(--traco) solid var(--tinta);
   border-radius: var(--canto-menor);
   font-weight: var(--peso-forte);
@@ -324,14 +351,14 @@
 }
 
 .time h2 {
-  font-size: var(--t-titulo);
+  font-size: var(--t-texto);
   font-weight: var(--peso-forte);
 }
 
 .grade {
   display: grid;
   gap: var(--e2);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--cartao-minimo)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(20rem * var(--tamanho))), 1fr));
 }
 
 /* Um cartão aberto cresce sozinho: os outros da linha ficam do tamanho deles. */
@@ -340,7 +367,6 @@
 }
 
 .tarefa {
-  background: var(--cartao);
   border: var(--traco) solid var(--linha);
   border-radius: var(--canto);
   display: flex;
@@ -443,7 +469,7 @@
 }
 
 .fases > [data-fase="espera"] {
-  border-color: var(--destaque);
+  border-color: var(--espera);
   color: var(--tinta);
 }
 
@@ -576,22 +602,6 @@
   gap: 0;
 }
 
-[data-forma="linhas"] .grade {
-  gap: 0;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-[data-forma="linhas"] .tarefa {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  border-top: var(--traco) solid var(--linha);
-}
-
-[data-forma="linhas"] .tarefa:not(:has([aria-expanded="true"])):hover {
-  background: var(--sobre);
-}
-
 .origem {
   flex: 1 1 20ch;
 }
@@ -618,7 +628,7 @@
 }
 
 .bloco .texto h3 {
-  font-size: var(--t-titulo);
+  font-size: var(--t-pergunta);
 }
 
 .bloco .texto :is(ul, ol) {
@@ -636,7 +646,7 @@
 }
 
 .bloco .texto pre {
-  background: var(--cartao);
+  background: var(--sobre);
   border: var(--traco) solid var(--linha);
   border-radius: var(--canto-menor);
   padding: var(--e2);
@@ -745,8 +755,7 @@
 
 .opcoes label {
   align-items: center;
-  background: var(--cartao);
-  border: var(--traco) solid var(--contorno);
+  border: var(--traco) solid var(--borda);
   border-radius: var(--canto-menor);
   box-sizing: border-box;
   cursor: pointer;
@@ -820,9 +829,9 @@
 }
 
 .outra input {
-  background: var(--cartao);
-  border: var(--traco) solid var(--contorno);
-  border-radius: var(--canto-menor);
+  background: var(--campo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
   box-sizing: border-box;
   color: var(--tinta);
   font: inherit;

@@ -175,7 +175,7 @@ describe("só vendo", () => {
 
   test("em grafite nos dois temas, com a letra de código", async () => {
     await montar();
-    expect(xterm().options.theme).toMatchObject({ background: "#0b0c0e", foreground: "#eceef1" });
+    expect(xterm().options.theme).toMatchObject({ background: "#08090c", foreground: "#f1f1f3" });
     expect(xterm().options.fontFamily).toMatch(/^"Cascadia Mono"/);
   });
 
