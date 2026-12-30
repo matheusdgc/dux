@@ -1,0 +1,244 @@
+/* As seções de um lado e, do outro, todas numa rolagem só. Só linhas finas e espaço separam. */
+.bloco.configuracoes {
+  display: grid;
+  grid-template: "topo topo" auto "secoes corpo" minmax(0, 1fr) / calc(9.5rem * var(--tamanho)) minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+}
+
+.configuracoes > .topo {
+  border-bottom: var(--traco) solid var(--linha);
+  grid-area: topo;
+  padding: var(--e2) var(--e3);
+}
+
+.configuracoes h2 {
+  font-size: var(--t-titulo);
+  font-weight: var(--peso-forte);
+}
+
+.configuracoes > nav {
+  overflow: auto;
+  padding-block: var(--e2);
+}
+
+/* Como um item do menu: a barra de 3 px diz qual está à vista. */
+.bloco.configuracoes > nav button {
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  border-radius: 0;
+  padding-inline: calc(var(--e3) - 3px) var(--e1);
+  width: 100%;
+}
+
+.bloco.configuracoes > nav button[aria-current] {
+  background: var(--sobre);
+  border-inline-start-color: var(--destaque);
+  color: var(--tinta);
+}
+
+/* O botão vai até a borda do bloco: um anel por fora seria cortado. */
+.configuracoes > nav button:focus-visible {
+  outline-offset: calc(-1 * var(--anel));
+}
+
+/* `position`: o que só leitores de tela usam não estica a área. */
+.configuracoes > .corpo {
+  overflow: auto;
+  padding-inline: var(--e3);
+  position: relative;
+  scroll-padding: calc(var(--anel) + var(--anel-fora));
+}
+
+.configuracoes section {
+  box-sizing: border-box;
+  max-width: calc(48rem * var(--tamanho));
+  padding-block: var(--e2) var(--e3);
+}
+
+.bloco.configuracoes section + section {
+  border-top: var(--traco) solid var(--linha);
+  margin-top: 0;
+}
+
+/* Curta, ela também chega ao alto da rolagem. */
+.configuracoes section:last-child {
+  min-height: 100%;
+}
+
+/* A rolagem passa a linha de cima da seção, que dobraria a do alto do bloco. */
+.configuracoes section {
+  scroll-margin-top: calc(-1 * (var(--anel) + var(--anel-fora) + var(--traco)));
+}
+
+.configuracoes h3 {
+  font-size: var(--t-pergunta);
+  font-weight: var(--peso-forte);
+  margin-bottom: var(--e1);
+}
+
+.configuracoes h4 {
+  font-weight: var(--peso-forte);
+  margin-block: var(--e2) calc(var(--e1) / 2);
+}
+
+.configuracoes section > p,
+.configuracoes .ajuste > p {
+  max-width: 70ch;
+}
+
+.configuracoes section > p {
+  margin-bottom: var(--e1);
+}
+
+.configuracoes section > p:empty {
+  margin: 0;
+}
+
+/* O nome do ajuste pesa mais que a frase dele. */
+.configuracoes section > .ajuste > legend {
+  color: var(--tinta);
+  font-size: inherit;
+  margin-bottom: 0;
+}
+
+.configuracoes .ajuste > .menor {
+  margin-top: calc(var(--e1) / 2);
+}
+
+.configuracoes .linhas > li {
+  border-bottom: var(--traco) solid var(--linha);
+}
+
+.configuracoes .linhas > li:last-child {
+  border-bottom: 0;
+}
+
+.configuracoes .linha {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--e1) / 2) var(--e2);
+  padding-block: var(--e1);
+}
+
+.configuracoes .quem-e {
+  flex: 1 1 calc(9rem * var(--tamanho));
+  min-width: 0;
+}
+
+.configuracoes .quem-e > b {
+  font-weight: var(--peso-forte);
+  margin-inline-end: var(--e1);
+}
+
+.configuracoes .pasta {
+  display: block;
+}
+
+.configuracoes :is(.quem-e, .org) > .ponto,
+.configuracoes .quem-e > b > .ponto {
+  display: inline-block;
+  margin-inline-end: var(--e1);
+}
+
+.configuracoes .linha button[data-quieto] {
+  font-size: var(--t-detalhe);
+}
+
+/* Sem fundo, o que se vê é o texto: ele vai até o fim da linha. */
+.configuracoes .linha > button[data-quieto] {
+  margin-inline-end: calc(-1 * var(--e1));
+}
+
+.configuracoes .projeto {
+  display: grid;
+  gap: 0 var(--e1);
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* Ao lado do nome, e não do meio da linha. */
+.configuracoes .projeto > .letra-do-projeto {
+  margin-top: calc(var(--e1) + (var(--t-texto) * var(--altura) - var(--icone)) / 2);
+}
+
+/* Os dois botões mudam de linha juntos, embaixo do nome. */
+.configuracoes .acoes {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-end: calc(-1 * var(--e1));
+}
+
+.configuracoes .acoes > :is(button:first-child, .mover:has(> :nth-child(2)) + button) {
+  margin-inline-start: calc(-1 * var(--e1));
+}
+
+.configuracoes .acoes:has(> .mover > :nth-child(2)) {
+  flex: 1 0 100%;
+}
+
+.configuracoes .linhas .organizacao,
+.configuracoes .nova {
+  padding-bottom: var(--e2);
+}
+
+.configuracoes .organizacao {
+  max-width: calc(26rem * var(--tamanho));
+}
+
+.configuracoes .nova {
+  border-top: var(--traco) solid var(--linha);
+  padding-top: var(--e2);
+}
+
+.configuracoes .nova > h4 {
+  margin-top: 0;
+}
+
+.configuracoes .nova > button + .menor {
+  margin-top: var(--e1);
+}
+
+/* O projeto movido pode estar longe do alto: o Desfazer acompanha a rolagem, e o que tem o foco não fica atrás dele. */
+.configuracoes .corpo:has(.desfazer[data-foi]) {
+  scroll-padding-top: calc(2 * var(--controle));
+}
+
+.configuracoes .desfazer[data-foi] {
+  /* A coluna da direita tem outro fundo. */
+  background: var(--dv-group-view-background-color);
+  border-bottom: var(--traco) solid var(--linha);
+  padding-block: var(--e1);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+@container conteudo (width < 35rem) {
+  .bloco.configuracoes {
+    grid-template: "topo" auto "secoes" auto "corpo" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .configuracoes > nav {
+    border-bottom: var(--traco) solid var(--linha);
+    padding: var(--e1) var(--e2);
+  }
+
+  .configuracoes > nav > ul {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .bloco.configuracoes > nav button {
+    padding-inline: calc(var(--e1) - 1px) var(--e1);
+    width: auto;
+  }
+}
+
+/* Poucas linhas de altura: o nome já está na aba, e os ajustes valem mais. */
+@container conteudo (height < 26em) {
+  .configuracoes > .topo {
+    clip-path: inset(50%);
+    position: absolute;
+  }
+}

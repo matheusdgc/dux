@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { citar, INICIAL, normalizar, TODOS, type Aparencia } from "./aparencia";
 
 const escolhida: Aparencia = {
-  tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", cantos: "redondos", movimento: "reduzido",
+  tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", cantos: "redondos", movimento: "reduzido", terminal: "18",
   cor: "#12ab9f", nomeDaLetra: "Georgia", mapaParados: false, mapaModelos: false,
   menuFoco: true, menuRecolhido: true, menuFechados: ["telas", "limites"],
 };
@@ -26,12 +26,12 @@ test.each(Object.keys(INICIAL) as (keyof Aparencia)[])("um valor desconhecido em
   }
 });
 
-test.each(["mapaParados", "mapaModelos"] as const)("%s, do Mapa, vem ligado, e não é um ajuste do bloco Aparência", (campo) => {
+test.each(["mapaParados", "mapaModelos"] as const)("%s, do Mapa, vem ligado, e não é um ajuste da Aparência", (campo) => {
   expect(INICIAL[campo]).toBe(true);
   expect(TODOS).not.toContain(campo);
 });
 
-test("o menu vem inteiro e aberto, não é do bloco Aparência, e um grupo que esta versão não tem é ignorado", () => {
+test("o menu vem inteiro e aberto, não é da Aparência, e um grupo que esta versão não tem é ignorado", () => {
   expect([INICIAL.menuFoco, INICIAL.menuRecolhido, INICIAL.menuFechados]).toEqual([false, false, []]);
   for (const campo of ["menuFoco", "menuRecolhido", "menuFechados"]) expect(TODOS).not.toContain(campo);
   expect(normalizar({ menuFechados: ["times", "flows", 7, null, "telas", "times"] }).menuFechados).toEqual(["telas", "times"]);

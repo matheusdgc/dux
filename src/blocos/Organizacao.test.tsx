@@ -1,4 +1,4 @@
-/** A troca de organização no menu, o que cria, muda e apaga uma, e o “Para” da Central com um líder de outra. */
+/** A troca de organização no menu, o que cria uma, e o “Para” da Central com um líder de outra. */
 import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -89,7 +89,7 @@ const ouvido = (el: Element) => {
 };
 const cor = (el: Element) => el.querySelector<HTMLElement>(".ponto")!.style.background;
 const porque = (el: Element) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent;
-const NOVA = "Nova organização", MUDAR = "Mudar nome, cor ou apagar";
+const NOVA = "Nova organização", CONFIGURAR = "Configurar organizações";
 
 describe("o botão", () => {
   test("diz a organização da tela, com a cor dela ao lado do nome", async () => {
@@ -276,71 +276,20 @@ describe("nova organização", () => {
   });
 });
 
-describe("mudar e apagar", () => {
-  test("o nome e a cor da que está na tela", async () => {
-    const { de } = await montar({ orgs: duasOrganizacoes("empresa") });
-    await abrir(MUDAR);
-    const campo = dentro().getByRole("textbox", { name: "Nome" }) as HTMLInputElement;
-    expect([campo.value, document.activeElement === campo]).toEqual(["Empresa", true]);
-    const cores = within(dentro().getByRole("radiogroup", { name: "Cor" })).getAllByRole("radio") as HTMLInputElement[];
-    // A cor tem nome escrito.
-    expect(cores.map((r) => [r.closest("label")!.textContent, r.checked])).toEqual(["Verde", "Roxo", "Areia", "Rosa", "Azul", "Oliva", "Coral", "Cinza"].map((nome, i) => [nome, i === 1]));
-    await escrever("Trabalho");
-    await clicar(cores[4]);
-    await clicar(botao("Salvar"));
-    expect(de("mudar_organizacao")).toEqual([{ id: "empresa", nome: "Trabalho", cor: 4 }]);
-    expect([aberta(), document.activeElement === troca()]).toEqual([false, true]);
+describe("Configurar organizações", () => {
+  test("fecha a caixa e abre a seção em Configurações, com o foco no título, esteja o bloco aberto ou não", async () => {
+    await montar();
+    for (const _ of [1, 2]) {
+      await abrir(CONFIGURAR);
+      const titulo = within(screen.getByRole("tabpanel", { name: "Configurações" })).getByRole("heading", { name: "Organizações" });
+      expect([aberta(), document.activeElement === titulo]).toEqual([false, true]);
+    }
   });
 
-  test("o erro fica junto do campo, com o que a pessoa escreveu", async () => {
-    await montar({ mudar_organizacao: () => Promise.reject("Já existe uma com esse nome.") });
-    await abrir(MUDAR);
-    await escrever("Empresa");
-    await clicar(botao("Salvar"));
-    const campo = dentro().getByRole("textbox") as HTMLInputElement;
-    expect([campo.value, porque(campo), aberta()]).toEqual(["Empresa", "Já existe uma com esse nome.", true]);
-  });
-
-  test("em Todas, pergunta qual; com uma só, vai direto", async () => {
-    const { emitir } = await montar({ orgs: duasOrganizacoes(null) });
-    await abrir(MUDAR);
-    expect(within(dentro().getByRole("list", { name: "Qual delas?" })).getAllByRole("button").map(ouvido)).toEqual(["Pessoal", "Empresa"]);
-    await clicar(botao("Empresa"));
-    expect((dentro().getByRole("textbox") as HTMLInputElement).value).toBe("Empresa");
-    await emitir("organizacoes", soPessoal);
-    // A que estava aberta sumiu.
-    expect(botao("Todas")).toBeTruthy();
-    await clicar(botao(MUDAR));
-    expect((dentro().getByRole("textbox") as HTMLInputElement).value).toBe("Pessoal");
-  });
-
-  test("apagar pede confirmação, e o foco não cai no botão que apaga", async () => {
-    const { de } = await montar({ orgs: duasOrganizacoes("empresa", {}) });
-    await abrir(MUDAR);
-    botao("Apagar organização").focus();
-    await clicar(botao("Apagar organização"));
-    expect([de("apagar_organizacao"), document.activeElement === caixa()]).toEqual([[], true]);
-    expect(dentro().getByText("Apagar Empresa?")).toBeTruthy();
-    await clicar(botao("Voltar"));
-    expect(dentro().getByRole("textbox")).toBeTruthy();
-    await clicar(botao("Apagar organização"));
-    await clicar(botao("Apagar"));
-    expect([de("apagar_organizacao"), aberta(), document.activeElement === troca()]).toEqual([[{ id: "empresa" }], false, true]);
-  });
-
-  test.each([["pessoal", "Pessoal não pode ser apagada."], ["empresa", "Mova os projetos dela antes."]])("apagar fica preso com o motivo: %s", async (id, motivo) => {
-    await montar({ orgs: duasOrganizacoes(id) });
-    await abrir(MUDAR);
-    const apagar = botao("Apagar organização");
-    expect([apagar.getAttribute("aria-disabled"), porque(apagar)]).toEqual(["true", motivo]);
-    await clicar(apagar);
-    expect(dentro().getByRole("textbox")).toBeTruthy();
-  });
-
-  test("o que só o Rust sabe aparece depois do clique", async () => {
-    await montar({ orgs: duasOrganizacoes("empresa", {}), apagar_organizacao: () => Promise.reject("Mova os projetos dela antes.") });
-    await abrir(MUDAR, "Apagar organização", "Apagar");
-    expect([dentro().getByRole("alert").textContent, aberta()]).toEqual(["Mova os projetos dela antes.", true]);
+  test("a caixa só troca e cria: mudar e apagar ficam lá", async () => {
+    await montar();
+    await abrir();
+    expect(dentro().getAllByRole("button").map(ouvido)).toEqual(["Todas", "Pessoal", "Empresa", NOVA, CONFIGURAR]);
   });
 });
 
@@ -351,8 +300,6 @@ describe("um clique duplo", () => {
   const fecham: [string, () => Promise<Element>][] = [
     ["uma organização", async () => { await abrir(); return botao("Pessoal"); }],
     ["Criar", async () => { await abrir(NOVA); await escrever("Estudo"); return botao("Criar"); }],
-    ["Salvar", async () => { await abrir(MUDAR); return botao("Salvar"); }],
-    ["Apagar", async () => { await abrir(MUDAR, "Apagar organização"); return botao("Apagar"); }],
   ];
   const parado = () => act(() => vi.advanceTimersByTimeAsync(1000));
 

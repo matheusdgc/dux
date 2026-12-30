@@ -1,6 +1,7 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useRef, useState } from "react";
 import "@xterm/xterm/css/xterm.css";
+import { useAparencia } from "../estado/aparencia";
 import { useDux } from "../estado/useDux";
 import { nomeDoTerminal, time } from "../regras/espera";
 import { estadoLider } from "../regras/tarefas";
@@ -19,6 +20,7 @@ const MODOS: Record<Situacao["modo"], string> = {
 
 function Tela({ t, api }: { t: Terminal; api: IDockviewPanelProps["api"] }) {
   const { runs, terminais, conexao, ctx, projetos, lideres, pastas } = useDux();
+  const px = Number(useAparencia().atual.terminal);
   const area = useRef<HTMLDivElement>(null);
   const ligado = useRef<ReturnType<typeof ligarTerminal>>(null);
   const [{ modo, fim, caiu }, setSituacao] = useState<Situacao>({ modo: "parada", caiu: false });
@@ -27,7 +29,7 @@ function Tela({ t, api }: { t: Terminal; api: IDockviewPanelProps["api"] }) {
   const pode = conexao?.ok === true && vivo && !t.lost;
 
   useEffect(() => {
-    const este = ligado.current = ligarTerminal(area.current!, t, setSituacao, setErroLink);
+    const este = ligado.current = ligarTerminal(area.current!, t, px, setSituacao, setErroLink);
     return () => este.fechar();
     // O bloco é deste agente até o fim: os outros campos dele mudam sem trocar a sessão.
   }, []);
@@ -35,6 +37,7 @@ function Tela({ t, api }: { t: Terminal; api: IDockviewPanelProps["api"] }) {
     ligado.current!.nomear(`${tituloDoTerminal(nome)}. Ctrl+F6 sai do terminal.`);
     api.setTitle(tituloDoTerminal(nome));
   }, [api, nome]);
+  useEffect(() => ligado.current!.letra(px), [px]);
   useEffect(() => ligado.current!.seguir(pode, t.cols, t.rows), [pode, t.cols, t.rows]);
 
   const terminou = !vivo || fim?.motivo === "terminou";

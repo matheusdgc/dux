@@ -13,11 +13,11 @@ import { flushSync } from "react-dom";
 import "dockview-react/dist/styles/dockview.css";
 import { AbrirLiderProvider } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
-import { BlocoAparencia } from "./Aparencia";
 import "./arranjo.css";
 import { Central } from "./Central";
-import { BotaoAtualizar, ProcurarVersao, useAtualizacao } from "./Atualizacao";
+import { BotaoAtualizar, DaAtualizacao, useAtualizacao } from "./Atualizacao";
 import { Amparo, Aviso, Botao, SEM_CONEXAO } from "./comum";
+import { Configuracoes, irParaSecao, type Secao } from "./Configuracoes";
 import { EsperandoVoce } from "./EsperandoVoce";
 import { Icone } from "./Icone";
 import { Lateral } from "./Lateral";
@@ -27,13 +27,15 @@ import { NovoLider, RecadoDoLider } from "./NovoLider";
 import { Relatorio } from "./Relatorio";
 import { BlocoTerminal } from "./Terminal";
 import { Times } from "./Times";
-import { abrir, alargar, arranjoInicial, BLOCOS, mover, UNICOS, type AbrirBloco, type TipoBloco } from "./registro";
+import { abrir, alargar, arranjoInicial, BLOCOS, mover, semAparencia, UNICOS, type AbrirBloco, type TipoBloco } from "./registro";
 
 interface ControleArranjo {
   /** Falta enquanto a janela abre. */
   api?: DockviewApi;
   /** Abre, ou mostra o que já está aberto, e leva o foco para ele. */
   abrirBloco: AbrirBloco;
+  /** Abre Configurações, com o foco no título da `secao`. */
+  abrirConfiguracoes(secao?: Secao): void;
   /** Abre a caixa de Novo líder. */
   novoLider(): void;
 }
@@ -76,7 +78,7 @@ const COMPONENTES: Record<TipoBloco, FunctionComponent<IDockviewPanelProps>> = {
   times: amparado(Times),
   mapa: amparado(Mapa),
   limites: amparado(Limites),
-  aparencia: deLado(BlocoAparencia),
+  configuracoes: deLado(Configuracoes),
   relatorio: deLado(Relatorio),
   terminal: deLado(BlocoTerminal),
 };
@@ -120,7 +122,7 @@ const PASSOS: [string, (api: DockviewApi, painel: IDockviewPanel) => string][] =
   ["Mais estreito", (api, painel) => alargar(api, painel, -1)],
 ];
 
-function Menu({ api, voltarAoInicial, atualizacao }: { api?: DockviewApi; voltarAoInicial(): void; atualizacao: ReturnType<typeof useAtualizacao> }) {
+function Menu({ api, voltarAoInicial }: { api?: DockviewApi; voltarAoInicial(): void }) {
   const { abrirBloco } = useArranjo();
   const [feito, setFeito] = useState<string>();
   const [, reler] = useState({});
@@ -164,7 +166,6 @@ function Menu({ api, voltarAoInicial, atualizacao }: { api?: DockviewApi; voltar
             ))}
           </ul>
         </details>
-        <ProcurarVersao {...atualizacao} />
       </div>
     </>
   );
@@ -216,19 +217,23 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
     avisar.current = aoMudar;
   }, [aoMudar]);
 
-  const controle = useMemo<ControleArranjo>(
-    () => ({
+  const controle = useMemo<ControleArranjo>(() => {
+    const abrirBloco = (tipo: TipoBloco, params?: object) => {
+      if (!api) return;
+      setAntes(undefined);
+      // Já desenhado, para o foco ter onde cair.
+      focar(flushSync(() => abrir(api, tipo, params)));
+    };
+    return {
       api,
-      abrirBloco: (tipo: TipoBloco, params?: object) => {
-        if (!api) return;
-        setAntes(undefined);
-        // Já desenhado, para o foco ter onde cair.
-        focar(flushSync(() => abrir(api, tipo, params)));
+      abrirBloco,
+      abrirConfiguracoes: (secao) => {
+        abrirBloco("configuracoes");
+        if (secao) irParaSecao(secao);
       },
       novoLider: () => setNovo(true),
-    }),
-    [api],
-  );
+    };
+  }, [api]);
   function fecharNovoLider() {
     // Já fora da tela, para o foco que se perdeu com ela aparecer: o botão que a abriu pode ter sumido com a chegada de um time.
     flushSync(() => setNovo(false));
@@ -255,7 +260,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
       avisar.current(api.toJSON());
     });
     try {
-      api.fromJSON((salvo ?? arranjoInicial()) as SerializedDockview);
+      api.fromJSON((semAparencia(salvo) ?? arranjoInicial()) as SerializedDockview);
     } catch {
       // Um arranjo estragado, ou com um bloco que esta versão não tem.
       api.fromJSON(arranjoInicial());
@@ -265,10 +270,11 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
 
   return (
     <Contexto value={controle}>
+      <DaAtualizacao value={atualizacao}>
       <AbrirLiderProvider>
         <div className="arranjo" ref={raiz} onKeyDownCapture={semBackspace}>
           <Lateral>
-            <Menu api={api} voltarAoInicial={voltarAoInicial} atualizacao={atualizacao} />
+            <Menu api={api} voltarAoInicial={voltarAoInicial} />
           </Lateral>
           <DockviewReact
             components={COMPONENTES}
@@ -291,6 +297,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
         </div>
         {novo && <NovoLider aoFechar={fecharNovoLider} />}
       </AbrirLiderProvider>
+      </DaAtualizacao>
     </Contexto>
   );
 }

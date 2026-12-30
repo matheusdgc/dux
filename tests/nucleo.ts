@@ -12,7 +12,7 @@ export const semLimites = { uso: {}, pendentes: [], erro: null };
 export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites, projetos: [], volta: { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null }, organizacoes: soPessoal };
 
 /** O que as telas leem assim que aparecem: os papéis, os modelos e os times. */
-const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos(), modelos: [], conferir_modelos: conferidos([]), equipes: [] };
+const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos(), modelos: [], conferir_modelos: conferidos([]), equipes: [], projetos_tirados: [] };
 
 /** O Tauri falso: `respostas` por comando (valor ou função, que pode mudar no meio do teste), e tudo o que foi chamado. */
 export function nucleoFalso(respostas: Record<string, unknown> = {}) {

@@ -252,7 +252,7 @@ export function Lateral({ children }: { children: ReactNode }) {
       <Amparo falhou={(erro, tentar) => <Aviso titulo="O menu falhou." erro={erro} tentar={tentar} />}><Itens faixa={faixa} /></Amparo>
       <ul className="rodape">
         <li>{children}</li>
-        <li><Item bloco="aparencia" /></li>
+        <li><Item bloco="configuracoes" /></li>
       </ul>
     </nav>
   );

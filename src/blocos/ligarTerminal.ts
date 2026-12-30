@@ -54,7 +54,7 @@ interface Interno {
 const igual = (a: Tamanho, b: Tamanho) => a.cols === b.cols && a.rows === b.rows;
 const emBytes = (texto: string) => Array.from(new TextEncoder().encode(texto));
 
-export function ligarTerminal(area: HTMLElement, { address, created_ms }: Terminal, mudou: (s: Situacao) => void, aoFalhar: (link: { endereco: string; erro: string }) => void) {
+export function ligarTerminal(area: HTMLElement, { address, created_ms }: Terminal, fontSize: number, mudou: (s: Situacao) => void, aoFalhar: (link: { endereco: string; erro: string }) => void) {
   let situacao: Situacao = { modo: "parada", caiu: false };
   /** O número da sessão. Ainda pode estar abrindo. */
   let sessao: Promise<number> | undefined;
@@ -90,6 +90,7 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
   const term = new Xterm({
     scrollback: 5_000,
     altClickMovesCursor: false,
+    fontSize,
     // O xterm não lê o CSS: são o `--fundo`, a `--tinta`, a `--borda` e a `--letra-codigo` do escuro, nos dois temas.
     theme: { background: "#08090c", foreground: "#f1f1f3", cursor: "#f1f1f3", cursorAccent: "#08090c", selectionBackground: "#666972" },
     fontFamily: '"Cascadia Mono", Consolas, monospace',
@@ -422,6 +423,11 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
   return {
     nomear: (nome: string) => term.textarea?.setAttribute("aria-label", nome),
     abrir,
+    /** O tamanho do texto. O bloco não muda, então quem mede de novo é isto, e não o `vigia`. */
+    letra(px: number) {
+      term.options.fontSize = px;
+      ajustar();
+    },
     /** O que a lista de terminais diz. `podeAbrir`: há conexão e o terminal está vivo. */
     seguir(podeAbrir: boolean, cols: number | null, rows: number | null) {
       pode = podeAbrir;

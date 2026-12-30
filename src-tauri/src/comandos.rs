@@ -22,7 +22,7 @@ use crate::dados::modelos::{self, Conferidos};
 use crate::dados::organizacoes::{self, Organizacoes};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
 use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
-use crate::dados::projetos::devolver;
+use crate::dados::projetos::{devolver, tirados};
 use crate::dados::scripts::{self, Escolha};
 use crate::dados::{agora, agora_ms, pasta_core};
 use crate::hc::ligacao::{Pedido, Resposta};
@@ -429,6 +429,12 @@ pub async fn devolver_projeto(
     pasta: String,
 ) -> Result<(), String> {
     painel.mudar_projetos(&guarda, &emissor(&app), |e| devolver(e, &pasta))
+}
+
+/// As pastas fora da lista, para a tela mostrar e devolver.
+#[tauri::command]
+pub async fn projetos_tirados(guarda: State<'_, Guarda>) -> Result<Vec<String>, String> {
+    Ok(tirados(&guarda.estado()))
 }
 
 /// Devolve o id da nova.

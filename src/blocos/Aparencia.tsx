@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { temLetra, useAparencia } from "../estado/aparencia";
-import { AJUSTES, INICIAL, MAXIMO_DO_NOME, TODOS, type Ajuste, type Aparencia } from "../regras/aparencia";
+import { AJUSTES, INICIAL, MAXIMO_DO_NOME, TODOS, type Ajuste, type Aparencia as Escolhas } from "../regras/aparencia";
 import { destaqueDe } from "../regras/cor";
 import { Aviso, Botao } from "./comum";
 
@@ -9,14 +9,14 @@ const AMOSTRAS: Partial<Record<Ajuste, "quadro" | "nome">> = { destaque: "quadro
 
 function Grupo<A extends Ajuste>({ ajuste, marcada, aoEscolher, children }: {
   ajuste: A;
-  marcada: Aparencia[A];
-  aoEscolher(valor: Aparencia[A]): void;
+  marcada: Escolhas[A];
+  aoEscolher(valor: Escolhas[A]): void;
   children?: ReactNode;
 }) {
   const id = useId();
-  const { nome, opcoes } = AJUSTES[ajuste];
+  const { nome, frase, opcoes } = AJUSTES[ajuste];
   return (
-    <fieldset role="radiogroup" className="ajuste" aria-labelledby={id}>
+    <fieldset role="radiogroup" className="ajuste" aria-labelledby={id} aria-describedby={`${id}-frase`}>
       <legend id={id}>{nome}</legend>
       <div className="opcoes">
         {Object.entries(opcoes).map(([valor, escrito]) => {
@@ -24,7 +24,7 @@ function Grupo<A extends Ajuste>({ ajuste, marcada, aoEscolher, children }: {
           const amostra = { [`data-${ajuste}`]: valor };
           return (
             <label key={valor}>
-              <input type="radio" name={id} checked={valor === marcada} onChange={() => aoEscolher(valor as Aparencia[A])} />
+              <input type="radio" name={id} checked={valor === marcada} onChange={() => aoEscolher(valor as Escolhas[A])} />
               {mostra === "quadro" && <span className="amostra" {...amostra} />}
               {mostra === "nome" ? <span className="exemplo" {...amostra}>{escrito}</span> : escrito}
             </label>
@@ -32,6 +32,7 @@ function Grupo<A extends Ajuste>({ ajuste, marcada, aoEscolher, children }: {
         })}
       </div>
       {children}
+      <p id={`${id}-frase`} className="menor">{frase}</p>
     </fieldset>
   );
 }
@@ -67,15 +68,15 @@ function OutraLetra({ aoUsar }: { aoUsar(nome: string): void }) {
   );
 }
 
-/** O Dux inteiro é a prévia: cada escolha vale na hora. */
-export function BlocoAparencia() {
+/** A seção de Configurações. O Dux inteiro é a prévia: cada escolha vale na hora. */
+export function Aparencia() {
   const { atual, mudar, voltarAoInicial, desfazer, erro, salvarDeNovo } = useAparencia();
   // "Outra letra" foi marcada, mas ainda falta dizer qual.
   const [faltaNome, setFaltaNome] = useState(false);
   const grupo = <A extends Ajuste>(ajuste: A) => <Grupo ajuste={ajuste} marcada={atual[ajuste]} aoEscolher={(valor) => mudar({ [ajuste]: valor })} />;
   const outraLetra = faltaNome || atual.letra === "outra";
   return (
-    <div className="bloco">
+    <>
       <div className="cabecalho">
         <p>Cada escolha vale na hora, no Dux inteiro.</p>
         <Botao
@@ -109,7 +110,8 @@ export function BlocoAparencia() {
       {grupo("espaco")}
       {grupo("cantos")}
       {grupo("movimento")}
+      {grupo("terminal")}
       <p className="menor">O terminal mantém a letra e o fundo escuro.</p>
-    </div>
+    </>
   );
 }

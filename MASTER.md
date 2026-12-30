@@ -45,7 +45,7 @@ O estado sempre aparece escrito; a cor e o ícone só reforçam. O terminal fica
 
 ## Letras
 
-`"Segoe UI Variable Text", "Segoe UI", sans-serif` em tudo: já está no Windows, não baixa nada e tem as letras acentuadas e os números alinhados. A letra do logo fica só no logo. Terminal e código usam `"Cascadia Mono", Consolas, monospace`.
+`"Segoe UI Variable Text", "Segoe UI", sans-serif` em tudo: já está no Windows, não baixa nada e tem as letras acentuadas e os números alinhados. A letra do logo fica só no logo. Terminal e código usam `"Cascadia Mono", Consolas, monospace`. O texto do terminal tem 15 px, ou o que a pessoa escolher entre 11 e 18, e não segue `--tamanho`.
 
 | Uso | Tamanho | Peso |
 |---|---|---|
@@ -120,9 +120,10 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 
 ## Menu
 
-- **No alto, sempre à vista:** o logo e o botão de recolher; a busca; Foco e Completo, um controle só de dois lados.
+- **No alto, sempre à vista:** o logo e o botão de recolher; a organização; a busca; Foco e Completo, um controle só de dois lados.
+- **Organização:** uma linha com o ponto da cor, de 8 px, o nome e a seta para baixo. Todas não tem cor: o ponto dela é só o contorno. À direita, em `--espera`, quantos pedidos esperam a pessoa fora da tela: "2 em outra". Abre embaixo uma caixa de 20 rem, fundo `--fundo` e contorno `--borda`, com Todas e cada uma, a da tela com o certo, e depois de uma linha fina "Nova organização" e "Configurar organizações". A cor nunca está sozinha: o nome vem ao lado, e na faixa ele fica no `title`.
 - **No meio, só o que rola:** três grupos que abrem e fecham pelo título, com a seta à esquerda. **Telas:** Central, Esperando você, Times e Mapa. **Times:** a árvore, com "+" no título, que abre Novo líder. **Limites:** uma linha por modelo, sem barra, com o nome e "26%" ou "volta às 20:00", e no título o botão que abre o bloco.
-- **Embaixo, depois de uma linha fina, sempre à vista:** Blocos e Aparência.
+- **Embaixo, depois de uma linha fina, sempre à vista:** Blocos e Configurações.
 - **Árvore:** um time abre em tarefas, e uma tarefa em papéis. O time leva ao grupo dele em Times, a tarefa à linha dela, e o papel ao terminal ou, sem ele, à linha da tarefa. A seta que abre é outro botão. O estado do time e do papel fica sempre numa segunda linha, embaixo do nome, com a cor dele; a tarefa tem só o nome. A altura é fixa por tipo de linha (com a letra normal, 45 px com estado e 29 sem), e o nome que não cabe termina em reticências, inteiro no `title`. Dois líderes do mesmo tipo no mesmo projeto têm o nome do terminal antes do estado, como no Mapa. A ordem é a alfabética, com os times sem líder no fim, e o botão de abrir desce para uma linha dele quando não cabe ao lado do nome. Nada muda de lugar, abre ou toma o foco porque um dado chegou.
 - **Contagens:** à direita do nome, em fundo `--sobre` de canto redondo. Só a de quem espera a pessoa tem cor, e zero não aparece. Um grupo fechado mostra no título quantos esperam a pessoa, sem os que ela deixou para depois.
 - **Escolhido:** a tela aberta e a tarefa escolhida têm uma barra de 3 px em `--destaque` na borda esquerda e `aria-current`. O fundo do item é `--sobre`; o da tarefa, `--destaque-leve`.
@@ -130,6 +131,18 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 - **Busca:** no nome do projeto, no tipo do líder e no nome das tarefas, sem ligar para acento nem maiúscula. Vale mais que o Foco, e um time achado por uma tarefa abre nela. Com texto nela, o grupo Times aparece aberto, e depois volta como estava. Sem nada: "Nada com esse nome." Esc limpa.
 - **Recolhido, ou numa janela com menos de 900 px:** uma faixa de 52 px com os ícones, o "+" e as letras dos times; o nome fica no `title` e para leitores de tela.
 - Foco, recolhido e os grupos fechados ficam guardados, e "Voltar ao inicial" não mexe neles.
+
+## Configurações
+
+Tudo que se ajusta no Dux: Aparência, Organizações, Projetos e Atualização.
+
+- As seções à esquerda, numa coluna de 9,5 rem, e todas à direita, numa rolagem só, separadas por linha fina. Escolher uma leva até ela na hora, sem animação, com o foco no título. A que está à vista tem a marca de um item do menu e `aria-current`.
+- Com menos de 35 rem no bloco, as seções ficam em cima, em linha, e quebram; nunca rolam de lado. Com menos de 26 em de altura, o título do bloco sai.
+- O título de uma seção é 16 / 600. O nome de um ajuste é texto comum, e a frase que o explica vem embaixo das opções, em 13 e `--tinta-2`.
+- Uma linha por organização e por projeto, com os botões quietos à direita; sem lugar, eles descem juntos para baixo do nome. Mudar, criar e apagar uma organização abre ali mesmo.
+- Um botão preso diz por quê ao lado dele. "Mover para" com o líder aberto só aparece aqui; em Times ele some.
+- O aviso com "Desfazer" fica preso no alto da seção Projetos enquanto ela rola.
+- Abre com 60% da largura, para a lista das seções caber ao lado.
 
 ## Mapa
 

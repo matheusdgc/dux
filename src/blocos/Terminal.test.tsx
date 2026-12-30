@@ -4,7 +4,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, tudoLido } from "../../tests/nucleo";
-import { AparenciaProvider } from "../estado/aparencia";
+import { AparenciaProvider, useAparencia } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
 import type { Terminal } from "../tipos";
@@ -50,13 +50,21 @@ interface Saida { onmessage(mensagem: ArrayBuffer | Aviso): void }
 const bytes = (texto: string) => [...new TextEncoder().encode(texto)];
 const passar = (ms = 20) => act(() => vi.advanceTimersByTimeAsync(ms));
 
+/** Muda a aparência como o bloco Configurações. */
+let mudar: ReturnType<typeof useAparencia>["mudar"];
+function Ajustes() {
+  ({ mudar } = useAparencia());
+  return null;
+}
+
 interface Inicio {
+  aparencia?: Partial<typeof INICIAL>;
   lista?: Terminal[];
   alvo?: ReturnType<typeof alvoDe>;
   abrir?(): unknown;
   ativar?(): unknown;
 }
-async function montar({ lista = [cto, front()], alvo = alvoDe(front()), abrir, ativar }: Inicio = {}) {
+async function montar({ aparencia, lista = [cto, front()], alvo = alvoDe(front()), abrir, ativar }: Inicio = {}) {
   let ultima = 0;
   let saida: Saida;
   const abrir_terminal = (dados: { saida: Saida }) => {
@@ -65,7 +73,7 @@ async function montar({ lista = [cto, front()], alvo = alvoDe(front()), abrir, a
   };
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: lista }, abrir_terminal, ativar });
   const tela = render(
-    <StrictMode><DuxProvider responderDepois={{}}><BlocoTerminal params={alvo} api={{ setTitle: () => {} } as never} /></DuxProvider></StrictMode>,
+    <StrictMode><AparenciaProvider salva={{ ...INICIAL, ...aparencia }}><Ajustes /><DuxProvider responderDepois={{}}><BlocoTerminal params={alvo} api={{ setTitle: () => {} } as never} /></DuxProvider></AparenciaProvider></StrictMode>,
   );
   await passar();
   /** O que o Rust manda pelo canal da última sessão aberta. */
@@ -492,6 +500,38 @@ describe("em uso", () => {
     mudar(2);
     await passar(200);
     expect(de("redimensionar")).toHaveLength(1);
+  });
+});
+
+describe("o tamanho do texto", () => {
+  const px = () => xterm().options.fontSize;
+
+  test("em uso, vale na hora, e o agente recebe as colunas e linhas novas uma vez", async () => {
+    const { de, ativarTudo } = await montar();
+    await ativarTudo();
+    expect(px()).toBe(15);
+    Object.assign(medida, { cols: 125, rows: 37 });
+    act(() => mudar({ terminal: "12" }));
+    await passar(1000);
+    expect([px(), xterm().cols, xterm().rows]).toEqual([12, 125, 37]);
+    expect(de("redimensionar")).toEqual([{ sessao: 2, cols: 125, rows: 37 }]);
+    // Outro ajuste não o manda de novo.
+    act(() => mudar({ cantos: "retos" }));
+    await passar(1000);
+    expect(de("redimensionar")).toHaveLength(1);
+  });
+
+  test("só vendo, o texto muda e nada é enviado", async () => {
+    const { chamadas } = await montar();
+    Object.assign(medida, { cols: 80, rows: 20 });
+    act(() => mudar({ terminal: "18" }));
+    await passar(1000);
+    expect([px(), xterm().cols, xterm().rows, envios(chamadas)]).toEqual([18, 80, 24, []]);
+  });
+
+  test("um terminal aberto depois já começa nele", async () => {
+    await montar({ aparencia: { terminal: "11" } });
+    expect(px()).toBe(11);
   });
 });
 

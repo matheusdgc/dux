@@ -687,7 +687,7 @@ p.nao-voltou:empty {
   overflow: auto;
 }
 
-/* Aparência. */
+/* Um grupo de opções: Aparência, Novo líder, a cor de uma organização. */
 .ajuste {
   border: 0;
   margin: 0 0 var(--e3);

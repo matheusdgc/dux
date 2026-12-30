@@ -619,20 +619,6 @@
   margin: 0 var(--e2) var(--e2);
 }
 
-#menu-blocos .versao {
-  border-top: var(--traco) solid var(--linha);
-  margin-top: var(--e1);
-  padding: var(--e1) var(--e2);
-}
-
-#menu-blocos .versao [aria-live] {
-  margin: var(--e1) 0 0;
-}
-
-#menu-blocos .versao [aria-live]:empty {
-  margin: 0;
-}
-
 /* O tema do dockview. O que ele não acha aqui fica sem valor: nenhuma cor vem dele. */
 .dockview-theme-dux {
   --dv-group-view-background-color: var(--fundo);
@@ -717,7 +703,7 @@
   font-weight: var(--peso-forte);
 }
 
-/* Relatórios, terminais e Aparência. */
+/* Relatórios, terminais e Configurações. */
 .dockview-theme-dux .dv-groupview:has(> .dv-content-container .de-lado) {
   --dv-group-view-background-color: var(--menu);
   --dv-tabs-and-actions-container-background-color: var(--menu);

@@ -283,6 +283,8 @@ export function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
     const parou = feito - parado.current.get(botao)!.desde >= A_CAMINHO && performance.now() - feito <= TRAVADA;
     if (!e.detail || (e.detail === 1 && parou)) return setRecusa(undefined);
     e.stopPropagation();
+    // O de enviar ainda enviaria o formulário.
+    e.preventDefault();
     // Do lado oposto ao do clique, para não cobrir o botão que a pessoa vai clicar de novo.
     const { top, height } = raiz.current!.getBoundingClientRect();
     setRecusa({ embaixo: e.clientY < top + height / 2 });

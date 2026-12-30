@@ -1,14 +1,15 @@
 /** O que a pessoa pode mudar na aparência do Dux, e como isso vai e volta do `estado.json`. */
 
-/** Cada ajuste vira o atributo `data-<ajuste>` no `<html>`; o que cada valor muda está no estilo.css. */
+/** Cada ajuste vira o atributo `data-<ajuste>` no `<html>`; o que cada valor muda está no estilo.css, e o do terminal, no próprio xterm. */
 export const AJUSTES = {
-  tema: { nome: "Tema", opcoes: { sistema: "Igual ao Windows", claro: "Claro", escuro: "Escuro" } },
-  destaque: { nome: "Cor de destaque", opcoes: { laranja: "Laranja Dux", azul: "Azul", verde: "Verde", roxo: "Roxo", outra: "Outra cor" } },
-  letra: { nome: "Letra", opcoes: { sistema: "Do Windows", outra: "Outra letra" } },
-  tamanho: { nome: "Tamanho", opcoes: { menor: "Menor", normal: "Normal", maior: "Maior", "muito-maior": "Muito maior" } },
-  espaco: { nome: "Espaço", opcoes: { compacto: "Compacto", normal: "Normal", folgado: "Folgado" } },
-  cantos: { nome: "Cantos", opcoes: { retos: "Retos", suaves: "Suaves", redondos: "Redondos" } },
-  movimento: { nome: "Movimento", opcoes: { sistema: "Igual ao Windows", reduzido: "Reduzido" } },
+  tema: { nome: "Tema", frase: "Igual ao Windows troca sozinho, junto com o computador.", opcoes: { sistema: "Igual ao Windows", claro: "Claro", escuro: "Escuro" } },
+  destaque: { nome: "Cor de destaque", frase: "Marca a tela aberta e a tarefa escolhida.", opcoes: { laranja: "Laranja Dux", azul: "Azul", verde: "Verde", roxo: "Roxo", outra: "Outra cor" } },
+  letra: { nome: "Letra", frase: "Outra letra precisa estar instalada neste PC.", opcoes: { sistema: "Do Windows", outra: "Outra letra" } },
+  tamanho: { nome: "Tamanho", frase: "Aumenta ou diminui o texto e os botões juntos.", opcoes: { menor: "Menor", normal: "Normal", maior: "Maior", "muito-maior": "Muito maior" } },
+  espaco: { nome: "Espaço", frase: "A distância entre as linhas e entre os botões.", opcoes: { compacto: "Compacto", normal: "Normal", folgado: "Folgado" } },
+  cantos: { nome: "Cantos", frase: "Os dos botões, dos campos e das caixas.", opcoes: { retos: "Retos", suaves: "Suaves", redondos: "Redondos" } },
+  movimento: { nome: "Movimento", frase: "Reduzido desliga as animações do Dux.", opcoes: { sistema: "Igual ao Windows", reduzido: "Reduzido" } },
+  terminal: { nome: "Tamanho do texto do terminal", frase: "Vale na hora em todos os terminais, inclusive os abertos.", opcoes: { "11": "11 px", "12": "12 px", "13": "13 px", "14": "14 px", "15": "15 px", "16": "16 px", "18": "18 px" } },
 } as const;
 
 export type Ajuste = keyof typeof AJUSTES;
@@ -19,7 +20,7 @@ export type Aparencia = { [A in Ajuste]: keyof (typeof AJUSTES)[A]["opcoes"] } &
   cor: string;
   /** A de "Outra letra", como a pessoa escreveu. */
   nomeDaLetra: string;
-  /** Os dois se escolhem no próprio Mapa, e não no bloco Aparência. */
+  /** Os dois se escolhem no próprio Mapa, e não em Configurações. */
   mapaParados: boolean;
   mapaModelos: boolean;
   /** Os três se escolhem no próprio menu. */
@@ -31,11 +32,11 @@ export type Aparencia = { [A in Ajuste]: keyof (typeof AJUSTES)[A]["opcoes"] } &
 export const GRUPOS_DO_MENU = ["telas", "times", "limites"] as const;
 export type GrupoDoMenu = (typeof GRUPOS_DO_MENU)[number];
 
-/** O bloco Aparência não os mostra: nem voltam com ele nem deixam de desfazer por causa deles. */
+/** Configurações não os mostra: nem voltam com ele nem deixam de desfazer por causa deles. */
 export const FORA_DO_BLOCO = ["mapaParados", "mapaModelos", "menuFoco", "menuRecolhido", "menuFechados"] as const satisfies (keyof Aparencia)[];
 
 export const INICIAL: Aparencia = {
-  tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", cantos: "suaves", movimento: "sistema",
+  tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", cantos: "suaves", movimento: "sistema", terminal: "15",
   cor: "#fd5d01", nomeDaLetra: "", mapaParados: true, mapaModelos: true, menuFoco: false, menuRecolhido: false, menuFechados: [],
 };
 

@@ -6,19 +6,17 @@ import { useDux } from "../estado/useDux";
 import { orgDaPasta, pastaNaTela } from "../regras/organizacoes";
 import { frontOfTeam, leaderTarget, norm, slug, type AlvoLider } from "../regras/painel";
 import { nomeNaCaixa, projetosDaCaixa } from "../regras/projetos";
-import type { Organizacao, Terminal } from "../tipos";
+import type { Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, LetraDoProjeto, TrazerLider } from "./comum";
 import { anotar, useEscrita } from "./EscreverPedido";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Icone, type NomeDoIcone } from "./Icone";
+import { NomeDaOrganizacao } from "./Organizacao";
 import { alvoDe } from "./registro";
 import "./novo-lider.css";
 
 const ESPERE = "Espere o outro líder abrir.";
-
-/** O nome escrito, com o ponto da cor dela ao lado. */
-export const NomeDaOrganizacao = ({ org }: { org: Organizacao }) => <><span className="ponto" style={{ background: `var(--projeto-${org.cor})` }} aria-hidden="true" />{org.nome}</>;
 
 /** "Abrir CTO", "Abrir CMO em marketing/". `de`: o projeto. `motivoEm`: o `id` de onde a tela já diz por que ele está preso. Com um `Andamento` ao lado. */
 export function AbrirLider({ alvo, de, tarefa = "", motivoEm, quieto, aoAbrir }: {

@@ -41,14 +41,14 @@ async function montar(aparencia?: unknown, respostas: Record<string, unknown> = 
   await act(async () => { render(<App />); });
   return { ...nucleo, salvas: () => nucleo.de("salvar_aparencia").map((d) => d.aparencia as Aparencia) };
 }
-const abrir = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Aparência" })[0]); });
-const bloco = () => within(screen.getByRole("tabpanel", { name: "Aparência" }));
+const abrir = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Configurações" })[0]); });
+const bloco = () => within(screen.getByRole("region", { name: "Aparência" }));
 const grupo = (nome: string) => within(bloco().getByRole("radiogroup", { name: nome }));
 const opcao = (nome: string, valor: string) => grupo(nome).getByRole<HTMLInputElement>("radio", { name: valor });
 const escolher = (nome: string, valor: string) => act(async () => { fireEvent.click(opcao(nome, valor)); });
 const clicar = (nome: RegExp) => act(async () => { fireEvent.click(bloco().getByRole("button", { name: nome })); });
 const marcadas = () => bloco().getAllByRole<HTMLInputElement>("radio").filter((r) => r.checked).map((r) => r.parentElement!.textContent);
-const texto = () => screen.getByRole("tabpanel", { name: "Aparência" }).textContent!;
+const texto = () => screen.getByRole("region", { name: "Aparência" }).textContent!;
 
 describe("o bloco", () => {
   const abas = () => screen.queryAllByRole("tab").map((aba) => aba.getAttribute("aria-label"));
@@ -56,20 +56,22 @@ describe("o bloco", () => {
   test("não está no arranjo inicial, abre pelo menu lateral e pelo menu Blocos, e só existe um", async () => {
     await montar();
     expect(abas()).toEqual(["Central", "Times", "Mapa"]);
-    expect(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Aparência" })).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Configurações" })).toBeTruthy();
     await abrir();
     await abrir();
-    const noMenu = within(document.getElementById("menu-blocos")!).getByRole("button", { name: "Aparência", hidden: true });
+    const noMenu = within(document.getElementById("menu-blocos")!).getByRole("button", { name: "Configurações", hidden: true });
     await act(async () => { fireEvent.click(noMenu); });
-    expect(abas()).toEqual(["Central", "Times", "Mapa", "Aparência"]);
+    expect(abas()).toEqual(["Central", "Times", "Mapa", "Configurações"]);
   });
 
-  test("os sete ajustes são grupos com nome, com o inicial marcado, e ele diz o que acontece com o terminal", async () => {
+  test("os oito ajustes são grupos com nome e uma frase, com o inicial marcado, e ele diz o que acontece com o terminal", async () => {
     await montar();
     await abrir();
-    expect(bloco().getAllByRole("radiogroup")).toHaveLength(7);
+    expect(bloco().getAllByRole("radiogroup")).toHaveLength(8);
+    for (const g of bloco().getAllByRole("radiogroup")) expect(document.getElementById(g.getAttribute("aria-describedby")!)!.textContent).toMatch(/\w.*\.$/);
+    expect(bloco().getByText("Vale na hora em todos os terminais, inclusive os abertos.")).toBeTruthy();
     expect(bloco().queryByRole("radiogroup", { name: "Forma" })).toBeNull();
-    expect(marcadas()).toEqual(["Igual ao Windows", "Laranja Dux", "Do Windows", "Normal", "Normal", "Suaves", "Igual ao Windows"]);
+    expect(marcadas()).toEqual(["Igual ao Windows", "Laranja Dux", "Do Windows", "Normal", "Normal", "Suaves", "Igual ao Windows", "15 px"]);
     expect(bloco().getByText("O terminal mantém a letra e o fundo escuro.")).toBeTruthy();
   });
 });
@@ -81,6 +83,7 @@ test.each([
   ["Espaço", "Folgado", "espaco", "folgado"],
   ["Cantos", "Retos", "cantos", "retos"],
   ["Movimento", "Reduzido", "movimento", "reduzido"],
+  ["Tamanho do texto do terminal", "12 px", "terminal", "12"],
 ])("%s, %s: vale na hora, na janela inteira, e é guardado com o resto", async (nome, valor, ajuste, guardado) => {
   const { salvas } = await montar();
   await abrir();
@@ -147,7 +150,7 @@ describe("ao abrir o Dux", () => {
 
   test("sem o campo", async () => {
     await montar();
-    expect({ ...raiz.dataset }).toEqual({ tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", cantos: "suaves", movimento: "sistema" });
+    expect({ ...raiz.dataset }).toEqual({ tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", cantos: "suaves", movimento: "sistema", terminal: "15" });
     expect(raiz.getAttribute("style") || null).toBeNull();
   });
 });
@@ -237,7 +240,7 @@ describe("outra letra", () => {
 
 describe("Voltar ao inicial", () => {
   test("desfaz tudo, e Desfazer fica no lugar até a próxima mudança", async () => {
-    const minha: Aparencia = { ...INICIAL, tema: "escuro", destaque: "outra", cor: "#12ab9f", letra: "outra", nomeDaLetra: "Georgia", espaco: "folgado" };
+    const minha: Aparencia = { ...INICIAL, tema: "escuro", destaque: "outra", cor: "#12ab9f", letra: "outra", nomeDaLetra: "Georgia", espaco: "folgado", terminal: "18" };
     const { salvas } = await montar(minha);
     await abrir();
     const botao = bloco().getByRole("button", { name: /^Voltar ao inicial/ });
@@ -260,7 +263,7 @@ describe("Voltar ao inicial", () => {
     await montar({ ...INICIAL, tema: "claro" });
     await abrir();
     await clicar(/^Voltar ao inicial/);
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Aparência" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Configurações" })); });
     await abrir();
     await clicar(/^Desfazer/);
     expect(raiz.dataset.tema).toBe("claro");

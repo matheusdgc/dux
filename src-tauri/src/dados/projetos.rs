@@ -86,6 +86,12 @@ pub fn devolver(estado: &mut EstadoDux, pasta: &str) {
     }
 }
 
+/// As pastas fora da lista, escritas como estavam nela. Sem isso guardado, por `norm`.
+pub fn tirados(estado: &EstadoDux) -> Vec<String> {
+    let escrito = |p: &String| estado.tirados_escritos.get(p).unwrap_or(p).clone();
+    estado.tirados.keys().map(escrito).collect()
+}
+
 /// O `leaderType` do painel: pelo template ou, se o Herdr reiniciou e o perdeu, pelo nome `cto-...`
 /// que não seja de um papel (`<tarefa>-<papel>-<agente>`).
 pub fn tipo_do_lider(t: &Terminal) -> Option<&str> {
@@ -319,6 +325,17 @@ mod tests {
         devolver(&mut estado, "");
         assert_eq!(estado.projetos, ["C:/loja"]);
         assert!(estado.tirados.is_empty());
+    }
+
+    #[test]
+    fn os_tirados_aparecem_escritos_como_estavam() {
+        let mut estado = com_projetos(["C:\\Loja", "C:/Padaria/"]);
+        assert!(tirados(&estado).is_empty());
+        tirar(&mut estado, "c:/loja", 5000);
+        tirar(&mut estado, "C:/padaria", 6000);
+        // Uma que não estava na lista, ou que saiu antes de o Dux guardar como ela era.
+        tirar(&mut estado, "C:\\Jardim", 7000);
+        assert_eq!(tirados(&estado), ["c:/jardim", "C:\\Loja", "C:/Padaria/"]);
     }
 
     #[test]

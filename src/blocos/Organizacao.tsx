@@ -1,9 +1,10 @@
-/** A organização na tela: a troca, no alto do menu, e o que cria, muda e apaga uma. */
+/** A organização na tela: a troca, no alto do menu, e o que cria, muda e apaga uma, também em Configurações. */
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useDux, type Dux } from "../estado/useDux";
 import { orgDaPasta } from "../regras/organizacoes";
 import type { Organizacao } from "../tipos";
+import { useArranjo } from "./Arranjo";
 import { Botao, Contagem } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Icone } from "./Icone";
@@ -18,12 +19,44 @@ export const temProjeto = ({ conhecidos, orgs }: Pick<Dux, "conhecidos" | "orgs"
 /** A cor de uma organização; vazio, o de Todas. */
 const Ponto = ({ cor }: { cor?: number }) => <span className="ponto" style={{ background: cor === undefined ? undefined : `var(--projeto-${cor})` }} aria-hidden="true" />;
 
-/** O que cada parte da caixa recebe. */
+/** O nome escrito, com o ponto da cor dela ao lado. */
+export const NomeDaOrganizacao = ({ org }: { org: Organizacao }) => <><Ponto cor={org.cor} />{org.nome}</>;
+
+const DO_CLIQUE = ["mousedown", "click"] as const;
+/** Depois de um botão sair do lugar com o que o tinha, o segundo clique de um duplo cairia no que está atrás, e o foco iria junto. O próximo clique já vale. */
+function segundoClique(e: globalThis.MouseEvent) {
+  if (e.detail <= 1) return soOPrimeiro(false);
+  e.preventDefault();
+  e.stopPropagation();
+}
+export const soOPrimeiro = (sim: boolean) => DO_CLIQUE.forEach((tipo) => (sim ? window.addEventListener : window.removeEventListener)(tipo, segundoClique, true));
+
+/** Uma ação por vez. `feito`: se ela der certo. */
+export function useUmaPorVez(feito: () => void) {
+  const [erro, setErro] = useState<string>(), trava = useRef(false);
+  async function fazer(acao: () => Promise<unknown>) {
+    // Na hora, sem esperar o React: o segundo clique de um duplo criaria outra.
+    if (trava.current) return;
+    trava.current = true;
+    setErro(undefined);
+    try {
+      await acao();
+      soOPrimeiro(true);
+      feito();
+    } catch (e) {
+      setErro(String(e));
+    }
+    trava.current = false;
+  }
+  return { erro, limparErro: () => setErro(undefined), fazer: (acao: () => Promise<unknown>) => void fazer(acao), trava };
+}
+
+/** O que cada formulário recebe. */
 interface Parte {
   erro?: string;
   limparErro(): void;
   voltar(): void;
-  /** Uma ação por vez, que fecha a caixa se der certo. */
+  /** Ver `useUmaPorVez`. */
   fazer(acao: () => Promise<unknown>): void;
 }
 
@@ -42,14 +75,14 @@ function Nome({ nome, aoMudar, erro }: { nome: string; aoMudar(nome: string): vo
   );
 }
 
-function Nova({ erro, limparErro, voltar, fazer, criar }: Parte & { criar(nome: string): Promise<unknown> }) {
+export function Nova({ erro, limparErro, voltar, fazer, criar }: Parte & { criar(nome: string): Promise<unknown> }) {
   const [nome, setNome] = useState("");
   function enviar(e: FormEvent) {
     e.preventDefault();
     fazer(() => criar(nome));
   }
   return (
-    <form onSubmit={enviar}>
+    <form className="organizacao" onSubmit={enviar}>
       <Nome nome={nome} aoMudar={(novo) => { limparErro(); setNome(novo); }} erro={erro} />
       <p className="menor">Por enquanto, todas usam as contas deste computador.</p>
       <div className="botoes">
@@ -60,7 +93,7 @@ function Nova({ erro, limparErro, voltar, fazer, criar }: Parte & { criar(nome: 
   );
 }
 
-function Mudar({ org, erro, limparErro, voltar, fazer, apagar }: Parte & { org: Organizacao; apagar(): void }) {
+export function Mudar({ org, erro, limparErro, voltar, fazer, apagar }: Parte & { org: Organizacao; apagar(): void }) {
   const dux = useDux(), id = useId();
   const [nome, setNome] = useState(org.nome), [cor, setCor] = useState(org.cor);
   // Só o que a tela sabe com certeza; o resto quem diz é o núcleo, depois do clique.
@@ -70,7 +103,7 @@ function Mudar({ org, erro, limparErro, voltar, fazer, apagar }: Parte & { org: 
     fazer(() => invoke("mudar_organizacao", { id: org.id, nome, cor }));
   }
   return (
-    <form onSubmit={enviar}>
+    <form className="organizacao" onSubmit={enviar}>
       <Nome nome={nome} aoMudar={(novo) => { limparErro(); setNome(novo); }} erro={erro} />
       <fieldset role="radiogroup" className="ajuste" aria-labelledby={`${id}-cor`}>
         <legend id={`${id}-cor`}>Cor</legend>
@@ -92,76 +125,44 @@ function Mudar({ org, erro, limparErro, voltar, fazer, apagar }: Parte & { org: 
   );
 }
 
-const DO_CLIQUE = ["mousedown", "click"] as const;
-/** Depois de a caixa fechar, o segundo clique de um duplo cairia no que estava atrás dela, e o foco iria junto. O próximo clique já vale. */
-function segundoClique(e: globalThis.MouseEvent) {
-  if (e.detail <= 1) return DO_CLIQUE.forEach((tipo) => window.removeEventListener(tipo, segundoClique, true));
-  e.preventDefault();
-  e.stopPropagation();
-}
-
-/** `id`: a de "mudar" e "apagar". */
-interface Vista { parte: "lista" | "nova" | "qual" | "mudar" | "apagar"; id?: string }
-const LISTA: Vista = { parte: "lista" };
+export const Apagar = ({ org, erro, voltar, fazer }: Omit<Parte, "limparErro"> & { org: Organizacao }) => (
+  <div className="organizacao">
+    <p>O nome e a cor dela somem. Não dá para desfazer.</p>
+    <p role="alert">{erro}</p>
+    <div className="botoes">
+      <Botao nome="Apagar" de={org.nome} escreve aoClicar={() => fazer(() => invoke("apagar_organizacao", { id: org.id }))} />
+      <Botao nome="Voltar" de={org.nome} quieto aoClicar={voltar} />
+    </div>
+  </div>
+);
 
 /** Na `faixa`, só o ponto da cor e a contagem: o nome fica no `title` e para leitores de tela. */
 export function TrocaDeOrganizacao({ faixa }: { faixa: boolean }) {
   const { orgs: { lista, na_tela }, esperamFora, escolherOrganizacao } = useDux();
-  const [vista, setVista] = useState(LISTA), [erro, setErro] = useState<string>();
-  const trava = useRef(false), titulo = useId();
+  const { abrirConfiguracoes } = useArranjo();
+  const [nova, setNova] = useState(false), titulo = useId();
   // O foco do que saiu com uma parte vai para a caixa, e nunca para o botão que apareceu no lugar.
   const foco = useFocoQueFica([]), { aoClicar, recusa } = useCliqueCerto(foco.ref);
+  const { erro, limparErro, fazer, trava } = useUmaPorVez(() => {
+    foco.ref.current?.hidePopover();
+    setNova(false);
+  });
 
   const atual = lista.find((o) => o.id === na_tela), nome = atual?.nome ?? "Todas";
   const fora = Object.values(esperamFora), n = fora.reduce((soma, x) => soma + x, 0), outra = fora.length > 1 ? "outras" : "outra";
-  const org = lista.find((o) => o.id === vista.id);
-  // A que estava sendo mudada pode ter sumido.
-  const parte = (vista.parte === "mudar" || vista.parte === "apagar") && !org ? "lista" : vista.parte;
 
-  function ir(nova: Vista) {
-    setErro(undefined);
-    setVista(nova);
-  }
-  async function fazer(acao: () => Promise<unknown>) {
-    // Na hora, sem esperar o React: o segundo clique de um duplo criaria outra.
-    if (trava.current) return;
-    trava.current = true;
-    setErro(undefined);
-    try {
-      await acao();
-      DO_CLIQUE.forEach((tipo) => window.addEventListener(tipo, segundoClique, true));
-      foco.ref.current?.hidePopover();
-      setVista(LISTA);
-    } catch (e) {
-      setErro(String(e));
-    }
-    trava.current = false;
+  function ir(paraNova: boolean) {
+    limparErro();
+    setNova(paraNova);
   }
   async function criar(nome: string) {
     const id = await invoke<string>("criar_organizacao", { nome });
     await escolherOrganizacao(id).catch((e) => {
       // Ela já existe: no campo, "Criar" de novo só diria isso.
-      setVista(LISTA);
+      setNova(false);
       throw e;
     });
   }
-  function aoClicarNaCaixa(e: MouseEvent) {
-    aoClicar(e);
-    // Um clique recusado em "Criar" ou "Salvar" ainda enviaria o formulário.
-    if (e.isPropagationStopped()) e.preventDefault();
-  }
-  const daParte = { erro, limparErro: () => setErro(undefined), voltar: () => ir(LISTA), fazer: (acao: () => Promise<unknown>) => void fazer(acao) };
-  const mudar = na_tela ?? (lista.length === 1 ? lista[0].id : undefined);
-  const linhas = (escolher: (id: string) => void, marca?: boolean) => lista.map((o) => (
-    <li key={o.id}>
-      <button type="button" aria-current={(marca && o.id === na_tela) || undefined} onClick={() => escolher(o.id)}>
-        <Ponto cor={o.cor} />
-        <span className="nome">{o.nome}</span>
-        {marca && <Contagem n={esperamFora[o.id] ?? 0} um="pedido esperando você" varios="pedidos esperando você" espera depois="esperando" />}
-        {marca && o.id === na_tela && <Icone nome="certo" />}
-      </button>
-    </li>
-  ));
 
   return (
     <div className="troca">
@@ -173,43 +174,32 @@ export function TrocaDeOrganizacao({ faixa }: { faixa: boolean }) {
       </button>
       {/* O `popover` do navegador cuida do Esc, do clique fora e do foco que volta ao botão. Fechada durante um pedido, ela
           guarda a parte: o motivo de não ter dado ainda pode chegar. */}
-      <div id="menu-organizacoes" popover="auto" role="group" aria-labelledby={titulo} {...foco} onClickCapture={aoClicarNaCaixa} onToggle={(e) => { if (e.newState === "closed" && !trava.current) ir(LISTA); }}>
-        <h2 id={titulo} className={parte === "lista" ? "so-leitor" : undefined}>
-          {{ lista: "Organizações", nova: "Nova organização", qual: "Qual delas?", mudar: `Mudar ${org?.nome}`, apagar: `Apagar ${org?.nome}?` }[parte]}
-        </h2>
-        {parte === "lista" && (
+      <div id="menu-organizacoes" popover="auto" role="group" aria-labelledby={titulo} {...foco} onClickCapture={aoClicar} onToggle={(e) => { if (e.newState === "closed" && !trava.current) ir(false); }}>
+        <h2 id={titulo} className={nova ? undefined : "so-leitor"}>{nova ? "Nova organização" : "Organizações"}</h2>
+        {nova ? <Nova erro={erro} limparErro={limparErro} voltar={() => ir(false)} fazer={fazer} criar={criar} /> : (
           <>
             <p role="alert">{erro}</p>
             <ul aria-labelledby={titulo}>
               <li>
-                <button type="button" aria-current={!atual || undefined} onClick={() => void fazer(() => escolherOrganizacao(null))}>
+                <button type="button" aria-current={!atual || undefined} onClick={() => fazer(() => escolherOrganizacao(null))}>
                   <Ponto /><span className="nome">Todas</span>{!atual && <Icone nome="certo" />}
                 </button>
               </li>
-              {linhas((id) => void fazer(() => escolherOrganizacao(id)), true)}
+              {lista.map((o) => (
+                <li key={o.id}>
+                  <button type="button" aria-current={o.id === na_tela || undefined} onClick={() => fazer(() => escolherOrganizacao(o.id))}>
+                    <Ponto cor={o.cor} />
+                    <span className="nome">{o.nome}</span>
+                    <Contagem n={esperamFora[o.id] ?? 0} um="pedido esperando você" varios="pedidos esperando você" espera depois="esperando" />
+                    {o.id === na_tela && <Icone nome="certo" />}
+                  </button>
+                </li>
+              ))}
             </ul>
             <ul>
-              <li><button type="button" onClick={() => ir({ parte: "nova" })}>Nova organização</button></li>
-              <li><button type="button" onClick={() => ir(mudar ? { parte: "mudar", id: mudar } : { parte: "qual" })}>Mudar nome, cor ou apagar</button></li>
+              <li><button type="button" onClick={() => ir(true)}>Nova organização</button></li>
+              <li><button type="button" onClick={() => { soOPrimeiro(true); foco.ref.current?.hidePopover(); abrirConfiguracoes("organizacoes"); }}>Configurar organizações</button></li>
             </ul>
-          </>
-        )}
-        {parte === "nova" && <Nova {...daParte} criar={criar} />}
-        {parte === "qual" && (
-          <>
-            <ul aria-labelledby={titulo}>{linhas((id) => ir({ parte: "mudar", id }))}</ul>
-            <Botao nome="Voltar" de="organizações" quieto aoClicar={daParte.voltar} />
-          </>
-        )}
-        {parte === "mudar" && <Mudar key={org!.id} {...daParte} org={org!} apagar={() => ir({ parte: "apagar", id: org!.id })} />}
-        {parte === "apagar" && (
-          <>
-            <p>O nome e a cor dela somem. Não dá para desfazer.</p>
-            <p role="alert">{erro}</p>
-            <div className="botoes">
-              <Botao nome="Apagar" de={org!.nome} escreve aoClicar={() => void fazer(() => invoke("apagar_organizacao", { id: org!.id }))} />
-              <Botao nome="Voltar" de={org!.nome} quieto aoClicar={() => ir({ parte: "mudar", id: org!.id })} />
-            </div>
           </>
         )}
         <Recusa recusa={recusa} />

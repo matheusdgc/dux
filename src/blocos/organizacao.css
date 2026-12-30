@@ -99,53 +99,48 @@
   padding: calc(var(--e1) / 2) var(--e1) var(--e1);
 }
 
-#menu-organizacoes form,
-#menu-organizacoes .botoes {
+#menu-organizacoes > .organizacao {
   padding: 0 var(--e1) var(--e1);
 }
 
-#menu-organizacoes form p,
-#menu-organizacoes form .botoes {
-  padding: 0;
-}
-
-#menu-organizacoes > .botoes {
-  margin-top: var(--e1);
-}
-
-#menu-organizacoes .escrito {
+/* Criar, mudar e apagar uma: na caixa e em Configurações. */
+.organizacao .escrito {
   margin-bottom: 0;
 }
 
-#menu-organizacoes .escrito > input {
+.organizacao .escrito > input {
   width: 100%;
 }
 
-#menu-organizacoes form > .menor {
+.organizacao > .menor {
   margin-block: var(--e1) var(--e2);
 }
 
+.organizacao > [role="alert"] + .botoes {
+  margin-top: var(--e1);
+}
+
 /* Junto do campo de que ele fala. */
-#menu-organizacoes [role="alert"]:not(:empty) {
+:is(.organizacao, #menu-organizacoes) > [role="alert"]:not(:empty) {
   color: var(--ruim);
   margin: calc(var(--e1) / 2) 0 0;
 }
 
-#menu-organizacoes .ajuste {
+.organizacao .ajuste {
   margin-block: var(--e2);
 }
 
-#menu-organizacoes .opcoes {
+.organizacao .opcoes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(calc(5.5rem * var(--tamanho)), 1fr));
 }
 
-#menu-organizacoes .apagar {
+.organizacao .apagar {
   border-top: var(--traco) solid var(--linha);
   margin-top: var(--e2);
   padding-top: var(--e1);
 }
 
-#menu-organizacoes .apagar > button {
+.organizacao .apagar > button {
   margin-inline-start: calc(-1 * var(--e1));
 }

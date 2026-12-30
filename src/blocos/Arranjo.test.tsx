@@ -8,7 +8,7 @@ import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
 import { Arranjo } from "./Arranjo";
-import { abrir, alargar, arranjoInicial, mover } from "./registro";
+import { abrir, alargar, arranjoInicial, mover, semAparencia } from "./registro";
 
 /** Os do arranjo guardado que a maioria dos testes abre. */
 const TRES = ["Esperando você", "Limites", "Times"];
@@ -85,6 +85,22 @@ describe("Arranjo", () => {
     }
   });
 
+  test("um arranjo da 0.6.0 com o bloco Aparência abre com Configurações no lugar dele, do mesmo tamanho", () => {
+    const api = dock(arranjoInicial());
+    api.layout(1000, 800);
+    abrir(api, "terminal", { terminal: "aparencia", nome: "aparencia", created_ms: 1 });
+    abrir(api, "configuracoes");
+    alargar(api, api.getPanel("configuracoes")!, 1);
+    // Como a 0.6.0 o escrevia.
+    const salvo = JSON.parse(JSON.stringify(api.toJSON()).replaceAll('"configuracoes"', '"aparencia"').replaceAll('"Configurações"', '"Aparência"'));
+    const { unmount } = montar(salvo);
+    expect(abas()).toEqual([...INICIO, "Terminal: aparencia", "Configurações"]);
+    expect(screen.getByRole("tabpanel", { name: "Configurações" })).toBeTruthy();
+    // Tudo o mais fica: os tamanhos e o terminal de quem se chama "aparencia" por acaso.
+    expect(semAparencia(salvo)).toEqual(JSON.parse(JSON.stringify(api.toJSON())));
+    unmount();
+  });
+
   test("Voltar ao arranjo inicial deixa só Central, Times e Mapa", () => {
     montar();
     TRES.forEach(fechar);
@@ -155,21 +171,21 @@ describe("Arranjo", () => {
   test("abrir outro bloco depois do arranjo inicial tira o Desfazer, que o perderia", () => {
     montar();
     escolher("Voltar ao arranjo inicial");
-    escolher("Aparência");
+    escolher("Configurações");
     expect(screen.queryByText(/^Arranjo inicial aplicado/)).toBeNull();
   });
 
-  test("abrir um bloco leva o foco para ele; em Aparência, para o primeiro ajuste", () => {
+  test("abrir um bloco leva o foco para ele; em Configurações, para o primeiro ajuste", () => {
     montar();
     escolher("Times");
     expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Times" }));
     fechar("Limites");
     escolher("Limites");
     expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Limites" }));
-    escolher("Aparência");
+    escolher("Configurações");
     expect(document.activeElement).toBe(screen.getAllByRole("radio")[0]);
     screen.getByRole("button", { name: "Blocos" }).focus();
-    escolher("Aparência");
+    escolher("Configurações");
     expect(document.activeElement).toBe(screen.getAllByRole("radio")[0]);
   });
 
@@ -302,10 +318,10 @@ describe("mover e redimensionar pelo teclado", () => {
   test("ao abrir o menu, a lista é a dos blocos abertos agora", () => {
     montar();
     fechar("Limites");
-    escolher("Aparência");
+    escolher("Configurações");
     fireEvent(document.getElementById("menu-blocos")!, new Event("beforetoggle"));
     expect(screen.queryByRole("button", { name: "Mais largo: Limites", hidden: true })).toBeNull();
-    expect(passo("Mais largo", "Aparência")).toBeTruthy();
+    expect(passo("Mais largo", "Configurações")).toBeTruthy();
   });
 });
 
@@ -337,13 +353,20 @@ describe("abrir", () => {
     const api = dock(arranjoInicial());
     api.layout(1000, 800);
     abrir(api, "terminal", alvo);
-    abrir(api, "aparencia");
-    expect(colunasDe(api)).toEqual(["central", "aparencia"]);
-    expect(lugar(api, "aparencia").width).toBe(350);
+    abrir(api, "configuracoes");
+    expect(colunasDe(api)).toEqual(["central", "configuracoes"]);
+    expect(lugar(api, "configuracoes").width).toBe(350);
     // A largura que a pessoa deixou fica.
-    alargar(api, api.getPanel("aparencia")!, 1);
+    alargar(api, api.getPanel("configuracoes")!, 1);
     abrir(api, "relatorio", { caminho: "C:/loja/qa.md", titulo: "QA", time: "loja" });
-    expect(lugar(api, "aparencia").width).toBe(430);
+    expect(lugar(api, "configuracoes").width).toBe(430);
+  });
+
+  test("Configurações abre com 60% da largura, para caber a lista das seções ao lado", () => {
+    const api = dock(arranjoInicial());
+    api.layout(1000, 800);
+    abrir(api, "configuracoes");
+    expect(lugar(api, "configuracoes").width).toBe(600);
   });
 
   test("no arranjo inicial, Esperando você e Limites abrem à esquerda da Central", () => {

@@ -101,6 +101,7 @@ pub fn run() {
             comandos::times_na_tela,
             comandos::tirar_projeto,
             comandos::devolver_projeto,
+            comandos::projetos_tirados,
             comandos::criar_organizacao,
             comandos::mudar_organizacao,
             comandos::apagar_organizacao,

@@ -1,6 +1,6 @@
 /** A versão nova do Dux: procurada sozinha, instalada só com um clique. */
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Botao } from "./comum";
 
 /** O que o `procurar_atualizacao` devolve. */
@@ -32,7 +32,7 @@ export function useAtualizacao() {
   }
 
   useEffect(() => {
-    // Sem resposta, só o menu diz: a pessoa não pediu nada.
+    // Sem resposta, só Configurações diz: a pessoa não pediu nada.
     const olhar = () => void procurar().catch(() => {});
     olhar();
     const relogio = setInterval(olhar, DE_NOVO);
@@ -42,29 +42,40 @@ export function useAtualizacao() {
   return { versoes, baixando, falha, procurar, atualizar };
 }
 
-type Atualizacao = ReturnType<typeof useAtualizacao>;
+type Estado = ReturnType<typeof useAtualizacao>;
+
+/** Uma só para a janela: a barra de baixo e Configurações dizem o mesmo. */
+export const DaAtualizacao = createContext<Estado | null>(null);
 
 /** Na barra de baixo, que não empurra os blocos. */
-export function BotaoAtualizar({ versoes, baixando, atualizar }: Atualizacao) {
+export function BotaoAtualizar({ versoes, baixando, atualizar }: Estado) {
   if (!versoes?.nova) return null;
   return <Botao nome={baixando ? "Baixando…" : `Atualizar para ${versoes.nova}`} de="o Dux fecha e abre de novo" preso={baixando} aoClicar={atualizar} />;
 }
 
-/** No fim do menu Blocos. */
-export function ProcurarVersao({ procurar }: Atualizacao) {
+/** A seção de Configurações. */
+export function Atualizacao() {
+  const atualizacao = useContext(DaAtualizacao)!, { versoes, falha, procurar } = atualizacao;
   const [dito, setDito] = useState<string>();
   const [procurando, setProcurando] = useState(false);
   async function pedir() {
     setProcurando(true);
     setDito("Procurando…");
     const lido = await procurar().catch((e) => ({ nova: null, erro: String(e) }));
-    setDito(lido?.erro ? `Não deu para procurar. ${lido.erro}` : lido?.nova ? `A ${lido.nova} está pronta: o botão está na barra de baixo.` : "Este é o mais novo.");
+    setDito(lido?.erro ? `Não deu para procurar. ${lido.erro}` : lido?.nova ? `A ${lido.nova} está pronta.` : "Este é o mais novo.");
     setProcurando(false);
   }
   return (
-    <div className="versao">
-      <Botao nome="Procurar atualização" de="Dux" preso={procurando} aoClicar={pedir} />
+    <>
+      {versoes && <p>Versão {versoes.atual}</p>}
+      <p className="menor">O Dux procura sozinho a cada 6 horas. Ao atualizar, ele fecha e abre de novo, e os agentes continuam.</p>
+      <div className="botoes">
+        <Botao nome="Procurar atualização" de="Dux" preso={procurando} aoClicar={pedir} />
+        <BotaoAtualizar {...atualizacao} />
+      </div>
       <p aria-live="polite">{dito}</p>
-    </div>
+      {/* Quem a lê em voz alta é a barra de baixo. */}
+      {falha && <p>{falha}</p>}
+    </>
   );
 }

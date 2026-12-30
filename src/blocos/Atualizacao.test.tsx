@@ -8,6 +8,7 @@ const abrir = async (procurar: unknown, mais = {}) => {
   await act(async () => { render(<App />); });
   return nucleo;
 };
+const abrirConfiguracoes = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Configurações" })[0]); });
 const clicar = (nome: RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name: nome, hidden: true })); });
 
 afterEach(() => vi.useRealTimers());
@@ -29,11 +30,12 @@ test("a atualização que falha diz o motivo, e dá para tentar de novo", async 
   expect(nucleo.de("atualizar")).toHaveLength(2);
 });
 
-test("em dia, ou sem internet ao abrir, nada aparece na barra além da versão; quem procura pelo menu tem resposta", async () => {
+test("em dia, ou sem internet ao abrir, nada aparece na barra além da versão; quem procura em Configurações tem resposta", async () => {
   const nucleo = await abrir({ atual: "0.1.0", nova: null, erro: "sem rede" });
   expect(screen.queryByRole("button", { name: /Atualizar para/ })).toBeNull();
   expect(screen.queryByText(/sem rede/)).toBeNull();
   expect(screen.getByText("Dux 0.1.0")).toBeTruthy();
+  await abrirConfiguracoes();
   await clicar(/^Procurar atualização/);
   expect(screen.getByText(/Não deu para procurar.*sem rede/)).toBeTruthy();
   nucleo.respostas.procurar_atualizacao = { atual: "0.1.0", nova: null, erro: null };
@@ -50,10 +52,11 @@ test("procura de novo a cada 6 horas, e uma falha não esconde a versão já ach
   expect(screen.getByRole("button", { name: /^Atualizar para 0\.2\.0/ })).toBeTruthy();
 });
 
-test("quem procura pelo menu e acha uma fica sabendo onde está o botão", async () => {
+test("quem procura e acha uma tem o botão ali e na barra de baixo", async () => {
   const nucleo = await abrir({ atual: "0.1.0", nova: null, erro: null });
   nucleo.respostas.procurar_atualizacao = { atual: "0.1.0", nova: "0.2.0", erro: null };
+  await abrirConfiguracoes();
   await clicar(/^Procurar atualização/);
-  expect(screen.getByText("A 0.2.0 está pronta: o botão está na barra de baixo.")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Atualizar para 0\.2\.0/ }).closest("footer")).toBeTruthy();
+  expect(screen.getByText("A 0.2.0 está pronta.")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /^Atualizar para 0\.2\.0/ }).map((b) => !!b.closest("footer"))).toEqual([false, true]);
 });

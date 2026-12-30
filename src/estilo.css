@@ -73,7 +73,7 @@
 :root[data-tema="claro"] { color-scheme: light; }
 :root[data-tema="escuro"] { color-scheme: dark; }
 
-/* Sem o `:root`: no bloco Aparência, a amostra de cada opção usa o mesmo atributo. */
+/* Sem o `:root`: em Aparência, a amostra de cada opção usa o mesmo atributo. */
 :root, [data-destaque="laranja"] { --destaque: #fd5d01; --destaque-no-claro: #b23f00; --destaque-no-escuro: #ff8a47; }
 [data-destaque="azul"] { --destaque: #4a84f5; --destaque-no-claro: #1f55cc; --destaque-no-escuro: #82aaff; }
 [data-destaque="verde"] { --destaque: #0e9e8c; --destaque-no-claro: #0a7467; --destaque-no-escuro: #3cc4b1; }

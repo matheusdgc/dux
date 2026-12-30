@@ -71,7 +71,7 @@ const marcados = () => menu().getAllByRole("button").filter((b) => b.getAttribut
 
 test("sem ninguém esperando nem nada novo, os itens são só os nomes", async () => {
   await montar({ terminais: [] });
-  for (const nome of ["Central", "Esperando você", "Times", "Mapa", "Blocos", "Aparência"]) expect(botao(nome)).toBeTruthy();
+  for (const nome of ["Central", "Esperando você", "Times", "Mapa", "Blocos", "Configurações"]) expect(botao(nome)).toBeTruthy();
   expect(times()).toEqual([]);
 });
 
@@ -304,7 +304,7 @@ test("recolher deixa os ícones e as letras, com o nome de cada um, fica guardad
   expect(screen.getByRole("navigation", { name: "Menu" }).hasAttribute("data-faixa")).toBe(true);
   expect(menu().queryByRole("searchbox")).toBeNull();
   // Sem os títulos não haveria como abrir um grupo: na faixa, tudo aparece.
-  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Todas", "Central", "Esperando você", "Times", "Mapa", "Novo líder", "loja (CTO), esperando você", "Limites", "Blocos", "Aparência"]);
+  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Todas", "Central", "Esperando você", "Times", "Mapa", "Novo líder", "loja (CTO), esperando você", "Limites", "Blocos", "Configurações"]);
   await clicar("Limites");
   expect(abas()).toContain("Limites");
   await comTeclado("Abrir o menu");
@@ -333,7 +333,7 @@ test("Foco, recolhido e os grupos fechados voltam ao abrir, e \"Voltar ao inicia
   const meu = { menuFoco: true, menuRecolhido: true, menuFechados: ["times" as const] };
   const nucleo = await montar({ terminais: [cto, cmo], aparencia: normalizar(JSON.parse(JSON.stringify({ ...INICIAL, tema: "escuro", ...meu }))) });
   expect(times()).toEqual(["padaria, CMO, trabalhando"]);
-  await clicar("Aparência");
+  await clicar("Configurações");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Voltar ao inicial/ })); });
   await clicar("Abrir o menu");
   expect(salvas(nucleo)).toEqual([{ ...INICIAL, ...meu }, { ...INICIAL, ...meu, menuRecolhido: false }]);
@@ -393,15 +393,15 @@ test("Mapa vem depois de Times, sem contagem, e abre o bloco", async () => {
 test("os blocos à vista ficam marcados", async () => {
   await montar();
   expect(marcados()).toEqual(["Central"]);
-  await clicar("Aparência");
-  expect(marcados()).toEqual(["Central", "Aparência"]);
+  await clicar("Configurações");
+  expect(marcados()).toEqual(["Central", "Configurações"]);
   // Atrás dela estavam o Mapa e Times.
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Central" })); });
-  expect(marcados()).toEqual(["Mapa", "Aparência"]);
+  expect(marcados()).toEqual(["Mapa", "Configurações"]);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Mapa" })); });
-  expect(marcados()).toEqual(["Times", "Aparência"]);
+  expect(marcados()).toEqual(["Times", "Configurações"]);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Fechar Times" })); });
-  expect(marcados()).toEqual(["Aparência"]);
+  expect(marcados()).toEqual(["Configurações"]);
 });
 
 test("Limites: uma linha por modelo, sem barra, uma frase quando não deu para ler, e o botão que abre o bloco", async () => {
@@ -430,7 +430,7 @@ test("uma falha nos itens não leva junto o menu Blocos nem a janela", async () 
   await montar();
   expect(menu().getByRole("alert").textContent).toContain("dado estranho");
   expect(botao("Blocos")).toBeTruthy();
-  expect(botao("Aparência")).toBeTruthy();
+  expect(botao("Configurações")).toBeTruthy();
 });
 
 test("um time montado e sem líder fica no fim da árvore, com Abrir CTO; o Foco e a faixa não o oferecem", async () => {

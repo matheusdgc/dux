@@ -8,7 +8,7 @@ export const BLOCOS = {
   times: "Times",
   mapa: "Mapa",
   limites: "Limites",
-  aparencia: "Aparência",
+  configuracoes: "Configurações",
   relatorio: "Relatório",
   terminal: "Terminal",
 } as const;
@@ -18,7 +18,7 @@ export type TipoBloco = keyof typeof BLOCOS;
 export const tituloDoTerminal = (nome: string) => `${BLOCOS.terminal}: ${nome}`;
 
 /** Os blocos de que só existe um, na ordem do menu. O id do painel é o próprio tipo. */
-export const UNICOS = ["central", "esperando", "times", "mapa", "limites", "aparencia"] as const;
+export const UNICOS = ["central", "esperando", "times", "mapa", "limites", "configuracoes"] as const;
 
 /** Quem um bloco de terminal mostra: o endereço sozinho pode passar a ser de outro agente. */
 export interface AlvoTerminal {
@@ -63,13 +63,25 @@ export function arranjoInicial(): SerializedDockview {
   };
 }
 
+/** Até a 0.6.0, Configurações era o bloco Aparência: num arranjo de antes, ele abre no lugar dela, do mesmo tamanho. */
+export function semAparencia(salvo: unknown): unknown {
+  if (!(salvo as Partial<SerializedDockview> | null)?.panels?.aparencia) return salvo;
+  const id = "configuracoes", novo = (antes: unknown) => (antes === "aparencia" ? id : antes);
+  // Os `views` e o `activeView` de cada grupo, também dos soltos numa janela, são os ids dos painéis.
+  const lido = JSON.parse(JSON.stringify(salvo), (chave, valor) => (chave === "views" && Array.isArray(valor) ? valor.map(novo) : chave === "activeView" ? novo(valor) : valor));
+  const panels = Object.entries<object>(lido.panels).map(([de, painel]) => (de === "aparencia" ? [id, { ...painel, id, contentComponent: id, title: BLOCOS[id] }] : [de, painel]));
+  return { ...lido, panels: Object.fromEntries(panels) };
+}
+
 /** Quanto da largura toma uma coluna que se abre ao lado do `CENTRO`. */
 const COLUNA = 0.35;
+/** A de Configurações: na janela de sempre, a lista das seções cabe ao lado delas. */
+const COLUNA_LARGA = 0.6;
 
-/** Cada um volta para o lado dele. Relatórios, terminais e a aparência dividem a coluna da direita, para não cobrir as listas. */
+/** Cada um volta para o lado dele. Relatórios, terminais e Configurações dividem a coluna da direita, para não cobrir as listas. */
 function lugar(api: DockviewApi, tipo: TipoBloco): AddPanelPositionOptions {
   const [esperando, limites] = [api.getPanel("esperando"), api.getPanel("limites")];
-  const vizinho = api.panels.find(({ id }) => id === "aparencia" || id.startsWith("relatorio:") || id.startsWith("terminal:"));
+  const vizinho = api.panels.find(({ id }) => id === "configuracoes" || id.startsWith("relatorio:") || id.startsWith("terminal:"));
   // O arranjo inicial já foi uma pilha, com ele no alto.
   const times = api.getPanel("times"), pilha = api.toJSON().grid.orientation === Orientation.VERTICAL;
   if (tipo === "esperando" && times && pilha) return { referencePanel: times, direction: "above" };
@@ -98,7 +110,7 @@ export function abrir(
   const position = lugar(api, tipo);
   // Num grupo que já existe, a largura é a que a pessoa deixou.
   const nova = !("referencePanel" in position) && !doCentro(tipo);
-  return api.addPanel({ id, component: tipo, title, params, position, initialWidth: nova ? api.width * COLUNA : undefined });
+  return api.addPanel({ id, component: tipo, title, params, position, initialWidth: nova ? api.width * (tipo === "configuracoes" ? COLUNA_LARGA : COLUNA) : undefined });
 }
 
 const PONTAS = { left: "esquerda", right: "direita" } as const;
