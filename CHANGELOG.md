@@ -2,6 +2,17 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.7.1
+
+30/12/2026. Mude quando um modelo pergunta antes de ser usado, e guarde as tarefas que já acabaram, sem sair do Dux.
+
+- **A pausa de cada modelo,** em Limites. Cada um diz a partir de quanto do limite o Herdr pergunta antes de usá-lo, como "80% nas 5 h, 80% na semana". **Mudar** troca as porcentagens, ou desliga a pergunta, com **Desfazer**. Vale a partir da próxima tarefa, para todas as organizações deste computador.
+- **Arquivar,** no fim de uma tarefa em Times, tira ela da lista. Nada é apagado, e **Desfazer** traz de volta. Com alguém trabalhando nela, o Dux não arquiva e diz quem é.
+- **Arquivadas,** no fim da lista de Times, mostra as guardadas. **Restaurar** devolve a tarefa inteira.
+- **Descer** e **Tirar,** na fila de modelos de um papel, no Mapa. Antes só dava para subir e acrescentar.
+- **Repetir uma escolha.** Se várias tarefas param pelo mesmo motivo e você escolhe um modelo para uma, o Dux oferece **Fazer o mesmo** nas outras. Antes de confirmar, você vê o que acontece em cada uma.
+- **Nada do Herdr é pisado.** Se a pausa, a fila ou a tarefa mudou no painel do Herdr enquanto você decidia, o Dux não grava por cima: ele avisa e mostra como está agora.
+
 ## 0.7.0
 
 30/12/2026. Separe os times pessoais dos da empresa, e veja o time inteiro de uma vez.

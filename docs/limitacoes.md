@@ -74,17 +74,30 @@
 
 ## Nos limites
 
+- A pausa só existe para o Claude, o Antigravity e o Codex. Os outros modelos não têm **Mudar**.
+- Ela não para ninguém: faz o Herdr perguntar antes de abrir a próxima tarefa com aquele modelo. Quem já trabalha continua, e não há um "pausar agora".
+- Fechar o bloco no meio de uma gravação esconde o resultado, tenha dado certo ou não. Abra Limites de novo para ver o número que ficou.
+- Com um Dux Herdr antigo, que não tem as pausas, Limites diz que o script "falhou (código 64)". Atualize o Dux Herdr. O uso de cada modelo continua aparecendo.
 - O script do Herdr que grava as pausas não tem trava. Se você mudar uma pausa no Dux e outra no painel do Herdr no mesmo instante, vale a última gravação. A tela relê logo depois e mostra a que ficou.
 
 ## Ao arquivar uma tarefa
 
+- Só as 20 arquivadas mais novas aparecem, somando todos os projetos. As outras continuam em `.herdr/runs/_arquivo`, na pasta do projeto.
+- Se uma tarefa tem várias rodadas e um programa segura os arquivos delas, trazer tudo de volta ao lugar pode passar de 5 segundos. A tela diz que o disco não respondeu, mas a volta termina: confira a lista.
+- Fechar Times no meio de uma gravação esconde o resultado e o "Desfazer". A tarefa está em Arquivadas, ou continua na lista.
 - Um papel que está sendo chamado naquele exato segundo não é visto, porque o Herdr ainda não gravou a tarefa dele no disco. Isso também vale ao arquivar pelo Herdr.
 - Um papel que foi chamado e não entregou impede de arquivar por até 12 horas, enquanto o líder que o chamou estiver aberto. Depois disso, ou sem esse líder, a tarefa conta como largada.
 - Se você responder a uma pergunta de modelo mais de 12 horas depois de a tarefa ser chamada, ou com o líder dela fechado, espere o terminal abrir antes de arquivar: nesses segundos o Dux não vê que alguém vai trabalhar nela.
 - Uma tarefa esperando o limite voltar, de um papel que fechou no meio, impede de arquivar por até 8 dias depois da pergunta.
 
+## Ao repetir uma escolha de modelo
+
+- **Fazer o mesmo**, nas tarefas que esperam um modelo, não tem "Desfazer": o Herdr abre o agente logo depois. Por isso o Dux mostra antes o que faz em cada uma.
+- Com o bloco Times estreito, em que a lista e a tarefa se revezam, a oferta só aparece ao voltar para a lista.
+
 ## No resto do app
 
+- O Codex não avisa quando faz uma pergunta de múltipla escolha no modo Plan: ele continua como "trabalhando". Essa pergunta só se vê no terminal dele.
 - Com três blocos lado a lado numa janela de 640 px e a letra "Muito maior", os títulos de Times quebram no meio da palavra.
 - No menu recolhido, um time que espera você não tem marca própria: veja o número em "Esperando você".
 - A cor de um projeto segue a ordem da lista. Tirar um projeto muda a cor dos que vieram depois dele.

@@ -34,3 +34,9 @@ Os testes com o `hc` e os scripts de verdade ficam de fora do comando acima. Ele
 ```sh
 cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
 ```
+
+Dois deles conferem a pausa e o arquivo de tarefas contra o `herdr-uso` e o `herdr-runs`. Usam uma cópia de cada script numa pasta temporária, com as pastas de dados trocadas por ela: não abrem terminais nem leem ou gravam os seus dados.
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored copia_do_script
+```
