@@ -5,7 +5,7 @@ import { ha, quando } from "../regras/datas";
 import { norm, roleLabel } from "../regras/painel";
 import { grupoDe, semCodigo, situacaoDaTarefa, vivoDe, type CartaoPedido as Cartao, type ParteDoLider } from "../regras/pedidos";
 import { corrido, retornos } from "../regras/retornos";
-import { nomeDoRun } from "../regras/times";
+import { dicaDoRun, nomeDoRun } from "../regras/times";
 import type { ItemEspera } from "../regras/espera";
 import { faltaResumo, vivosDoRun } from "../regras/tarefas";
 import { motivoSemAgente } from "../regras/volta";
@@ -67,7 +67,7 @@ function Tarefa({ run, chave, time, lider, acima, dito, abre, sozinha }: {
     <div className="tarefa-do-pedido">
       <div className="alto">
         <span className="lugar-do-icone"><IconeDoEstado estado={estado} /></span>
-        <h4>{abre ? <button type="button" aria-expanded={aberta} onClick={() => abrirCartao(chave, !aberta)}>{nome}</button> : nome}</h4>
+        <h4>{abre ? <button type="button" aria-expanded={aberta} title={dicaDoRun(run)} onClick={() => abrirCartao(chave, !aberta)}>{nome}</button> : nome}</h4>
         {estado !== acima && <Estado texto={estado} />}
       </div>
       <Fases run={run} />

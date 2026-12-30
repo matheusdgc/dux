@@ -232,6 +232,26 @@
   font-weight: var(--peso-forte);
 }
 
+/* A sigla da tarefa: parece o título que é, e copia. */
+.bloco .detalhe :is(h2, h3) > .sigla {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  padding: 0;
+  text-align: start;
+}
+
+.bloco .detalhe :is(h2, h3) > .sigla:hover {
+  text-decoration: underline;
+}
+
+.detalhe :is(h2, h3) > [role="status"]:not(:empty) {
+  margin-inline-start: var(--e1);
+}
+
 .detalhe > .corpo > h2 + p {
   margin-bottom: var(--e3);
 }

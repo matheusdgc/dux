@@ -488,7 +488,9 @@ impl Pedidos {
                     && let Some(texto) = resumo["texto"].as_str()
                     && let Some(em) = resumo["em"].as_f64()
                 {
-                    let titulo = run["objetivo"].as_str().or(run["run"].as_str());
+                    let titulo = ["sigla", "objetivo", "run"]
+                        .iter()
+                        .find_map(|c| run[*c].as_str());
                     let copia = CopiaDeResumo {
                         codigo: destino.codigo.clone(),
                         titulo: titulo.unwrap_or_default().to_owned(),
@@ -1573,7 +1575,7 @@ mod tests {
         let pasta = Pasta::nova();
         let (mut caixa, id, _) = com_projeto(&pasta);
         let run = |dir: &str, pedidos: Value, texto: &str| {
-            json!({"run": "vitrine", "dir": dir, "objetivo": "Trocar a vitrine", "pedidos": pedidos,
+            json!({"run": "vitrine", "dir": dir, "sigla": "vitrine-R01-251217", "objetivo": "Trocar a vitrine", "pedidos": pedidos,
                 "resumo": {"arquivo": "r", "texto": texto, "em": 1766000000.5}})
         };
         let runs = json!([
@@ -1586,7 +1588,7 @@ mod tests {
             7,
         ]);
         assert_eq!(ler_e_anotar(&mut caixa, &runs), 1);
-        let esperado = json!({"C:/r/vitrine": {"codigo": id, "titulo": "Trocar a vitrine",
+        let esperado = json!({"C:/r/vitrine": {"codigo": id, "titulo": "vitrine-R01-251217",
             "texto": "Pronto.", "em": 1766000000.5}});
         assert_eq!(na_tela(&caixa.para_a_tela(), &id)["resumos"], esperado);
         assert_eq!(ler_e_anotar(&mut caixa, &runs), 0);

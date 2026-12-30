@@ -86,8 +86,8 @@ function Papel({ nome, estado, linhas, time, doTime, modelos }: Omit<PapelNoMapa
           return (
             <li key={`${l.cartao} ${l.terminal?.address} ${l.texto}`} data-estado={l.estado}>
               {l.cartao
-                ? <button type="button" data-quieto aria-label={veEm} title={veEm} onClick={() => irALinha(l.cartao!)}><span className="cortado">{l.texto}</span></button>
-                : l.texto !== nome && <p><span className="cortado" title={l.texto}>{l.texto}</span></p>}
+                ? <button type="button" data-quieto aria-label={veEm} title={l.dica ? `${veEm}\n${l.dica}` : veEm} onClick={() => irALinha(l.cartao!)}><span className="cortado">{l.texto}</span></button>
+                : l.texto !== nome && <p><span className="cortado" title={l.dica ?? l.texto}>{l.texto}</span></p>}
               <p className="menor"><Situacao {...l} /></p>
             </li>
           );

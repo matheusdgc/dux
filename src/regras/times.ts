@@ -79,7 +79,9 @@ const timeEspera = ({ lider, cartoes }: Pick<Time, "lider" | "cartoes">, esperan
   cartoes.some((c) => c.situacao.estado === "Esperando você") || (!!lider && estadoVivo(lider, esperando) === "esperando você");
 
 /** O nome de uma tarefa na tela. */
-export const nomeDoRun = (r: Run) => r.objetivo ?? r.run;
+export const nomeDoRun = (r: Run) => r.sigla ?? r.objetivo ?? r.run;
+/** O que o mouse em cima do nome diz: a sigla sozinha não conta o que a tarefa entrega. */
+export const dicaDoRun = (r: Run) => [nomeDoRun(r), r.sigla && (r.descricao ?? r.objetivo)].filter(Boolean).join("\n");
 
 /** O run de uma tarefa que está segurada, que só diz `<run>-<papel>`. Nada se dois projetos têm, ou podem ter, uma com este nome. */
 export function runDaSegurada(terminal: string, runs: Run[]): Run | undefined {
