@@ -105,7 +105,7 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 
 - **Estado de um time:** esperando você, depois o da volta do líder, depois trabalhando (ele ou uma tarefa), depois parado. O que foi deixado para depois não conta como espera. Vale onde as tarefas não estão à vista: no Mapa e num time fechado na árvore. Na linha do líder, com as tarefas dele logo abaixo, o estado é só o dele.
 - **Modelo:** com o nome que Limites mostra, em `--t-detalhe` e `--tinta-2`, sem marca nem ícone. De quem está aberto; de quem já entregou, o que ficou registrado; sem registro, nada. O do líder é o do agente que roda no terminal dele, dito por ele mesmo ou pelo programa; se não dá para saber qual, nada.
-- **Dois projetos com o mesmo nome** levam a pasta de cima: "site, em clienteB". No menu, esse nome quebra a linha em vez de ser cortado.
+- **Dois projetos com o mesmo nome** levam a pasta de cima: "site, em clienteB". No menu, esse nome quebra a linha em vez de ser cortado. Onde o nome quebra a linha, no menu e em Times, as palavras ficam inteiras: sem lugar, "espera você" e depois o modelo vão para a linha de baixo.
 - **Lendo:** "Lendo…". **Não leu:** o que houve, e onde tentar de novo. **Sem conexão:** o estado é o último que se sabia, e a tela diz isso.
 - **"Trazer de volta"** é só de líder. Um pedido adiado volta com "Voltar para a lista".
 

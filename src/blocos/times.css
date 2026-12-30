@@ -186,6 +186,15 @@
   background: var(--menu);
 }
 
+/* Num bloco estreito, "espera você" vai para a linha de baixo: ao lado, só ele caberia, e o nome sumiria. */
+.linha-do-time .uma-linha:has(> .quem-e > .estado) {
+  height: auto;
+}
+
+.linha-do-time .uma-linha > .quem-e {
+  flex-wrap: wrap;
+}
+
 .linha-do-time .texto {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -305,7 +305,7 @@
 }
 
 /* A pasta de cima, no fim do nome, é o que separa dois projetos iguais: cortada, não serviria. */
-.arvore [data-inteiro] .texto {
+.arvore > li > .ramo [data-inteiro] .texto {
   display: block;
   white-space: normal;
 }

@@ -203,8 +203,14 @@ p.nao-voltou:empty {
   overflow: hidden;
 }
 
-.uma-linha:is([data-fica], [data-inteiro]) {
+.uma-linha[data-fica] {
   flex-wrap: nowrap;
+}
+
+/* O nome fica com as palavras inteiras: sem lugar, "espera você" e o modelo vão para as linhas de baixo. */
+.uma-linha[data-inteiro],
+.uma-linha[data-inteiro] > .quem-e {
+  flex-wrap: wrap;
 }
 
 .uma-linha[data-inteiro] {
@@ -237,6 +243,12 @@ p.nao-voltou:empty {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.uma-linha[data-inteiro] > .com-que {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: normal;
 }
 
 .uma-linha[data-fica] > .quem-e {
