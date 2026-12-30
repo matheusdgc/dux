@@ -4,6 +4,7 @@ pub mod estado;
 pub mod fila;
 pub mod modelos;
 pub mod observador;
+pub mod organizacoes;
 pub mod papeis;
 pub mod pedidos;
 pub mod projetos;

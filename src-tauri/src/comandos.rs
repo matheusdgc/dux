@@ -19,9 +19,10 @@ use tokio::time::sleep;
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
 use crate::dados::fila::{self, Mudanca};
 use crate::dados::modelos::{self, Conferidos};
+use crate::dados::organizacoes::{self, Organizacoes};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
 use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
-use crate::dados::projetos::{devolver, norm};
+use crate::dados::projetos::devolver;
 use crate::dados::scripts::{self, Escolha};
 use crate::dados::{agora, agora_ms, pasta_core};
 use crate::hc::ligacao::{Pedido, Resposta};
@@ -378,27 +379,22 @@ pub async fn equipes(guarda: State<'_, Guarda>) -> Result<Vec<Equipe>, String> {
 }
 
 /// A janela do sistema para escolher uma pasta, que entra nos projetos conhecidos. `None` se a pessoa desistiu.
+/// `organizacao`: a de uma pasta nova. Sem ela, ou com uma que não existe, é Pessoal; uma conhecida fica onde está.
 #[tauri::command]
 pub async fn escolher_pasta(
     app: AppHandle,
     janela: WebviewWindow,
     painel: State<'_, Painel>,
     guarda: State<'_, Guarda>,
+    organizacao: Option<String>,
 ) -> Result<Option<String>, String> {
     let (escolheu, escolhida) = oneshot::channel();
     let dialogo = app.dialog().file().set_parent(&janela);
     let dialogo = dialogo.set_title("Escolha a pasta do projeto");
     dialogo.pick_folder(|pasta| _ = escolheu.send(pasta));
-    let Some(pasta) = escolhida.await.ok().flatten() else {
-        return Ok(None);
-    };
-    let pasta = pasta.into_path().map_err(|e| e.to_string())?;
-    let sem_texto = |_| "O Dux não consegue usar uma pasta com este nome.";
-    let pasta = pasta.into_os_string().into_string().map_err(sem_texto)?;
-    painel.mudar_projetos(&guarda, &emissor(&app), |e| devolver(e, &pasta))?;
-    // Ela pode já estar na lista escrita de outro jeito, e é por esse que a tela a acha.
-    let mut projetos = guarda.estado().projetos.into_iter();
-    Ok(projetos.find(|p| norm(p) == norm(&pasta)))
+    let escolhida = escolhida.await.ok().flatten().map(|p| p.into_path());
+    let escolhida = escolhida.transpose().map_err(|e| e.to_string())?;
+    painel.conhecer_pasta(&guarda, &emissor(&app), escolhida, organizacao.as_deref())
 }
 
 /// Abre um líder: a tela só chama a partir de um clique. Leva até uns 100 s, mais a espera pelo clique anterior.
@@ -433,6 +429,68 @@ pub async fn devolver_projeto(
     pasta: String,
 ) -> Result<(), String> {
     painel.mudar_projetos(&guarda, &emissor(&app), |e| devolver(e, &pasta))
+}
+
+/// Devolve o id da nova.
+#[tauri::command]
+pub async fn criar_organizacao(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    nome: String,
+) -> Result<String, String> {
+    painel.mudar_organizacoes(&guarda, &emissor(&app), |o| organizacoes::criar(o, &nome))
+}
+
+/// O nome e a `cor`, de 0 a 7.
+#[tauri::command]
+pub async fn mudar_organizacao(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    id: String,
+    nome: String,
+    cor: u8,
+) -> Result<(), String> {
+    let mudar = |o: &mut Organizacoes| organizacoes::mudar(o, &id, &nome, cor);
+    painel.mudar_organizacoes(&guarda, &emissor(&app), mudar)
+}
+
+/// Só uma sem projetos na lista, e nunca Pessoal.
+#[tauri::command]
+pub async fn apagar_organizacao(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    id: String,
+) -> Result<(), String> {
+    painel.apagar_organizacao(&guarda, &emissor(&app), &id)
+}
+
+/// A que a tela mostra. Sem `id`, ou com um que não existe, são todas.
+#[tauri::command]
+pub async fn escolher_organizacao(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    id: Option<String>,
+) -> Result<(), String> {
+    painel.mudar_organizacoes(&guarda, &emissor(&app), |o| {
+        organizacoes::escolher(o, id.clone());
+        Ok(())
+    })
+}
+
+/// Leva o projeto, e o que há dentro dele, para a organização `id`. Só sem líder vivo.
+#[tauri::command]
+pub async fn mover_projeto(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    pasta: String,
+    id: String,
+) -> Result<(), String> {
+    painel.mover_projeto(&guarda, &emissor(&app), &pasta, &id)
 }
 
 /// Um pedido novo aos líderes marcados: a tela só chama a partir de um clique ou Enter. Devolve o `id`

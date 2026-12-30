@@ -37,6 +37,12 @@ pub fn semear(estado: &mut EstadoDux, doc_herdr_app: &Value) {
     }
 }
 
+/// Se `p` é a `pasta` ou está dentro dela, as duas por `norm`.
+pub fn dentro(p: &str, pasta: &str) -> bool {
+    let resto = p.strip_prefix(pasta);
+    resto.is_some_and(|r| r.is_empty() || r.starts_with('/'))
+}
+
 /// Se `p`, por `norm`, é uma subpasta direta de `pasta`, onde ficam as frentes dela.
 fn e_subpasta(p: &str, pasta: &str) -> bool {
     p.rsplit_once('/').is_some_and(|(acima, _)| acima == pasta)
@@ -111,11 +117,19 @@ pub fn projeto_de(t: &Terminal) -> &str {
 /// decide igual (`podeTirar`).
 pub fn tem_lider(terminais: &[Terminal], pasta: &str) -> bool {
     let chave = norm(pasta);
-    let mut lideres = terminais.iter().filter(|t| t.state == "live" && e_lider(t));
-    lideres.any(|t| {
-        let dele = norm(projeto_de(t));
-        dele == chave || e_subpasta(&dele, &chave)
-    })
+    lideres_vivos(terminais).any(|dele| dele == chave || e_subpasta(&dele, &chave))
+}
+
+/// Como o `tem_lider`, em qualquer profundidade.
+pub fn lider_dentro(terminais: &[Terminal], pasta: &str) -> bool {
+    let chave = norm(pasta);
+    lideres_vivos(terminais).any(|dele| dentro(&dele, &chave))
+}
+
+/// O projeto de cada líder vivo, por `norm`.
+fn lideres_vivos(terminais: &[Terminal]) -> impl Iterator<Item = String> {
+    let lideres = terminais.iter().filter(|t| t.state == "live" && e_lider(t));
+    lideres.map(|t| norm(projeto_de(t)))
 }
 
 /// Acrescenta os projetos dos terminais vivos. Um que a pessoa tirou da lista só volta com um líder

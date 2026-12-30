@@ -10,10 +10,11 @@ use tokio::sync::{Notify, watch};
 use crate::comandos::Guarda;
 use crate::dados::estado::EstadoDux;
 use crate::dados::observador::observar_pasta;
+use crate::dados::organizacoes::{Organizacoes, apagar, mover, registrar_nova};
 use crate::dados::pedidos::{
     AProcurar, Caixa, Leituras, Lidas, Pedidos, Saida, ler_respostas, so_do_disco,
 };
-use crate::dados::projetos::{juntar, semear, tem_lider, tirar};
+use crate::dados::projetos::{devolver, juntar, lider_dentro, norm, semear, tem_lider, tirar};
 use crate::dados::{scripts, seguir_limites, seguir_tarefas};
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
 use crate::hc::terminais::{Novidade, Terminal, vigiar};
@@ -31,6 +32,8 @@ pub struct EstadoAtual {
     pub tirados: Value,
     /// As pastas da lista do Dux, na ordem em que ele as conheceu.
     pub projetos: Value,
+    /// As organizações, de qual é cada projeto e a escolhida: ver `Organizacoes`.
+    pub organizacoes: Value,
     /// Os pedidos da pessoa aos líderes: `{lista, rascunho, erro}`.
     pub pedidos: Value,
     /// Os líderes que voltam depois de o núcleo ligar: ver `Volta`.
@@ -130,21 +133,39 @@ impl Painel {
         self.publicar("dux://tarefas", valor, |a| &mut a.tarefas, emitir);
     }
 
-    /// Muda os projetos, conhecidos e tirados. Só grava e só avisa se algo mudou.
+    /// Muda os projetos, conhecidos e tirados, e as organizações. Só grava e só avisa se algo mudou.
     pub fn mudar_projetos(
         &self,
         guarda: &Guarda,
         emitir: &impl Fn(&str, &Value),
         mudar: impl Fn(&mut EstadoDux),
     ) -> Result<(), String> {
+        self.tentar_mudar(guarda, emitir, |e| {
+            mudar(e);
+            Ok(())
+        })
+    }
+
+    /// Como o `mudar_projetos`, para o que pode ser recusado: com erro, nada muda.
+    fn tentar_mudar<T>(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        mudar: impl Fn(&mut EstadoDux) -> Result<T, String>,
+    ) -> Result<T, String> {
         let _vez = self.mudando.lock().unwrap();
         let antes = guarda.estado();
         let mut depois = antes.clone();
-        mudar(&mut depois);
-        if (&antes.projetos, &antes.tirados) == (&depois.projetos, &depois.tirados) {
-            return Ok(());
+        let fim = mudar(&mut depois)?;
+        let mudou_orgs = antes.organizacoes != depois.organizacoes;
+        if !mudou_orgs && (&antes.projetos, &antes.tirados) == (&depois.projetos, &depois.tirados) {
+            return Ok(fim);
         }
-        let salvou = guarda.alterar(mudar);
+        let salvou = guarda.alterar(|e| _ = mudar(e));
+        // Antes dos projetos: um novo apareceria um instante em Pessoal.
+        if mudou_orgs {
+            self.publicar_organizacoes(json!(depois.organizacoes), emitir);
+        }
         if antes.projetos != depois.projetos {
             self.publicar_projetos(json!(depois.projetos), emitir);
         }
@@ -156,7 +177,7 @@ impl Painel {
         if antes.tirados != depois.tirados {
             self.publicar_tirados(json!(depois.tirados), emitir);
         }
-        salvou
+        salvou.map(|()| fim)
     }
 
     /// O "Tirar da lista". Recusa com um líder vivo, mesmo que a tela ainda não saiba dele.
@@ -171,6 +192,68 @@ impl Painel {
             return Err("Há um líder aberto neste projeto ou numa frente dele. Feche-o antes de tirar o projeto da lista.".into());
         }
         self.mudar_projetos(guarda, emitir, |e| tirar(e, pasta, agora_ms))
+    }
+
+    /// A pasta que a pessoa escolheu entra nos projetos conhecidos e, se é nova, na `organizacao`. Devolve como ela está
+    /// escrita na lista, ou `None` se a pessoa desistiu.
+    pub fn conhecer_pasta(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        escolhida: Option<PathBuf>,
+        organizacao: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        let Some(pasta) = escolhida else {
+            return Ok(None);
+        };
+        let sem_texto = |_| "O Dux não consegue usar uma pasta com este nome.";
+        let pasta = pasta.into_os_string().into_string().map_err(sem_texto)?;
+        self.mudar_projetos(guarda, emitir, |e| {
+            registrar_nova(e, &pasta, organizacao);
+            devolver(e, &pasta);
+        })?;
+        // Ela pode já estar na lista escrita de outro jeito, e é por esse que a tela a acha.
+        let mut projetos = guarda.estado().projetos.into_iter();
+        Ok(projetos.find(|p| norm(p) == norm(&pasta)))
+    }
+
+    /// Cria, muda ou escolhe uma organização.
+    pub fn mudar_organizacoes<T>(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        mudar: impl Fn(&mut Organizacoes) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.tentar_mudar(guarda, emitir, |e| mudar(&mut e.organizacoes))
+    }
+
+    /// Recusa com um líder vivo no projeto ou em qualquer pasta dentro dele: `mover` leva todas.
+    pub fn mover_projeto(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        pasta: &str,
+        id: &str,
+    ) -> Result<(), String> {
+        if lider_dentro(&self.terminais.borrow(), pasta) {
+            return Err("Feche o líder deste projeto antes de mover.".into());
+        }
+        self.mudar_organizacoes(guarda, emitir, |o| mover(o, pasta, id))
+    }
+
+    /// Os projetos dela que a pessoa tirou da lista não impedem, porque a tela não os mostra: se voltarem, são de Pessoal.
+    pub fn apagar_organizacao(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        id: &str,
+    ) -> Result<(), String> {
+        self.tentar_mudar(guarda, emitir, |e| {
+            let (orgs, tirados) = (&mut e.organizacoes, &e.tirados);
+            orgs.projetos
+                .retain(|p, dela| dela != id || !tirados.contains_key(p));
+            apagar(orgs, id)
+        })
     }
 
     /// Se os líderes ainda podem estar voltando. Numa conexão nova ainda não se sabe, e conta que sim.
@@ -222,6 +305,10 @@ impl Painel {
 
     fn publicar_projetos(&self, projetos: Value, emitir: &impl Fn(&str, &Value)) {
         self.publicar("dux://projetos", projetos, |a| &mut a.projetos, emitir);
+    }
+
+    fn publicar_organizacoes(&self, orgs: Value, emitir: &impl Fn(&str, &Value)) {
+        self.publicar("dux://organizacoes", orgs, |a| &mut a.organizacoes, emitir);
     }
 
     fn publicar_tirados(&self, tirados: Value, emitir: &impl Fn(&str, &Value)) {
@@ -310,6 +397,7 @@ impl Painel {
         let ouvir_pastas = {
             let _vez = self.mudando.lock().unwrap();
             let estado = guarda.estado();
+            self.publicar_organizacoes(json!(estado.organizacoes), &emitir);
             self.publicar_projetos(json!(estado.projetos), &emitir);
             self.projetos.send_replace(estado.projetos);
             self.publicar_tirados(json!(estado.tirados), &emitir);
@@ -416,10 +504,11 @@ pub(crate) mod tests {
     use super::*;
     use crate::dados::agora_ms;
     use crate::dados::estado::salvar;
+    use crate::dados::organizacoes::{criar, escolher, mudar};
     use crate::dados::pedidos::Vivo;
     use crate::dados::pedidos::teste::{caixa, copia, lider, marcas, na_tela};
-    use crate::dados::projetos::{acrescentar, devolver, tirar};
-    use crate::dados::teste::{Pasta, gravar};
+    use crate::dados::projetos::acrescentar;
+    use crate::dados::teste::{Pasta, gravar, terminal};
     use crate::hc::ligacao::teste::{falso, registro};
     use crate::volta::teste::{chamadas, falso as falso_retomar, mandar};
 
@@ -894,6 +983,219 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         assert_eq!(gravado.tirados, BTreeMap::from([("c:/doca".into(), 6000)]));
     }
 
+    /// Um Dux com `loja` em Pessoal, `padaria` em Empresa e estes terminais. Cada passo devolve o que respondeu e os
+    /// eventos que saíram, já conferidos com o `atual`.
+    struct ComOrganizacoes {
+        painel: Painel,
+        guarda: Guarda,
+        eventos: RefCell<Vec<(String, Value)>>,
+        pasta: Pasta,
+    }
+
+    impl ComOrganizacoes {
+        fn com(terminais: Vec<Value>) -> ComOrganizacoes {
+            let pasta = Pasta::nova();
+            let projetos = ["C:/projetos/loja", "C:/projetos/padaria"];
+            let mut estado = EstadoDux {
+                projetos: projetos.map(str::to_owned).into(),
+                ..Default::default()
+            };
+            criar(&mut estado.organizacoes, "Empresa").unwrap();
+            mover(&mut estado.organizacoes, projetos[1], "empresa").unwrap();
+            salvar(&pasta.join("estado.json"), &estado).unwrap();
+            let painel = Painel::novo(Nucleo::do_sistema());
+            let terminais = terminais.into_iter().map(terminal);
+            painel.terminais.send_replace(terminais.collect());
+            ComOrganizacoes {
+                painel,
+                guarda: Guarda::abrir(pasta.join("estado.json")),
+                eventos: Default::default(),
+                pasta,
+            }
+        }
+
+        fn emitir(&self) -> impl Fn(&str, &Value) {
+            |evento, valor| {
+                let evento = evento.strip_prefix("dux://").unwrap();
+                assert_eq!(&json!(self.painel.atual())[evento], valor);
+                let visto = (evento.to_owned(), valor.clone());
+                self.eventos.borrow_mut().push(visto);
+            }
+        }
+
+        fn eventos(&self) -> Vec<String> {
+            self.eventos.take().into_iter().map(|(e, _)| e).collect()
+        }
+
+        /// O que está no disco, que é o mesmo da memória.
+        fn gravado(&self) -> EstadoDux {
+            let gravado = Guarda::abrir(self.pasta.join("estado.json")).estado();
+            assert_eq!(gravado, self.guarda.estado());
+            gravado
+        }
+
+        fn de(&self, pasta: &str) -> Option<String> {
+            self.gravado().organizacoes.projetos.get(pasta).cloned()
+        }
+
+        fn conhecer(&self, pasta: Option<&str>, org: Option<&str>) -> Option<String> {
+            let escolhida = pasta.map(PathBuf::from);
+            let conhecer = |org| {
+                self.painel
+                    .conhecer_pasta(&self.guarda, &self.emitir(), escolhida, org)
+            };
+            conhecer(org).unwrap()
+        }
+
+        fn mover(&self, pasta: &str, id: &str) -> Result<(), String> {
+            self.painel
+                .mover_projeto(&self.guarda, &self.emitir(), pasta, id)
+        }
+
+        fn apagar(&self, id: &str) -> Result<(), String> {
+            self.painel
+                .apagar_organizacao(&self.guarda, &self.emitir(), id)
+        }
+
+        fn mudar<T>(
+            &self,
+            f: impl Fn(&mut Organizacoes) -> Result<T, String>,
+        ) -> Result<T, String> {
+            self.painel
+                .mudar_organizacoes(&self.guarda, &self.emitir(), f)
+        }
+    }
+
+    #[test]
+    fn cada_mudanca_de_organizacao_grava_e_avisa_uma_vez() {
+        let dux = ComOrganizacoes::com(vec![]);
+        let antes = dux.gravado();
+        assert_eq!(dux.mudar(|o| criar(o, "Doca")).unwrap(), "doca");
+        assert_eq!(dux.eventos(), ["organizacoes"]);
+        dux.mudar(|o| mudar(o, "doca", "Horta", 7)).unwrap();
+        dux.mudar(|o| {
+            escolher(o, Some("doca".into()));
+            Ok(())
+        })
+        .unwrap();
+        let publicado = dux.eventos.borrow().last().unwrap().1.clone();
+        assert_eq!(
+            publicado,
+            json!({"lista": [{"id": "pessoal", "nome": "Pessoal", "cor": 0},
+                {"id": "empresa", "nome": "Empresa", "cor": 1}, {"id": "doca", "nome": "Horta", "cor": 7}],
+                "projetos": {"c:/projetos/padaria": "empresa"}, "na_tela": "doca"})
+        );
+        assert_eq!(dux.eventos().len(), 2);
+        assert_eq!(json!(dux.gravado().organizacoes), publicado);
+        // O que não muda nada, ou é recusado, não grava nem avisa.
+        dux.mudar(|o| mudar(o, "doca", "Horta", 7)).unwrap();
+        assert!(dux.mudar(|o| criar(o, "horta")).is_err());
+        assert!(dux.eventos().is_empty());
+        dux.apagar("doca").unwrap();
+        assert_eq!(dux.eventos(), ["organizacoes"]);
+        assert_eq!(dux.gravado(), antes);
+    }
+
+    #[test]
+    fn um_projeto_com_lider_aberto_nao_muda_de_organizacao() {
+        let lider =
+            |pasta: &str| json!({"address": pasta, "state": "live", "name": "cto-x", "cwd": pasta});
+        let dux = ComOrganizacoes::com(vec![
+            lider("C:\\Projetos\\Loja\\marketing"),
+            lider("C:/doca/a/b"),
+            lider("C:/projetos/padaria2"),
+            json!({"address": "t4", "state": "finished", "name": "cto-x", "cwd": "C:/projetos/padaria"}),
+            json!({"address": "t5", "state": "live", "name": "login-dev-claude", "cwd": "C:/projetos/padaria"}),
+        ]);
+        let antes = dux.gravado();
+        // Numa frente, e bem mais fundo.
+        for pasta in [
+            "C:/projetos/loja",
+            "c:\\projetos\\loja\\Marketing\\",
+            "C:/doca",
+            "C:/",
+        ] {
+            let erro = dux.mover(pasta, "empresa").unwrap_err();
+            assert_eq!(
+                erro, "Feche o líder deste projeto antes de mover.",
+                "{pasta}"
+            );
+        }
+        let sumiu = dux.mover("C:/projetos/padaria", "x").unwrap_err();
+        assert_eq!(sumiu, "Esta organização não existe mais.");
+        assert!(dux.eventos().is_empty());
+        assert_eq!(dux.gravado(), antes);
+
+        dux.mover("C:/projetos/padaria", "pessoal").unwrap();
+        assert_eq!(dux.eventos(), ["organizacoes"]);
+        assert_eq!(dux.de("c:/projetos/padaria").unwrap(), "pessoal");
+    }
+
+    #[test]
+    fn apagar_esquece_os_projetos_que_sairam_da_lista() {
+        let dux = ComOrganizacoes::com(vec![]);
+        let recusa = "Mova os projetos dela antes.";
+        assert_eq!(dux.apagar("empresa").unwrap_err(), recusa);
+        dux.mover("C:/projetos/loja", "empresa").unwrap();
+        let padaria = "C:/projetos/padaria";
+        let mudar = |f: &dyn Fn(&mut EstadoDux)| {
+            dux.painel
+                .mudar_projetos(&dux.guarda, &dux.emitir(), f)
+                .unwrap();
+        };
+        mudar(&|e| tirar(e, padaria, 5000));
+        // Ainda há a loja, e a padaria não perde o registro à toa.
+        assert_eq!(dux.apagar("empresa").unwrap_err(), recusa);
+        assert_eq!(dux.de("c:/projetos/padaria").unwrap(), "empresa");
+        dux.mover("C:/projetos/loja", "pessoal").unwrap();
+        dux.apagar("empresa").unwrap();
+        mudar(&|e| devolver(e, padaria));
+        assert_eq!(dux.gravado().organizacoes.lista.len(), 1);
+        assert_eq!(dux.de("c:/projetos/padaria"), None);
+    }
+
+    #[test]
+    fn a_pasta_escolhida_entra_na_organizacao_so_se_e_nova() {
+        let dux = ComOrganizacoes::com(vec![]);
+        let antes = dux.gravado();
+        assert_eq!(dux.conhecer(None, Some("empresa")), None);
+        // Uma conhecida volta escrita como na lista.
+        let conhecida = dux.conhecer(Some("c:\\projetos\\Loja"), Some("empresa"));
+        assert_eq!(conhecida.unwrap(), "C:/projetos/loja");
+        assert!(dux.eventos().is_empty());
+        assert_eq!(dux.gravado(), antes);
+
+        // A organização antes: senão, o projeto apareceria um instante em Pessoal.
+        let nova = dux.conhecer(Some("C:/projetos/Doca"), Some("empresa"));
+        assert_eq!(nova.unwrap(), "C:/projetos/Doca");
+        assert_eq!(dux.eventos(), ["organizacoes", "projetos"]);
+        assert_eq!(dux.de("c:/projetos/doca").unwrap(), "empresa");
+
+        // Dentro de uma conhecida, sem organização, ou com uma que não existe.
+        for (pasta, org) in [
+            ("C:/projetos/loja/site", Some("empresa")),
+            ("C:/projetos/horta", None),
+            ("C:/projetos/jardim", Some("x")),
+        ] {
+            dux.conhecer(Some(pasta), org).unwrap();
+            assert_eq!(dux.eventos(), ["projetos"], "{pasta}");
+            assert_eq!(dux.de(pasta), None);
+        }
+    }
+
+    #[test]
+    fn uma_pasta_tirada_da_lista_volta_na_organizacao_dela() {
+        let dux = ComOrganizacoes::com(vec![]);
+        dux.mudar(|o| criar(o, "Doca")).unwrap();
+        let tirar = |e: &mut EstadoDux| tirar(e, "C:/projetos/padaria", 5000);
+        dux.painel
+            .mudar_projetos(&dux.guarda, &dux.emitir(), tirar)
+            .unwrap();
+        dux.conhecer(Some("C:/projetos/padaria"), Some("doca"));
+        assert_eq!(dux.de("c:/projetos/padaria").unwrap(), "empresa");
+        assert_eq!(dux.gravado().projetos.len(), 2);
+    }
+
     #[tokio::test]
     async fn os_projetos_saem_ao_abrir_e_quando_um_lider_traz_uma_pasta() {
         let pasta = Pasta::nova();
@@ -922,6 +1224,9 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 projetos,
                 [json!(["C:/padaria"]), json!(["C:/padaria", "C:/loja"])]
             );
+            let orgs = vistos.iter().filter(|(e, _)| e == "dux://organizacoes");
+            let orgs: Vec<_> = orgs.map(|(_, v)| v.clone()).collect();
+            assert_eq!(orgs, [json!(estado.organizacoes)]);
         })
         .await;
     }

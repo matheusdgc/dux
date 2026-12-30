@@ -1,0 +1,414 @@
+//! As organizações da pessoa, e de qual é cada projeto.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+use crate::dados::estado::EstadoDux;
+use crate::dados::projetos::{dentro, norm};
+
+/// A que sempre existe: é dela o projeto sem registro, ou com o de uma que não existe.
+const PESSOAL: &str = "pessoal";
+/// Quantos `--projeto-N` a tela tem.
+const CORES: u8 = 8;
+const LIMITE_NOME: usize = 40;
+const SUMIU: &str = "Esta organização não existe mais.";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Organizacao {
+    pub id: String,
+    pub nome: String,
+    /// O N de um `--projeto-N`.
+    pub cor: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Organizacoes {
+    /// Sempre com Pessoal.
+    pub lista: Vec<Organizacao>,
+    /// O `norm` da pasta e o id. Uma pasta sem registro segue a registrada mais funda que a contém.
+    pub projetos: BTreeMap<String, String>,
+    /// A que a pessoa escolheu ver. `None` é "Todas".
+    pub na_tela: Option<String>,
+}
+
+impl Default for Organizacoes {
+    fn default() -> Organizacoes {
+        Organizacoes {
+            lista: vec![pessoal()],
+            projetos: Default::default(),
+            na_tela: None,
+        }
+    }
+}
+
+fn pessoal() -> Organizacao {
+    Organizacao {
+        id: PESSOAL.into(),
+        nome: "Pessoal".into(),
+        cor: 0,
+    }
+}
+
+/// Um valor estranho aqui não pode custar o arquivo inteiro: vira o padrão.
+pub fn ler<'de, D: Deserializer<'de>>(de: D) -> Result<Organizacoes, D::Error> {
+    let lido = Value::deserialize(de)?;
+    let mut orgs: Organizacoes = serde_json::from_value(lido).unwrap_or_default();
+    if !existe(&orgs, PESSOAL) {
+        orgs.lista.insert(0, pessoal());
+    }
+    for org in &mut orgs.lista {
+        org.cor %= CORES;
+    }
+    let na_tela = orgs.na_tela.take();
+    escolher(&mut orgs, na_tela);
+    Ok(orgs)
+}
+
+fn existe(orgs: &Organizacoes, id: &str) -> bool {
+    orgs.lista.iter().any(|o| o.id == id)
+}
+
+/// Em minúsculas e sem acento, também com o acento escrito separado da letra.
+/// shortcut: só as letras das línguas daqui de perto; trocar por uma biblioteca se alguém usar outro alfabeto com acento.
+fn sem_acento(nome: &str) -> String {
+    let letras = nome.chars().flat_map(char::to_lowercase);
+    let letras = letras.filter(|c| !('\u{300}'..='\u{36f}').contains(c));
+    letras
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            _ => c,
+        })
+        .collect()
+}
+
+fn slug(nome: &str) -> String {
+    let nome = sem_acento(nome);
+    let partes = nome.split(|c: char| !c.is_ascii_alphanumeric());
+    let partes: Vec<_> = partes.filter(|p| !p.is_empty()).collect();
+    if partes.is_empty() {
+        return "organizacao".into();
+    }
+    partes.join("-")
+}
+
+/// O nome como fica guardado. `dela` é o id da que vai mudar de nome.
+fn conferir_nome<'a>(
+    orgs: &Organizacoes,
+    nome: &'a str,
+    dela: Option<&str>,
+) -> Result<&'a str, String> {
+    let nome = nome.trim();
+    if nome.is_empty() {
+        return Err("Escreva o nome da organização.".into());
+    }
+    if nome.chars().count() > LIMITE_NOME {
+        return Err(format!("Use até {LIMITE_NOME} letras."));
+    }
+    let igual = |o: &Organizacao| sem_acento(&o.nome) == sem_acento(nome);
+    let mut outras = orgs.lista.iter().filter(|o| Some(&*o.id) != dela);
+    if outras.any(igual) {
+        return Err("Já existe uma com esse nome.".into());
+    }
+    Ok(nome)
+}
+
+/// Devolve o id, que não muda com o nome.
+pub fn criar(orgs: &mut Organizacoes, nome: &str) -> Result<String, String> {
+    let nome = conferir_nome(orgs, nome, None)?.to_owned();
+    let base = slug(&nome);
+    let mut ids = [base.clone()]
+        .into_iter()
+        .chain((2..).map(|n| format!("{base}-{n}")));
+    let id = ids.find(|id| !existe(orgs, id)).unwrap();
+    let livre = |cor: &u8| orgs.lista.iter().all(|o| o.cor != *cor);
+    let repetida = (orgs.lista.len() % usize::from(CORES)) as u8;
+    let cor = (0..CORES).find(livre).unwrap_or(repetida);
+    orgs.lista.push(Organizacao {
+        id: id.clone(),
+        nome,
+        cor,
+    });
+    Ok(id)
+}
+
+pub fn mudar(orgs: &mut Organizacoes, id: &str, nome: &str, cor: u8) -> Result<(), String> {
+    let nome = conferir_nome(orgs, nome, Some(id))?.to_owned();
+    if cor >= CORES {
+        return Err("Essa cor não existe.".into());
+    }
+    let org = orgs.lista.iter_mut().find(|o| o.id == id).ok_or(SUMIU)?;
+    (org.nome, org.cor) = (nome, cor);
+    Ok(())
+}
+
+pub fn apagar(orgs: &mut Organizacoes, id: &str) -> Result<(), String> {
+    if id == PESSOAL {
+        return Err("Pessoal não pode ser apagada.".into());
+    }
+    if !existe(orgs, id) {
+        return Err(SUMIU.into());
+    }
+    if orgs.projetos.values().any(|dela| dela == id) {
+        return Err("Mova os projetos dela antes.".into());
+    }
+    orgs.lista.retain(|o| o.id != id);
+    orgs.na_tela.take_if(|na_tela| na_tela == id);
+    Ok(())
+}
+
+/// Leva o projeto e tudo o que está dentro dele.
+pub fn mover(orgs: &mut Organizacoes, pasta: &str, id: &str) -> Result<(), String> {
+    if !existe(orgs, id) {
+        return Err(SUMIU.into());
+    }
+    let chave = norm(pasta);
+    if !chave.is_empty() {
+        orgs.projetos.retain(|p, _| !dentro(p, &chave));
+        orgs.projetos.insert(chave, id.to_owned());
+    }
+    Ok(())
+}
+
+/// O que a tela mostra. Uma que não existe é "Todas".
+pub fn escolher(orgs: &mut Organizacoes, id: Option<String>) {
+    orgs.na_tela = id.filter(|id| existe(orgs, id));
+}
+
+/// Registra uma pasta que o Dux ainda não conhece. As conhecidas, mesmo dentro dela, ficam onde estão.
+pub fn registrar_nova(estado: &mut EstadoDux, pasta: &str, id: Option<&str>) {
+    let orgs = &mut estado.organizacoes;
+    let chave = norm(pasta);
+    let Some(id) = id.filter(|id| existe(orgs, id) && !chave.is_empty()) else {
+        return;
+    };
+    let conhecidas: Vec<_> = estado.projetos.iter().map(|p| norm(p)).collect();
+    let registros = &mut orgs.projetos;
+    let mut todas = conhecidas.iter().chain(registros.keys());
+    if todas.any(|p| dentro(&chave, p)) {
+        return;
+    }
+    // Sem registro próprio, elas passariam a seguir a pasta nova.
+    for p in conhecidas.into_iter().filter(|p| dentro(p, &chave)) {
+        if !registros.keys().any(|r| dentro(&p, r)) {
+            registros.insert(p, PESSOAL.into());
+        }
+    }
+    registros.insert(chave, id.to_owned());
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::dados::projetos::{devolver, tirar};
+
+    fn com<const N: usize>(nomes: [&str; N]) -> Organizacoes {
+        let mut orgs = Organizacoes::default();
+        for nome in nomes {
+            criar(&mut orgs, nome).unwrap();
+        }
+        orgs
+    }
+
+    fn registros<const N: usize>(pares: [(&str, &str); N]) -> BTreeMap<String, String> {
+        pares.map(|(p, id)| (p.to_owned(), id.to_owned())).into()
+    }
+
+    fn ids(orgs: &Organizacoes) -> Vec<&str> {
+        orgs.lista.iter().map(|o| &*o.id).collect()
+    }
+
+    #[test]
+    fn criar_da_um_id_e_a_primeira_cor_livre() {
+        let mut orgs = com(["  Padaria São João ", "Doca"]);
+        assert_eq!(ids(&orgs), ["pessoal", "padaria-sao-joao", "doca"]);
+        assert_eq!(orgs.lista[1].nome, "Padaria São João");
+        mudar(&mut orgs, "pessoal", "Casa", 5).unwrap();
+        let cores = |orgs: &Organizacoes| orgs.lista.iter().map(|o| o.cor).collect::<Vec<_>>();
+        assert_eq!(cores(&orgs), [5, 1, 2]);
+        // O nome de Pessoal ficou livre, e o id dela não.
+        assert_eq!(criar(&mut orgs, "Pessoal").unwrap(), "pessoal-2");
+        assert_eq!(criar(&mut orgs, "日本").unwrap(), "organizacao");
+        for nome in ["f", "g", "h", "i"] {
+            criar(&mut orgs, nome).unwrap();
+        }
+        assert_eq!(cores(&orgs), [5, 1, 2, 0, 3, 4, 6, 7, 0]);
+    }
+
+    #[test]
+    fn um_nome_que_nao_serve_nao_muda_nada() {
+        let mut orgs = com(["Ação", "Doca"]);
+        let antes = orgs.clone();
+        let comprido = "ã".repeat(41);
+        for (nome, motivo) in [
+            ("", "Escreva o nome da organização."),
+            (" \n ", "Escreva o nome da organização."),
+            (" ACAO ", "Já existe uma com esse nome."),
+            // O acento escrito separado da letra.
+            ("Ac\u{327}a\u{303}o", "Já existe uma com esse nome."),
+            ("pessoal", "Já existe uma com esse nome."),
+            (&*comprido, "Use até 40 letras."),
+        ] {
+            assert_eq!(criar(&mut orgs, nome).unwrap_err(), motivo, "{nome}");
+            assert_eq!(mudar(&mut orgs, "doca", nome, 1).unwrap_err(), motivo);
+        }
+        assert!(mudar(&mut orgs, "doca", "Doca", 8).is_err());
+        assert_eq!(mudar(&mut orgs, "x", "Outra", 1).unwrap_err(), SUMIU);
+        assert_eq!(orgs, antes);
+        criar(&mut orgs, &"ã".repeat(40)).unwrap();
+    }
+
+    #[test]
+    fn mudar_nao_muda_o_id() {
+        let mut orgs = com(["Doca"]);
+        // Só a maiúscula mudou: o nome repetido é o dela mesma.
+        mudar(&mut orgs, "doca", " DOCA ", 1).unwrap();
+        mudar(&mut orgs, "doca", "Empresa", 7).unwrap();
+        let mudada = Organizacao {
+            id: "doca".into(),
+            nome: "Empresa".into(),
+            cor: 7,
+        };
+        assert_eq!(orgs.lista, [pessoal(), mudada]);
+    }
+
+    #[test]
+    fn apagar_so_uma_vazia() {
+        let mut orgs = com(["Empresa", "Doca"]);
+        mover(&mut orgs, "C:/projetos/loja", "empresa").unwrap();
+        escolher(&mut orgs, Some("doca".into()));
+        let antes = orgs.clone();
+        for (id, motivo) in [
+            ("pessoal", "Pessoal não pode ser apagada."),
+            ("empresa", "Mova os projetos dela antes."),
+            ("x", SUMIU),
+        ] {
+            assert_eq!(apagar(&mut orgs, id).unwrap_err(), motivo);
+        }
+        assert_eq!(orgs, antes);
+        mover(&mut orgs, "C:/projetos/loja", "pessoal").unwrap();
+        apagar(&mut orgs, "empresa").unwrap();
+        assert_eq!(orgs.na_tela.as_deref(), Some("doca"));
+        apagar(&mut orgs, "doca").unwrap();
+        assert_eq!((ids(&orgs), &orgs.na_tela), (vec!["pessoal"], &None));
+    }
+
+    #[test]
+    fn mover_leva_as_subpastas() {
+        let mut orgs = com(["Empresa"]);
+        for pasta in [
+            "C:/projetos/loja/site",
+            "C:/projetos/loja/a/b",
+            "C:/projetos/loja2",
+        ] {
+            mover(&mut orgs, pasta, "empresa").unwrap();
+        }
+        mover(&mut orgs, "C:\\Projetos\\Loja\\", "pessoal").unwrap();
+        let movido = registros([
+            ("c:/projetos/loja", "pessoal"),
+            ("c:/projetos/loja2", "empresa"),
+        ]);
+        assert_eq!(orgs.projetos, movido);
+        let erro = mover(&mut orgs, "C:/projetos/loja", "x").unwrap_err();
+        assert_eq!(erro, "Esta organização não existe mais.");
+        mover(&mut orgs, "", "empresa").unwrap();
+        assert_eq!(orgs.projetos, movido);
+    }
+
+    #[test]
+    fn escolher_uma_que_nao_existe_e_ver_todas() {
+        let mut orgs = com(["Empresa"]);
+        for (id, na_tela) in [("empresa", Some("empresa")), ("x", None)] {
+            escolher(&mut orgs, Some(id.into()));
+            assert_eq!(orgs.na_tela.as_deref(), na_tela);
+        }
+    }
+
+    #[test]
+    fn tirar_e_devolver_guarda_a_organizacao() {
+        let mut estado = EstadoDux {
+            projetos: vec!["C:/projetos/Loja".into()],
+            organizacoes: com(["Empresa"]),
+            ..Default::default()
+        };
+        mover(&mut estado.organizacoes, "C:/projetos/loja", "empresa").unwrap();
+        let antes = estado.clone();
+        tirar(&mut estado, "C:/projetos/loja", 5000);
+        assert_eq!(estado.organizacoes, antes.organizacoes);
+        devolver(&mut estado, "C:/projetos/loja");
+        assert_eq!(estado, antes);
+    }
+
+    #[test]
+    fn so_uma_pasta_nova_e_registrada() {
+        let mut estado = EstadoDux {
+            projetos: vec!["C:/projetos/loja".into()],
+            organizacoes: com(["Empresa"]),
+            ..Default::default()
+        };
+        mover(&mut estado.organizacoes, "C:/projetos/doca", "pessoal").unwrap();
+        let antes = estado.clone();
+        for (pasta, id) in [
+            ("c:\\projetos\\Loja\\", Some("empresa")),
+            ("C:/projetos/loja/a/b", Some("empresa")),
+            ("C:/projetos/doca", Some("empresa")),
+            ("C:/projetos/doca/site", Some("empresa")),
+            ("C:/projetos/padaria", None),
+            ("C:/projetos/padaria", Some("x")),
+            ("", Some("empresa")),
+        ] {
+            registrar_nova(&mut estado, pasta, id);
+            assert_eq!(estado, antes, "{pasta} {id:?}");
+        }
+        registrar_nova(&mut estado, "C:\\projetos\\Loja2", Some("empresa"));
+        assert_eq!(estado.organizacoes.projetos["c:/projetos/loja2"], "empresa");
+    }
+
+    #[test]
+    fn a_pasta_de_cima_nao_leva_os_projetos_conhecidos() {
+        let projetos = ["C:/projetos/Loja", "C:/projetos/doca/site", "C:/x"];
+        let mut estado = EstadoDux {
+            projetos: projetos.map(str::to_owned).into(),
+            organizacoes: com(["Empresa", "Doca"]),
+            ..Default::default()
+        };
+        mover(&mut estado.organizacoes, "C:/projetos/doca", "doca").unwrap();
+        registrar_nova(&mut estado, "C:/projetos", Some("empresa"));
+        let ficam = registros([
+            ("c:/projetos", "empresa"),
+            ("c:/projetos/doca", "doca"),
+            ("c:/projetos/loja", "pessoal"),
+        ]);
+        assert_eq!(estado.organizacoes.projetos, ficam);
+    }
+
+    fn lido(organizacoes: Value) -> EstadoDux {
+        serde_json::from_value(json!({"projetos": ["C:/a"], "organizacoes": organizacoes})).unwrap()
+    }
+
+    #[test]
+    fn pessoal_e_uma_escolha_que_existe_ao_ler() {
+        let empresa = json!({"id": "empresa", "nome": "Empresa", "cor": 9});
+        let sem_pessoal =
+            lido(json!({"lista": [empresa], "projetos": {"c:/a": "empresa"}, "na_tela": "x"}));
+        let orgs = sem_pessoal.organizacoes;
+        assert_eq!(ids(&orgs), ["pessoal", "empresa"]);
+        assert_eq!((orgs.lista[1].cor, orgs.na_tela), (1, None));
+        assert_eq!(orgs.projetos, registros([("c:/a", "empresa")]));
+        // A Pessoal que a pessoa mudou continua mudada.
+        let mut mudada = com(["Empresa"]);
+        mudar(&mut mudada, "pessoal", "Casa", 3).unwrap();
+        escolher(&mut mudada, Some("pessoal".into()));
+        assert_eq!(lido(json!(mudada)).organizacoes, mudada);
+    }
+}

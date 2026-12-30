@@ -11,6 +11,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::dados::organizacoes::{self, Organizacoes};
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EstadoDux {
@@ -28,6 +30,8 @@ pub struct EstadoDux {
     pub responder_depois: BTreeMap<String, u64>,
     /// Do jeito que a tela mandou: é ela que sabe o que cada valor quer dizer.
     pub aparencia: Option<Value>,
+    #[serde(deserialize_with = "organizacoes::ler")]
+    pub organizacoes: Organizacoes,
     /// O arquivo estava danificado e virou `.ruim`: isto começou do padrão. Não vai para o disco.
     #[serde(skip)]
     pub recomecou: bool,
@@ -127,7 +131,16 @@ mod tests {
 
     use super::carregar_estado as carregar;
     use super::*;
+    use crate::dados::organizacoes::Organizacao;
     use crate::dados::teste::Pasta;
+
+    fn pessoal() -> Organizacao {
+        Organizacao {
+            id: "pessoal".into(),
+            nome: "Pessoal".into(),
+            cor: 0,
+        }
+    }
 
     fn exemplo() -> EstadoDux {
         EstadoDux {
@@ -142,6 +155,18 @@ mod tests {
             )]),
             responder_depois: BTreeMap::from([("t1".into(), 4)]),
             aparencia: Some(json!({"tema": "escuro", "cor": "#12ab9f"})),
+            organizacoes: Organizacoes {
+                lista: vec![
+                    pessoal(),
+                    Organizacao {
+                        id: "empresa".into(),
+                        nome: "Empresa".into(),
+                        cor: 1,
+                    },
+                ],
+                projetos: BTreeMap::from([("c:/projetos/padaria ção".into(), "empresa".into())]),
+                na_tela: Some("empresa".into()),
+            },
             recomecou: false,
         }
     }
@@ -307,6 +332,48 @@ mod tests {
             let estado = carregar(&caminho).unwrap();
             assert_eq!(estado.projetos, ["C:/a"]);
             assert_eq!(estado.aparencia, Some(estranha));
+        }
+    }
+
+    #[test]
+    fn um_estado_da_0_6_so_tem_pessoal() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        let mut antigo = json!(exemplo());
+        antigo.as_object_mut().unwrap().remove("organizacoes");
+        fs::write(&caminho, antigo.to_string()).unwrap();
+        let esperado = EstadoDux {
+            organizacoes: Organizacoes {
+                lista: vec![pessoal()],
+                projetos: BTreeMap::new(),
+                na_tela: None,
+            },
+            ..exemplo()
+        };
+        assert_eq!(carregar(&caminho).unwrap(), esperado);
+    }
+
+    #[test]
+    fn um_valor_estranho_nao_custa_o_arquivo() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        for estranho in [
+            json!(7),
+            json!(null),
+            json!([]),
+            json!({"lista": 3}),
+            json!({"lista": [{"id": 1}]}),
+        ] {
+            let json = json!({"projetos": ["C:/a"], "organizacoes": estranho});
+            fs::write(&caminho, json.to_string()).unwrap();
+            let estado = carregar(&caminho).unwrap();
+            assert_eq!(
+                (estado.projetos, estado.recomecou),
+                (vec!["C:/a".into()], false)
+            );
+            assert_eq!(estado.organizacoes.lista, [pessoal()], "{estranho}");
+            assert!(estado.organizacoes.projetos.is_empty());
+            assert_eq!(estado.organizacoes.na_tela, None);
         }
     }
 
