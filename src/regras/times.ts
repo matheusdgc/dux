@@ -107,10 +107,12 @@ function donoDe(card: Run[], all: Terminal[], lideres: Terminal[]): Dono {
   const { cto: gravado, project, folder } = card.find((r) => r.cto?.address || r.cto?.name) ?? card[0];
   const cto = gravado ?? {};
   const pasta = project || folder;
-  const dele = lideres.find((t) => t.address === cto.address);
+  // Depois de o núcleo reiniciar, o endereço pode ser o de outro.
+  const gravou = (t: Terminal) => t.address === cto.address && (!cto.name || !t.name || t.name === cto.name);
+  const dele = lideres.find(gravou);
   if (dele) return { pasta, tipo: leaderKind(dele), lider: dele, fechado: false };
   // Um que terminou ainda pode estar na lista, com o rótulo da frente; o nome só diz o tipo.
-  const tipo = leaderKind(all.find((t) => t.address === cto.address) ?? {}) ?? leaderKind({ name: cto.name });
+  const tipo = leaderKind(all.find(gravou) ?? {}) ?? leaderKind({ name: cto.name });
   const lider = lideres.find((t) => norm(pastaDe(t)) === norm(pasta)
     && (!tipo || leaderKind(t) === tipo || (tipo === LEADERS.lider && leaderType(t) === "lider")));
   return { pasta, tipo: lider ? leaderKind(lider) : tipo, lider, fechado: !!(cto.address || cto.name) };

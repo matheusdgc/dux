@@ -53,6 +53,16 @@ describe("times", () => {
     expect(ver([pronta("login")], [cmo])).toEqual([["loja (CTO)", null, "login"], ["loja (CMO)", "t2"]]);
   });
 
+  test("depois de o núcleo reiniciar, o endereço do líder pode ser o de outro: o nome desfaz a dúvida", () => {
+    const [login, forno] = [pronta("login"), pronta("forno", { project: "C:/projetos/padaria", cto: { address: "t2", name: "cmo-padaria" } })];
+    const padaria = cto({ name: "cmo-padaria", template: "cmo", cwd: "C:/projetos/padaria" });
+    expect(ver([login, forno], [cto({ address: "t2" }), padaria]).sort()).toEqual([["loja (CTO)", "t2", "login"], ["padaria (CMO)", "t1", "forno"]]);
+    // Sem o dele, a tarefa fica no time fechado, e não com o tipo de quem ganhou o endereço.
+    expect(ver([forno], [cto({ address: "t2" })]).sort()).toEqual([["loja (CTO)", "t2"], ["padaria (CMO)", null, "forno"]]);
+    // Sem um dos nomes, só resta o endereço.
+    expect(ver([login], [cto({ name: null, cwd: "D:/worktrees/x" })])).toEqual([["loja (CTO)", "t1", "login"]]);
+  });
+
   test("um projeto tirado da lista some, e só volta com um líder aberto depois", () => {
     const forno = pronta("forno", { project: "C:/projetos/padaria" }), login = pronta("login", { project: "C:\\projetos\\Loja" });
     const nomes = (all: Terminal[], tirados: Record<string, number>) => times([login, forno], all, DESDE, ctx(), [], tirados).map((t) => t.nome);

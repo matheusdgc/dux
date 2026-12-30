@@ -144,8 +144,8 @@ describe("cada bloco só com a organização da tela", () => {
 
 describe("o líder é da organização das tarefas dele", () => {
   const X = "D:/worktrees/x", semModelo = { uso: [], pendentes: [], erro: null };
-  const comecar = (labels: Record<string, string>, runs: Run[]) => {
-    const longe = { ...daPadaria, cwd: X, labels, status: "working", status_kind: undefined, status_msg: null, status_ms: null };
+  const comecar = (labels: Record<string, string>, runs: Run[], doLider = {}) => {
+    const longe = { ...daPadaria, cwd: X, labels, status: "working", status_kind: undefined, status_msg: null, status_ms: null, ...doLider };
     const front = { ...frontDaPadaria, cwd: X, labels, ...pergunta("Do front?") };
     const pasta = labels["herdr.project"] ?? X;
     return montar(DUAS(null), {
@@ -170,8 +170,24 @@ describe("o líder é da organização das tarefas dele", () => {
     await irPara("empresa");
     expect(await ver()).toEqual(INTEIRO);
     await irPara("pessoal");
-    // O cartão fica também onde está a pasta que recebeu o pedido.
-    expect(await ver()).toEqual({ times: [], itens: [], para: [], cartoes: ["massa"], faixas: [], esperamFora: { empresa: 1 } });
+    expect(await ver()).toEqual({ times: [], itens: [], para: [], cartoes: [], faixas: [], esperamFora: { empresa: 1 } });
+  });
+
+  test.each([["sem a pergunta", {}, "Com o líder"], ["com a pergunta dele", pergunta("Qual massa? [pedido bbbb]"), "Esperando você"]])("o cartão de um pedido ainda sem tarefa segue o líder, %s", async (_, doLider, estado) => {
+    // A que passou do limite de 8 não conta para ele, como em Times.
+    const velha = tarefa(LOJA, "velha", "Velha", { cto: { address: "p1", name: "cto-padaria" }, fora_do_limite: true });
+    const { irPara, emitir } = await comecar({}, [{ ...massa, pedidos: [] }, velha], doLider);
+    await abrir("Central");
+    const estados = () => [...document.querySelectorAll(".do-pedido")].map((li) => li.querySelector(".alto > .estado")!.textContent);
+    await irPara("empresa");
+    expect(estados()).toEqual([estado]);
+    await irPara("pessoal");
+    expect(estados()).toEqual([]);
+    // Sem líder nem tarefa, só resta a pasta que recebeu.
+    await emitir("terminais", []);
+    expect(estados()).toHaveLength(1);
+    await irPara("empresa");
+    expect(estados()).toEqual([]);
   });
 
   test("com tarefas nas duas, ele aparece nas duas, e cada tarefa e pergunta só na dela", async () => {
@@ -229,6 +245,16 @@ describe("um pedido aos líderes de duas organizações", () => {
     respostas.escolher_organizacao = null;
     await ver();
     expect(aviso()).toBeUndefined();
+  });
+
+  test("a troca do menu que falha diz por quê uma vez na tela inteira, e tira o aviso antigo", async () => {
+    const { respostas } = await montar(DUAS("pessoal"), {}, { escolher_organizacao: () => { throw "O disco está cheio."; } });
+    await clicar((await abrir("Central")).getByRole("button", { name: "Ver o que ele espera: padaria (CTO), Pedido dois" }));
+    const caixa = document.getElementById("menu-organizacoes")!, motivos = () => screen.getAllByText(/^O disco/).map((el) => [el.textContent, caixa.contains(el)]);
+    expect(motivos()).toEqual([["O disco está cheio.", false]]);
+    respostas.escolher_organizacao = () => { throw "O disco sumiu."; };
+    await clicar([...caixa.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Empresa"))!);
+    expect(motivos()).toEqual([["O disco sumiu.", true]]);
   });
 
   test("um concluído só diz que a tarefa sumiu se o Dux ainda a procura, contando os de todas", async () => {

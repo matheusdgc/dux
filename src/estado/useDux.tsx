@@ -102,8 +102,8 @@ export interface Dux extends Dados, AcoesDosPedidos {
   /** Os da organização da tela. */
   lideresDaTela: Lider[];
   /** `null`: todas. Só a partir de um clique. O que mudou chega em `orgs`. Rejeita se não deu para salvar. */
-  escolherOrganizacao(id: string | null): Promise<void>;
-  /** Por que a última troca não aconteceu. Fica aqui porque quem pediu pode ser um botão de qualquer bloco. */
+  escolherOrganizacao(id: string | null, avisar?: boolean): Promise<void>;
+  /** Por que a última troca não aconteceu, se quem pediu não tem onde dizer (`avisar`). */
   naoTrocou?: string;
   /** Os da tela que ela deixou para depois, enquanto o pedido é o mesmo. */
   adiados: ItemEspera[];
@@ -387,8 +387,8 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   }, [guardarVoltas]);
 
   const ler = useCallback((novas: Record<string, number>) => setLidas((l) => ({ ...l, ...novas })), []);
-  const escolherOrganizacao = useCallback((id: string | null) => invoke<void>("escolher_organizacao", { id }).then(() => setNaoTrocou(undefined), (e) => {
-    setNaoTrocou(String(e));
+  const escolherOrganizacao = useCallback((id: string | null, avisar?: boolean) => invoke<void>("escolher_organizacao", { id }).then(() => setNaoTrocou(undefined), (e) => {
+    setNaoTrocou(avisar ? String(e) : undefined);
     throw e;
   }), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
@@ -512,8 +512,10 @@ export function useCartoesDePedido(lugares?: Record<string, number>) {
     const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
     if (!pedidos || !runs || !all) return null;
     const { abertos, concluidos } = cartoesDePedido(pedidos.lista, runs, all, ctx, lugares, lideres, pastas);
-    const daTela = ({ pedido, partes }: CartaoPedido) => pedido.destinos.some((d) => pastaNaTela(d.pastas[0], orgs))
-      || partes.some((p) => p.runs.some((r) => pastaNaTela(r.project || r.folder, orgs)));
+    const abertas = runs.filter((r) => !r.fora_do_limite);
+    // A pasta que recebeu só conta sem líder e sem tarefa: ele pode comandar o time de outra.
+    const daTela = ({ partes }: CartaoPedido) => partes.some(({ destino, lider, runs: dele }) => dele.some((r) => pastaNaTela(r.project || r.folder, orgs))
+      || (lider ? naTela(orgDoLider(lider, abertas, all, orgs), orgs) : !dele.length && pastaNaTela(destino.pastas[0], orgs)));
     return { abertos: abertos.filter(daTela), concluidos: concluidos.filter(daTela) };
   }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares, lideres, pastas, orgs]);
 }

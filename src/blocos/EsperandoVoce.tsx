@@ -159,7 +159,7 @@ export function useIrAosPedidos() {
     const fora = [...itens, ...adiados].some((i) => i.chave === chave) ? undefined : todosItens.find((i) => i.chave === chave);
     if (fora?.terminal) return abrirBloco("terminal", alvoDe(fora.terminal));
     // A falha fica em `naoTrocou`.
-    if (fora) escolherOrganizacao(orgDoItem(fora, runs ?? [], terminais ?? [], orgs)).catch(() => {});
+    if (fora) escolherOrganizacao(orgDoItem(fora, runs ?? [], terminais ?? [], orgs), true).catch(() => {});
     const separado = !chave || !!api?.getPanel("esperando");
     abrirBloco(separado ? "esperando" : "times");
     if (!chave) return;
