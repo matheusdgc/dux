@@ -1,6 +1,29 @@
 # O que foi conferido no Dux
 
-22 a 29/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+22 a 30/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+
+## Na 0.7.0
+
+Com o app compilado, num núcleo separado, com um `claude` falso e projetos inventados:
+
+- Os dados gravados pela 0.6.0: os projetos todos em Pessoal, o bloco Aparência virou Configurações, e o tema ficou.
+- Criar uma organização, mover um projeto, desfazer, mover de novo, fechar e abrir: tudo lembrado. Com o líder vivo, a mudança é recusada, com o motivo.
+- Uma pergunta em outra organização: o seletor avisa, leva até ela, e a resposta chega ao terminal. "Marcar como visto" em Pessoal não mexeu na Empresa.
+- Um pedido com um líder de outra organização marcado: ele não recebe, e a tela diz.
+- O tamanho do texto do terminal: as colunas e linhas novas chegaram ao programa de dentro. Num terminal atrás de outra aba, quando ele aparece.
+- A árvore acompanhou líder, tarefa e papel mudando de estado, e um ramo fechado continuou fechado depois de fechar o Dux e de o núcleo reiniciar.
+- Fechar o Dux não mexeu no núcleo nem nos agentes.
+- Os dados da 0.7.0 abertos na 0.6.0: os projetos continuam; as organizações e o arranjo se perdem.
+
+A escolha da pasta na janela do Windows não foi feita até o fim: só o pedido que sai dela.
+
+Os testes automáticos, com as organizações, as Configurações, a árvore e as siglas juntas: 1505 da tela e 318 do Rust passaram, e o clippy não apontou nada.
+
+Num navegador sem janela, com núcleo falso e dados inventados, antes de entrarem as siglas:
+
+- Configurações: blocos de 350, 560 e 1000 px, claro e escuro, letra normal e 1,3, com 40 projetos, sem rolagem de lado. Só pelo teclado, e o contraste nos dois temas. O tamanho do texto mudou num terminal aberto. Clique duplo em "Criar", "Apagar organização" e "Configurar organizações": uma organização criada e nenhuma apagada.
+- A árvore no menu de 248 px e com a letra 1,3, sem rolagem de lado. Pelo teclado, o contraste nos dois temas e o movimento reduzido. Fechar um ramo e recarregar: continuou fechado.
+- Com o mouse: clique duplo numa tarefa e clique logo depois de a lista mexer não escolhem a linha errada.
 
 ## Na 0.6.0
 
@@ -89,6 +112,8 @@ Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr se
 
 ## Não conferido
 
+- As organizações, as Configurações, a árvore e as siglas com um leitor de tela de verdade.
+- A 0.7.0 com a escala do Windows acima de 100%.
 - Atualizar da 0.2.0 até a 0.5.1 pelo botão.
 - Na 0.6.0, abrir um líder com o Claude de verdade numa pasta nova, confiar nela e ver a primeira mensagem seguir. E a volta dos líderes depois de desligar o PC de verdade.
 - Escolher uma pasta de verdade pela janela do Windows em "Outra pasta".

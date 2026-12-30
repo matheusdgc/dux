@@ -21,13 +21,25 @@
 
 ## Nas organizações
 
-- Todas usam as contas deste computador. Os limites, os papéis e os modelos são os mesmos em qualquer uma.
+- Até a 0.8, todas usam as contas deste computador. Os limites, os papéis e os modelos são os mesmos em qualquer uma.
 - Elas organizam a tela, e não são uma parede: um agente lê os arquivos que o seu usuário do Windows lê, de qualquer organização.
 - Um projeto que o Dux descobre sozinho, aberto pelo Herdr, entra em Pessoal. Use **Mover para**.
 - O painel do Herdr continua mostrando todos os times juntos.
-- Um líder com tarefas abertas em projetos de duas organizações aparece nas duas. Um pedido que o Dux não sabe de que projeto é aparece em todas.
+- Um líder com tarefas abertas em projetos de organizações diferentes aparece em todas, na Central e no Mapa. Um pedido que o Dux não sabe de que projeto é também.
 - Um terminal já aberto num bloco continua aberto quando você troca de organização.
-- Um retorno que você não viu em outra organização continua na lista depois de fechar e abrir o Dux, mas sem o "Novo". Se ele já saiu das 8 tarefas mais novas, volta como visto.
+- Depois de fechar e abrir o Dux, um retorno que você não viu em outra organização continua na lista, mas sem o "Novo". Se ele já saiu das 8 tarefas mais novas, volta como visto.
+
+## Nas siglas e na árvore do time
+
+- A sigla precisa dos scripts do Dux Herdr que a escrevem. Sem eles, a tarefa aparece com o nome de antes.
+- O modelo do líder só aparece para Claude, Codex e Antigravity.
+- Se você sair do agente e ficar no mesmo terminal, o modelo continua na linha até o Dux se ligar de novo ao Herdr.
+- No menu estreito, "não voltou", "voltando…" e "sem líder" somem quando não cabem junto do nome. Ficam o sinal e o texto com o mouse em cima.
+
+## Ao voltar para a 0.6.0
+
+- Os projetos continuam na lista, mas as organizações se perdem: a 0.6.0 grava o arquivo sem elas.
+- Se o bloco Configurações estiver no seu arranjo, a 0.6.0 não o conhece e abre no arranjo inicial dos blocos.
 
 ## Na Central
 

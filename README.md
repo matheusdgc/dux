@@ -4,7 +4,7 @@ O app para trabalhar com os seus times de agentes: você abre o dia, escreve um 
 
 ![Times no Dux, no tema escuro: a lista de tarefas e o detalhe de uma delas, com dados de exemplo](docs/dux.png)
 
-**Versão atual:** 0.6.0. Veja [o que mudou em cada versão](CHANGELOG.md).
+**Versão atual:** 0.7.0. Veja [o que mudou em cada versão](CHANGELOG.md).
 
 ## Instalar
 
@@ -12,7 +12,7 @@ O app para trabalhar com os seus times de agentes: você abre o dia, escreve um 
 2. Baixe o `Dux_<versão>_x64-setup.exe` da [última versão](https://github.com/matheusdgc/dux/releases/latest) e abra. Ele instala só para o seu usuário e não pede administrador.
 3. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e em **Executar assim mesmo**. O instalador ainda não tem o certificado pago da Microsoft.
 
-**Atualizar:** o Dux procura uma versão nova ao abrir e a cada 6 horas. Quando há uma, aparece **Atualizar para <versão>** na barra de baixo (na 0.1, no alto da janela). Nada é instalado sem o seu clique. Ele baixa, confere a assinatura, fecha e abre de novo, e os agentes continuam trabalhando. Em **Blocos** também há **Procurar atualização**.
+**Atualizar:** o Dux procura uma versão nova ao abrir e a cada 6 horas. Quando há uma, aparece **Atualizar para <versão>** na barra de baixo (na 0.1, no alto da janela). Nada é instalado sem o seu clique. Ele baixa, confere a assinatura, fecha e abre de novo, e os agentes continuam trabalhando. Em **Configurações** há também **Procurar atualização**.
 
 ## Começar o dia
 
@@ -28,16 +28,17 @@ Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. 
 - **Falar deste pedido** continua a conversa no mesmo cartão. **Concluir** o guarda em **Concluídos**, com **Desfazer**.
 - **"Não enviado"** diz o motivo e tem **Tentar de novo**. **"Não sei se chegou"** pede para você olhar o terminal: o Dux nunca manda de novo sozinho.
 - **Quem espera você** aparece no menu e no alto da lista de Times: perguntas, permissões, escolhas de modelo e erros. Uma pergunta com opções se responde com um clique. Permissões e logins se respondem no terminal, de propósito.
-- **Times:** uma linha por tarefa, com quem está com ela. Um clique abre a tarefa ao lado: a pergunta, o último retorno, o plano, o que foi pedido e o que voltou de cada papel, e o campo para falar com o líder. **Relatório** abre o texto inteiro, e **Terminal** leva ao agente.
+- **Times:** cada líder numa linha e, embaixo, uma linha por tarefa. A tarefa escolhida e as que andam ou esperam você mostram os papéis, com o modelo e o estado de cada um. Um clique abre a tarefa ao lado: a pergunta, o último retorno, o plano, o que foi pedido e o que voltou de cada papel, e o campo para falar com o líder. **Relatório** abre o texto inteiro, e **Terminal** leva ao agente.
+- **Siglas:** cada tarefa aparece pelo código curto dela, como `uxui-review-R05.2-261229`. A descrição aparece com o mouse em cima, e na tarefa aberta um clique na sigla a copia. Sem os scripts do Dux Herdr que escrevem a sigla, aparece o nome de antes.
 - **Mapa:** uma faixa para cada time, com todos os papéis por etapa: quem trabalha, quem espera você, quem falhou e quem está livre. Um clique na tarefa abre a linha dela em Times, e um clique no papel abre o terminal. **Mostrar parados** esconde quem está livre.
 - **O modelo de cada papel** aparece embaixo do nome dele, no Mapa. Clique nele para ver a fila e a situação de cada modelo. Quando o limite de um acaba, **Usar no lugar** põe outro para assumir, e o original volta sozinho. **Fazer o mesmo** repete a troca nos papéis que pararam pelo mesmo motivo, e **Desfazer** volta a fila de antes. A tela diz se a troca vale para todos os times ou só para aquele projeto.
-- **O menu à esquerda** mostra cada time, as tarefas dele e os papéis, com busca, e o uso de cada modelo. **Foco** deixa só quem trabalha, espera você ou tem retorno novo. Numa janela estreita, vira uma faixa de ícones.
-- **Organizações:** no alto do menu, escolha Pessoal, outra que você criar, ou Todas. As telas mostram só a escolhida, e a troca diz quantos pedidos esperam você nas outras. **Mover para**, em Times, leva um projeto com o líder fechado. Por enquanto, todas usam as contas deste computador.
+- **O menu à esquerda** mostra o time inteiro, em árvore aberta: líder, tarefa e papel, com o modelo e um sinal de estado. O que você fecha continua fechado. Um clique no líder ou no papel abre o terminal, e na tarefa abre Times. A busca acha o time, ou a tarefa pela sigla e pela descrição. **Foco** deixa só quem trabalha, espera você ou tem retorno novo. Embaixo fica o uso de cada modelo. Numa janela estreita, o menu vira uma faixa de ícones.
+- **Organizações:** no alto do menu, escolha Pessoal, outra que você criar, ou Todas. As telas mostram só a escolhida, e a troca diz quantos pedidos esperam você nas outras. **Mover para**, em Times ou em Configurações, leva um projeto com o líder fechado. Por enquanto, todas usam as contas deste computador.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
 - **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com alguma tarefa à vista, ou clicar em **Marcar como visto**, conta como visita.
-- **Aparência** muda tema, cor, tamanho da letra, espaço, cantos e movimento, na hora. **Voltar ao inicial** desfaz.
+- **Configurações**, no pé do menu, reúne **Aparência**, **Organizações**, **Projetos** e **Atualização**. A aparência muda na hora: tema, cor, letra, tamanho, espaço, cantos, movimento e o tamanho do texto do terminal. **Voltar ao inicial** desfaz.
 - **Os blocos** podem ser arrastados, divididos e fechados, com o mouse ou pelo menu **Blocos**. O arranjo fica guardado.
-- **Tirar da lista** esconde um projeto parado. Nada é apagado dele, e ele volta quando um líder abrir ali.
+- **Tirar da lista** esconde um projeto parado. Nada é apagado dele, e ele volta quando um líder abrir ali, ou pelo **Devolver**, em Configurações.
 
 **"Espere um instante e clique de novo."** Os botões que respondem só valem depois de meio segundo parados debaixo do mouse. É para um clique não cair no agente errado quando a lista se mexe. O teclado responde na hora.
 

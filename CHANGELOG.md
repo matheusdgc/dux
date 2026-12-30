@@ -4,16 +4,29 @@ A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto
 
 ## 0.7.0
 
-Separe os times pessoais dos da empresa.
+30/12/2026. Separe os times pessoais dos da empresa, e veja o time inteiro de uma vez.
 
-- **Organizações.** No alto do menu, escolha **Pessoal**, outra que você criar, ou **Todas**. Central, Times, Mapa e Esperando você mostram só a escolhida, e a escolha fica guardada.
-- **Ninguém fica esquecido.** Se alguém espera você em outra organização, a troca mostra quantos são, sem o nome do projeto.
+- **Organizações.** No alto do menu, escolha **Pessoal**, outra que você criar (**Nova organização**), ou **Todas**. O menu, a Central, Times, o Mapa e Esperando você mostram só a escolhida, e a escolha fica guardada.
+- **Ninguém fica esquecido.** Se há pedido esperando você em outra organização, a troca mostra quantos são, sem o nome do projeto.
 - **O pedido vai para quem está na tela.** Um líder marcado que é de outra organização não recebe, e a tela avisa.
 - **Marcar como visto** numa organização não marca o que chegou de novo nas outras.
-- **Mover para**, em Times, leva um projeto para outra organização, com **Desfazer**. O líder dele precisa estar fechado.
+- **Mover para,** em Times ou em Configurações, leva um projeto para outra organização, com **Desfazer**. O líder dele precisa estar fechado.
 - **Um projeto novo** entra na organização que está na tela. Em "Todas", o Dux pergunta.
+- **Configurações,** num lugar só: **Aparência**, **Organizações**, **Projetos** e **Atualização**. Em Projetos você move, tira da lista e devolve. Em Aparência há o **Tamanho do texto do terminal**, que vale na hora em todos os terminais, inclusive os abertos.
+- **O time inteiro à vista.** A árvore do menu nasce aberta: líder, tarefa e papel, com o modelo e um sinal de estado. O que você fecha continua fechado. Em Times, o líder fica numa linha só, e a tarefa escolhida e as que andam ou esperam você mostram os papéis.
+- **Siglas.** Cada tarefa aparece pelo código curto dela, como `uxui-review-R05.2-261229`: a tarefa, a vez dela no projeto, a rodada de correção e o dia. A descrição aparece com o mouse em cima. Na tarefa aberta, um clique na sigla copia. A busca do menu acha pela sigla e pela descrição.
 
-**Se você já usava o Dux:** tudo começa em Pessoal, e nada muda até você criar outra organização. Por enquanto, todas usam as contas deste computador: login, limites, papéis e modelos separados vêm depois.
+Também corrigido:
+
+- Depois de o núcleo reiniciar, Times podia mostrar uma tarefa com o líder errado.
+
+**Se você já usava o Dux:**
+
+- Tudo começa em Pessoal, e nada muda nos seus projetos até você criar outra organização. Por enquanto, todas usam as contas deste computador: login, limites, papéis e modelos separados vêm depois.
+- O bloco **Aparência** agora é **Configurações**, e **Procurar atualização** saiu do menu Blocos para lá.
+- A pergunta do próprio líder não tem mais uma linha na árvore do menu: a linha dele diz "espera você".
+- As siglas precisam dos scripts do Dux Herdr que as escrevem. Sem eles, a tarefa continua com o nome de antes.
+- Se voltar para a 0.6.0, leia antes as [limitações](docs/limitacoes.md).
 
 ## 0.6.0
 
