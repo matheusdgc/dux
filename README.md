@@ -20,7 +20,7 @@ O app usa os times do Dux Herdr. O Dux Herdr funciona sozinho, com o painel do H
 
 ## Feito em Tauri e Rust, para ser leve
 
-O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **9 MB** (medido na 0.6.0).
+O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **9 MB** (medido na 0.7.0).
 
 | Parte | Tecnologia | O que faz |
 |---|---|---|
@@ -48,7 +48,8 @@ Funciona no Windows 11.
 
 | Versão do app | O que trouxe |
 |---|---|
-| **0.6.0** (atual) | **Começar o dia pelo Dux:** ele liga o núcleo, traz os líderes de volta e abre líderes novos. Visual novo, com Times em lista e detalhe e o menu em árvore |
+| **0.7.0** (atual) | **Organizações:** separe os times pessoais dos da empresa. O time inteiro à vista no menu e em Times, com o modelo e o estado de cada um, e as Configurações num lugar só |
+| 0.6.0 | **Começar o dia pelo Dux:** ele liga o núcleo, traz os líderes de volta e abre líderes novos. Visual novo, com Times em lista e detalhe e o menu em árvore |
 | 0.5.1 | um modelo pausado mais atrás na fila não esconde mais quem assume |
 | 0.5.0 | **Trocar o modelo pelo Mapa:** quando o limite de um acaba, um clique põe outro no lugar, e o original volta sozinho |
 | 0.4.0 | **Mapa do time:** quem trabalha, quem espera você, quem falhou e quem está livre, em todos os times de uma vez |
@@ -56,6 +57,6 @@ Funciona no Windows 11.
 | 0.2.0 | visual novo, menu lateral, pedidos e times numa tela só, um cartão por tarefa com as fases |
 | 0.1.1 | endereço novo das atualizações |
 | 0.1.0 | primeira versão, com instalador e atualização pelo botão |
-| próxima | separar os times por organização, como pessoal e empresa, e o começo do motor próprio, sem depender do Herdr |
+| próxima | o motor próprio em teste, para abrir líderes sem o Herdr, e mudar as pausas dos modelos e arquivar tarefas pelo app |
 
 Tudo o que mudou está no [histórico de versões](https://github.com/matheusdgc/dux/blob/app/CHANGELOG.md).
