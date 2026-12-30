@@ -1,6 +1,7 @@
 //! O que o agente diz de si, visto por quem pergunta ao segurador.
 #![cfg(windows)]
 
+use std::fs::File;
 use std::io::Write;
 use std::os::windows::fs::OpenOptionsExt;
 use std::time::{Duration, Instant};
@@ -52,13 +53,7 @@ fn responde_a_pergunta() {
 fn ficha_presa_nao_para_a_leitura() {
     let b = BancaMotor::nova();
     let f = mandado(&b);
-    let disco = b.raiz.join("terminais").join(format!("{}.json", f.address));
-    // Como o `open` do Python: lê sem deixar ninguém trocar. Cada gravação insiste por 2 s.
-    let leitor = fs::OpenOptions::new()
-        .read(true)
-        .share_mode(1)
-        .open(&disco)
-        .unwrap();
+    let leitor = prender(&b, &f.address);
     let muitas = "state=working\rstate=done\r".repeat(20);
     b.digitar(&f.address, &format!("{muitas}linhas\r"));
     b.ate_mostrar(&f.address, "fim 40");
@@ -71,6 +66,62 @@ fn ficha_presa_nao_para_a_leitura() {
         let f = b.ficha(&f.address);
         (f.turn == 20 && f.status.as_deref() == Some("done")).then_some(())
     });
+}
+
+#[test]
+fn ficha_presa_nao_segura_quem_espera() {
+    let b = BancaMotor::nova();
+    let f = mandado(&b);
+    let a = &f.address;
+    let juntos = |depois: Option<u64>, prazo: u64, antes: &(dyn Fn() + Sync)| {
+        let conta = Contador::novo(&b, a);
+        thread::scope(|s| {
+            let esperas: Vec<_> = (0..8)
+                .map(|_| s.spawn(|| (esperar(&b, a, depois, prazo), Instant::now())))
+                .collect();
+            let mut inicio = Instant::now();
+            if prazo == FOLGA {
+                conta.ate_ter(8);
+                inicio = Instant::now();
+                antes();
+            }
+            let limite = Duration::from_secs(2);
+            let voltas = esperas.into_iter().map(|e| e.join().unwrap());
+            voltas
+                .map(|(r, fim)| {
+                    assert!(fim - inicio < limite, "voltou em {:?}", fim - inicio);
+                    r
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+
+    let leitor = prender(&b, a);
+    b.digitar(a, "state=working\r");
+    ate("trabalhar", || {
+        (b.pedir(a, json!({"op": "ficha"}))["turn"] == 1).then_some(())
+    });
+    for r in juntos(None, 200, &|| ()) {
+        assert_eq!((&r["esgotou"], &r["turn"]), (&json!(true), &json!(1)));
+    }
+    let fim = || drop(b.pedir(a, json!({"op": "encerrar"})));
+    for r in juntos(None, FOLGA, &fim) {
+        assert_eq!(r["state"], "finished");
+    }
+    // Quem termina ainda espera um pouco pelo arquivo.
+    drop(leitor);
+    assert_eq!(b.ate_terminar(&f).turn, 1);
+}
+
+#[test]
+fn tamanho_chega_ao_disco_depois() {
+    let b = BancaMotor::nova();
+    let f = mandado(&b);
+    let leitor = prender(&b, &f.address);
+    let r = b.pedir(&f.address, json!({"op": "tamanho", "cols": 97, "rows": 31}));
+    assert_eq!(r, json!({}));
+    drop(leitor);
+    ate("gravar", || (b.ficha(&f.address).cols == 97).then_some(()));
 }
 
 #[test]
@@ -116,9 +167,10 @@ fn espera_a_mudanca() {
     );
 
     // Quem já esperava volta quando muda. O OpenCode termina assim, sem `done`.
+    let conta = Contador::novo(&b, a);
     let r = thread::scope(|s| {
         let espera = s.spawn(|| esperar(&b, a, Some(0), FOLGA));
-        ate_ligar(&b, a, 1);
+        conta.ate_ter(1);
         b.digitar(a, "state=clear\rstate=idle\r");
         espera.join().unwrap()
     });
@@ -139,15 +191,31 @@ fn espera_a_mudanca() {
     assert!(antes.elapsed() < Duration::from_secs(FOLGA / 2000));
 }
 
-/// Espera `n` pedidos presos no segurador, além de quem conta e da ponta livre.
-fn ate_ligar(b: &BancaMotor, address: &str, n: u32) {
-    ate("os pedidos chegarem", || {
-        (pontas(b, address) >= n + 2).then_some(())
-    });
+/// Uma ligação que só conta as outras. Começa quando não há mais ninguém, nem fechando.
+struct Contador(File);
+
+impl Contador {
+    fn novo(b: &BancaMotor, address: &str) -> Self {
+        let c = Contador(Canal::ligar(&b.canal(address), PRAZO).unwrap());
+        c.ate_ter(0);
+        c
+    }
+
+    /// Além desta e da ponta que espera o próximo.
+    fn ate_ter(&self, n: u32) {
+        ate(&format!("{n} ligados"), || {
+            (prova::pontas(&self.0).unwrap() == n + 2).then_some(())
+        });
+    }
 }
 
-fn pontas(b: &BancaMotor, address: &str) -> u32 {
-    prova::pontas(&Canal::ligar(&b.canal(address), PRAZO).unwrap()).unwrap()
+/// Como o `open` do Python: lê sem deixar ninguém trocar. Cada gravação insiste por 2 s.
+fn prender(b: &BancaMotor, address: &str) -> File {
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(b.raiz.join("terminais").join(format!("{address}.json")))
+        .unwrap()
 }
 
 #[test]
@@ -170,8 +238,10 @@ fn em_pergunta_volta_na_hora() {
             &json!("answer: Posso? (Sim · Não)")
         )
     );
-    // O que a espera disse já está no disco, menos a mensagem, que nunca vai para lá.
-    assert_eq!(b.ficha(&f.address).status.as_deref(), Some("blocked"));
+    // O disco alcança o que a espera disse, menos a mensagem, que nunca vai para lá.
+    ate("gravar", || {
+        (b.ficha(&f.address).status.as_deref() == Some("blocked")).then_some(())
+    });
     let disco = b.raiz.join("terminais").join(format!("{}.json", f.address));
     let disco = fs::read_to_string(disco).unwrap();
     assert!(!disco.contains("Posso"), "{disco}");
@@ -219,15 +289,19 @@ fn terminou_espera_a_tela() {
 fn o_fim_do_terminal_acorda_quem_espera() {
     let b = BancaMotor::nova();
     let f = mandado(&b);
-    b.digitar(&f.address, "state=working\r");
+    b.digitar(
+        &f.address,
+        "state=working:id=a\rstate=blocked:id=a/b\rstate=done:id=c\rstate=working\r",
+    );
     ate("trabalhar", || {
         (b.ficha(&f.address).turn == 1).then_some(())
     });
+    let conta = Contador::novo(&b, &f.address);
     thread::scope(|s| {
         let esperas: Vec<_> = (0..5)
             .map(|_| s.spawn(|| esperar(&b, &f.address, None, FOLGA)))
             .collect();
-        ate_ligar(&b, &f.address, 5);
+        conta.ate_ter(5);
         b.pedir(&f.address, json!({"op": "encerrar"}));
         for e in esperas {
             let r = e.join().unwrap();
@@ -237,6 +311,8 @@ fn o_fim_do_terminal_acorda_quem_espera() {
             );
             // Quem caiu no meio não está trabalhando.
             assert_eq!(r["status"], Value::Null);
+            let ajudantes: Vec<_> = r["records"].as_object().unwrap().keys().collect();
+            assert_eq!(ajudantes, ["c"]);
         }
     });
     assert_eq!(b.ate_terminar(&f).status, None);
@@ -253,6 +329,7 @@ fn quem_desiste_da_espera_nao_deixa_nada() {
             .to_string()
             .into_bytes(),
     });
+    let conta = Contador::novo(&b, &f.address);
     let desistem: Vec<_> = (0..20)
         .map(|_| {
             let mut c = Canal::ligar(&b.canal(&f.address), PRAZO).unwrap();
@@ -260,15 +337,12 @@ fn quem_desiste_da_espera_nao_deixa_nada() {
             c
         })
         .collect();
-    ate_ligar(&b, &f.address, 20);
+    conta.ate_ter(20);
     // Os que esperam não atrapalham os outros.
     b.digitar(&f.address, "state=working\r");
     ate("trabalhar", || {
         (b.ficha(&f.address).turn == 1).then_some(())
     });
     drop(desistem);
-    // Ficam a livre, a de quem conta e talvez a do último pedido, ainda saindo.
-    ate("soltar todos", || {
-        (pontas(&b, &f.address) <= 3).then_some(())
-    });
+    conta.ate_ter(0);
 }

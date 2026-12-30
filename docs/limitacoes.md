@@ -72,6 +72,10 @@
 - Um arquivo de papel sem cabeçalho, só de leitura, que é um atalho ou com um nome de modelo mal escrito não é alterado: a tela diz o motivo.
 - Fechar a fila enquanto um disco lento ainda grava esconde o aviso, se der erro. Abra de novo para ver a fila que ficou.
 
+## No motor do Dux, ainda em construção
+
+- Com o computador muito ocupado, o fim da resposta de um agente pode chegar depois do aviso de que ele terminou.
+
 ## No resto do app
 
 - Com três blocos lado a lado numa janela de 640 px e a letra "Muito maior", os títulos de Times quebram no meio da palavra.

@@ -47,9 +47,9 @@ fn obedecer(mensagem: &[u8]) {
     for ordem in String::from_utf8_lossy(mensagem).split_terminator('\r') {
         if ordem == "linhas" {
             thread::sleep(Duration::from_millis(40));
-            for n in 1..=40 {
-                mostrar(&format!("fim {n}\r\n"));
-            }
+            // De uma vez: com o PC ocupado, 40 escritas passam de 1 s, o teto de quem espera.
+            let linhas: String = (1..=40).map(|n| format!("fim {n}\r\n")).collect();
+            mostrar(&linhas);
         } else {
             mostrar(&format!("\x1b]7501;{ordem}\x1b\\"));
         }

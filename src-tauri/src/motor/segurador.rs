@@ -27,6 +27,10 @@ const QUIETA: Duration = Duration::from_millis(150);
 const TETO_DA_QUIETA: Duration = Duration::from_secs(1);
 /// De quanto em quanto tempo se confere se quem espera ainda está lá.
 const RONDA: Duration = Duration::from_secs(1);
+/// Quem espera dá ao disco esta chance de alcançar a resposta, para o `ls` seguinte dizer o mesmo.
+const ESPERA_DO_DISCO: Duration = Duration::from_millis(200);
+/// Quanto o fim aguarda um arquivo preso por outro programa.
+const ULTIMA_GRAVACAO: Duration = Duration::from_secs(5);
 /// Um ano. O relógio não aceita somar qualquer número.
 const MAIOR_PRAZO_MS: u64 = 365 * 24 * 60 * 60 * 1000;
 const MAIS_AJUDANTES: usize = 256;
@@ -121,20 +125,20 @@ struct Terminal {
     guardado: Mutex<Guardado>,
     /// Só por instantes: quem lê a saída do agente passa por aqui a cada pedaço.
     agora: Mutex<Agora>,
-    /// O estado mudou, ou ninguém mais espera.
+    /// O estado mudou, o disco alcançou a ficha ou ninguém mais espera.
     mudou: Condvar,
-    /// A ficha como está no disco. A trava dura a gravação, que pode insistir, e por isso é separada de `agora`.
-    no_disco: Mutex<Ficha>,
 }
 
 /// O que se sabe do terminal neste instante.
 struct Agora {
     ficha: Ficha,
-    /// Há algo na ficha que o disco pode não ter.
+    /// O disco ainda não tem esta ficha. Quem a muda liga isto e avisa `mudou`; só `gravar_sempre` grava e desliga.
     por_gravar: bool,
     /// O último aviso do próprio terminal. Um `clear` não o esquece: o OpenCode o manda antes de repetir o estado, e
     /// isso não é um turno novo nem outro pedido.
     ultimo: Option<Aviso>,
+    /// De `working` até `idle`, `done` ou `error`. Uma pergunta no meio não o fecha.
+    turno_aberto: bool,
     desde: Instant,
     ultima_saida: Instant,
     /// Do que falou há mais tempo ao mais recente.
@@ -150,6 +154,7 @@ impl Agora {
             ficha,
             por_gravar: false,
             ultimo: None,
+            turno_aberto: false,
             desde: hora,
             ultima_saida: hora,
             ajudantes: Vec::new(),
@@ -172,19 +177,19 @@ impl Agora {
             }
             return;
         }
-        self.por_gravar = true;
         if limpa {
             self.ajudantes.clear();
+            self.por_gravar |= self.ficha.status.is_some();
             self.sem_status();
             return;
         }
-        let antes = self.ultimo.as_ref();
-        let seguia = antes.is_some_and(|u| ["working", "blocked"].contains(&u.estado));
-        if aviso.estado == "working" && !seguia {
-            self.ficha.turn += 1;
+        if aviso.estado != "blocked" {
+            let trabalha = aviso.estado == "working";
+            self.ficha.turn += u64::from(trabalha && !self.turno_aberto);
+            self.turno_aberto = trabalha;
         }
         // Repetir não é mudar. Só num pedido outra mensagem é outro pedido; no resto, é o agente narrando.
-        let igual = antes.is_some_and(|u| {
+        let igual = self.ultimo.as_ref().is_some_and(|u| {
             (u.estado, &u.tipo) == (aviso.estado, &aviso.tipo)
                 && (u.mensagem == aviso.mensagem || aviso.estado != "blocked")
         });
@@ -192,6 +197,8 @@ impl Agora {
             self.ficha.status_ms = Some(agora_ms());
             self.desde = Instant::now();
         }
+        // Depois de um `clear`, o mesmo aviso volta a valer.
+        self.por_gravar |= !igual || self.ficha.status.is_none();
         self.ficha.status = Some(aviso.estado.to_owned());
         self.ficha.status_kind.clone_from(&aviso.tipo);
         self.ultimo = Some(aviso);
@@ -286,7 +293,6 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
     let terminal = Arc::new(Terminal {
         console,
         guardado: Mutex::new(Guardado::novo(f.cols, f.rows)),
-        no_disco: Mutex::new(f.clone()),
         agora: Mutex::new(Agora::novo(f)),
         mudou: Condvar::new(),
     });
@@ -372,9 +378,6 @@ impl Terminal {
             let achados = avisos.ler(&pedaco[..n]);
             let mut agora = self.agora.lock().unwrap();
             agora.ultima_saida = Instant::now();
-            if achados.is_empty() {
-                continue;
-            }
             for achado in achados {
                 match achado {
                     Achado::Estado(aviso) => agora.aplicar(aviso),
@@ -382,55 +385,54 @@ impl Terminal {
                     Achado::Pergunta => drop(perguntou.try_send(())),
                 }
             }
-            drop(agora);
-            self.mudou.notify_all();
+            // Um aviso repetido não acorda ninguém.
+            if agora.por_gravar {
+                self.mudou.notify_all();
+            }
         }
         // Sem terminal não há como seguir. No caminho normal o agente já saiu.
         self.console.encerrar();
     }
 
     fn terminar(&self, codigo: u32) -> ! {
-        {
-            let mut agora = self.agora.lock().unwrap();
-            agora.ficha.state = Estado::Finished;
-            agora.ficha.exit_code = Some(codigo);
-            agora.ficha.finished_ms = Some(agora_ms());
-            if let Some("working" | "blocked") = agora.ficha.status.as_deref() {
-                agora.sem_status();
-            }
+        let mut agora = self.agora.lock().unwrap();
+        agora.ficha.state = Estado::Finished;
+        agora.ficha.exit_code = Some(codigo);
+        agora.ficha.finished_ms = Some(agora_ms());
+        let em_curso = |estado: &str| ["working", "blocked"].contains(&estado);
+        if agora.ficha.status.as_deref().is_some_and(em_curso) {
+            agora.sem_status();
         }
-        // Se não der, a ficha se lê como `lost`, que ainda é verdade.
-        let _ = self.gravar();
+        agora.ajudantes.retain(|a| !em_curso(a.estado));
+        agora.por_gravar = true;
         self.mudou.notify_all();
+        // Se não der, a ficha se lê como `lost`, que ainda é verdade.
+        let (agora, _) = self
+            .mudou
+            .wait_timeout_while(agora, ULTIMA_GRAVACAO, |a| a.por_gravar)
+            .unwrap();
         // Quem esperava recebe a resposta, mas quem não a lê não segura o fim.
-        let agora = self.agora.lock().unwrap();
-        let _ = self
+        let _fim = self
             .mudou
             .wait_timeout_while(agora, RONDA, |a| a.esperando > 0);
-        // Ninguém fica no meio de uma gravação.
-        let _fim = self.no_disco.lock().unwrap();
         process::exit(0)
     }
 
-    /// Deixa no disco a ficha deste instante. Cada um grava a mais nova, então a última a gravar é a certa.
-    fn gravar(&self) -> io::Result<()> {
-        let mut no_disco = self.no_disco.lock().unwrap();
-        let nova = self.agora.lock().unwrap().ficha.clone();
-        if *no_disco != nova {
-            ficha::gravar(&nova)?;
-            *no_disco = nova;
-        }
-        Ok(())
-    }
-
+    /// O único que grava: insistir com um arquivo preso não para mais ninguém.
     fn gravar_sempre(&self) {
+        let mut agora = self.agora.lock().unwrap();
         loop {
-            let agora = self.agora.lock().unwrap();
-            let mut agora = self.mudou.wait_while(agora, |a| !a.por_gravar).unwrap();
-            agora.por_gravar = false;
+            agora = self.mudou.wait_while(agora, |a| !a.por_gravar).unwrap();
+            let nova = agora.ficha.clone();
             drop(agora);
-            while self.gravar().is_err() {
+            let gravou = ficha::gravar(&nova).is_ok();
+            if !gravou {
                 thread::sleep(RONDA);
+            }
+            agora = self.agora.lock().unwrap();
+            if gravou && agora.ficha == nova {
+                agora.por_gravar = false;
+                self.mudou.notify_all();
             }
         }
     }
@@ -450,7 +452,7 @@ impl Terminal {
 
     fn ate_parar(&self, depois: Option<u64>, prazo_ms: u64, quem: &File) -> io::Result<Value> {
         let limite = Instant::now() + Duration::from_millis(prazo_ms.min(MAIOR_PRAZO_MS));
-        let resposta = loop {
+        loop {
             // Sem a trava: é uma pergunta ao Windows.
             if !Canal::ligado(quem) {
                 return Err(io::ErrorKind::BrokenPipe.into());
@@ -459,19 +461,22 @@ impl Terminal {
             let hora = Instant::now();
             let pronta = agora.pronta(depois);
             if pronta.is_some_and(|p| p <= hora) {
-                break agora.contar()?;
+                let r = agora.contar();
+                let chance = ESPERA_DO_DISCO.min(limite.saturating_duration_since(hora));
+                drop(
+                    self.mudou
+                        .wait_timeout_while(agora, chance, |a| a.por_gravar),
+                );
+                return r;
             }
             if limite <= hora {
                 let mut r = agora.contar()?;
                 r["esgotou"] = json!(true);
-                break r;
+                return Ok(r);
             }
             let acorda = pronta.unwrap_or(limite).min(limite).min(hora + RONDA);
             drop(self.mudou.wait_timeout(agora, acorda - hora).unwrap());
-        };
-        // Quem recebe a resposta e olha as fichas vê a mesma coisa.
-        let _ = self.gravar();
-        Ok(resposta)
+        }
     }
 
     fn atender(&self, mut quem: File) {
@@ -553,9 +558,9 @@ impl Terminal {
             g.mudar_tamanho(cols, rows);
             let mut agora = self.agora.lock().unwrap();
             (agora.ficha.cols, agora.ficha.rows) = (cols, rows);
+            agora.por_gravar = true;
         }
-        // O terminal já mudou; a próxima gravação leva o tamanho certo.
-        let _ = self.gravar();
+        self.mudou.notify_all();
         json!({})
     }
 }
@@ -601,6 +606,12 @@ mod tests {
             ("idle working clear idle clear idle working", 2),
             ("working clear blocked clear working clear working", 1),
             ("working error working", 2),
+            // Uma pergunta antes do trabalho, como a de confiança na pasta.
+            ("idle blocked working done", 1),
+            (
+                "idle blocked working blocked working done blocked working",
+                2,
+            ),
         ] {
             let mut a = agora();
             for estado in avisos.split(' ') {
@@ -630,6 +641,22 @@ mod tests {
             "outra pergunta"
         );
         assert!(mudou("state=blocked:kind=permission:msg=YWI"));
+    }
+
+    #[test]
+    fn repetir_nao_acorda_ninguem() {
+        let mut a = agora();
+        let mut grava = |corpo: &str| {
+            a.por_gravar = false;
+            avisar(&mut a, corpo);
+            a.por_gravar
+        };
+        assert!(grava("state=working"));
+        assert!(!grava("state=working:msg=YQ"));
+        assert!(!grava("state=blocked:id=a"));
+        assert!(grava("state=clear"));
+        assert!(!grava("state=clear"));
+        assert!(grava("state=working"), "o clear tinha apagado");
     }
 
     #[test]

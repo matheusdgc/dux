@@ -297,8 +297,10 @@ fn tamanho_e_codigo_de_saida() {
     );
     b.digitar(&f.address, "mode con\r");
     b.ate_mostrar(&f.address, " 97");
-    let agora = b.ficha(&f.address);
-    assert_eq!((agora.cols, agora.rows), (97, 31));
+    ate("o tamanho no disco", || {
+        let agora = b.ficha(&f.address);
+        ((agora.cols, agora.rows) == (97, 31)).then_some(())
+    });
     let cabeca = b.saida(&f.address).cabeca;
     assert_eq!(
         (&cabeca["cols"], &cabeca["rows"]),
