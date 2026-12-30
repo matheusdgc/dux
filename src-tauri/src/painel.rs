@@ -241,19 +241,13 @@ impl Painel {
         self.mudar_organizacoes(guarda, emitir, |o| mover(o, pasta, id))
     }
 
-    /// Os projetos dela que a pessoa tirou da lista não impedem, porque a tela não os mostra: se voltarem, são de Pessoal.
     pub fn apagar_organizacao(
         &self,
         guarda: &Guarda,
         emitir: &impl Fn(&str, &Value),
         id: &str,
     ) -> Result<(), String> {
-        self.tentar_mudar(guarda, emitir, |e| {
-            let (orgs, tirados) = (&mut e.organizacoes, &e.tirados);
-            orgs.projetos
-                .retain(|p, dela| dela != id || !tirados.contains_key(p));
-            apagar(orgs, id)
-        })
+        self.tentar_mudar(guarda, emitir, |e| apagar(e, id))
     }
 
     /// Se os líderes ainda podem estar voltando. Numa conexão nova ainda não se sabe, e conta que sim.
@@ -1132,7 +1126,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
     }
 
     #[test]
-    fn apagar_esquece_os_projetos_que_sairam_da_lista() {
+    fn apagar_nao_conta_os_projetos_que_sairam_da_lista() {
         let dux = ComOrganizacoes::com(vec![]);
         let recusa = "Mova os projetos dela antes.";
         assert_eq!(dux.apagar("empresa").unwrap_err(), recusa);
@@ -1151,7 +1145,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         dux.apagar("empresa").unwrap();
         mudar(&|e| devolver(e, padaria));
         assert_eq!(dux.gravado().organizacoes.lista.len(), 1);
-        assert_eq!(dux.de("c:/projetos/padaria"), None);
+        assert_eq!(dux.de("c:/projetos/padaria").unwrap(), "pessoal");
     }
 
     #[test]
@@ -1199,10 +1193,13 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
     #[tokio::test]
     async fn os_projetos_saem_ao_abrir_e_quando_um_lider_traz_uma_pasta() {
         let pasta = Pasta::nova();
-        let estado = EstadoDux {
+        let mut estado = EstadoDux {
             projetos: vec!["C:/padaria".into()],
             ..Default::default()
         };
+        criar(&mut estado.organizacoes, "Empresa").unwrap();
+        mover(&mut estado.organizacoes, "C:/padaria", "empresa").unwrap();
+        escolher(&mut estado.organizacoes, Some("empresa".into()));
         salvar(&pasta.join("estado.json"), &estado).unwrap();
         let lider = json!({"address": "t1", "name": "cto-loja", "state": "live", "cwd": "C:/loja"});
         let foto = json!({"channel": 5, "seq": 1, "terminals": [lider]});

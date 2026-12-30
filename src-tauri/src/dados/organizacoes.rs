@@ -23,8 +23,7 @@ pub struct Organizacao {
     pub cor: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Organizacoes {
     /// Sempre com Pessoal.
     pub lista: Vec<Organizacao>,
@@ -52,18 +51,28 @@ fn pessoal() -> Organizacao {
     }
 }
 
-/// Um valor estranho aqui não pode custar o arquivo inteiro: vira o padrão.
+/// Item por item: um estranho não pode custar os outros, nem o arquivo inteiro. O registro de uma organização que se
+/// perdeu fica: vale como Pessoal, e volta se ela for criada de novo com o mesmo nome.
 pub fn ler<'de, D: Deserializer<'de>>(de: D) -> Result<Organizacoes, D::Error> {
     let lido = Value::deserialize(de)?;
-    let mut orgs: Organizacoes = serde_json::from_value(lido).unwrap_or_default();
+    let mut orgs = Organizacoes {
+        lista: vec![],
+        ..Default::default()
+    };
+    let itens = lido["lista"].as_array().into_iter().flatten();
+    for mut org in itens.filter_map(|o| Organizacao::deserialize(o).ok()) {
+        if !existe(&orgs, &org.id) {
+            org.cor %= CORES;
+            orgs.lista.push(org);
+        }
+    }
     if !existe(&orgs, PESSOAL) {
         orgs.lista.insert(0, pessoal());
     }
-    for org in &mut orgs.lista {
-        org.cor %= CORES;
-    }
-    let na_tela = orgs.na_tela.take();
-    escolher(&mut orgs, na_tela);
+    let pares = lido["projetos"].as_object().into_iter().flatten();
+    let pares = pares.filter_map(|(p, id)| Some((p.clone(), id.as_str()?.to_owned())));
+    orgs.projetos = pares.collect();
+    escolher(&mut orgs, lido["na_tela"].as_str().map(str::to_owned));
     Ok(orgs)
 }
 
@@ -121,6 +130,14 @@ fn conferir_nome<'a>(
     Ok(nome)
 }
 
+/// O id no registro mais fundo que contém a pasta, dada por `norm`, como o `orgDaPasta` da tela.
+fn de<'a>(orgs: &'a Organizacoes, pasta: &str) -> &'a str {
+    let contem = orgs.projetos.iter().filter(|(p, _)| dentro(pasta, p));
+    contem
+        .max_by_key(|(p, _)| p.len())
+        .map_or(PESSOAL, |(_, id)| id)
+}
+
 /// Devolve o id, que não muda com o nome.
 pub fn criar(orgs: &mut Organizacoes, nome: &str) -> Result<String, String> {
     let nome = conferir_nome(orgs, nome, None)?.to_owned();
@@ -150,15 +167,26 @@ pub fn mudar(orgs: &mut Organizacoes, id: &str, nome: &str, cor: u8) -> Result<(
     Ok(())
 }
 
-pub fn apagar(orgs: &mut Organizacoes, id: &str) -> Result<(), String> {
+/// Recusa se a pessoa vê algum projeto nela. Os que ela tirou da lista não impedem: se voltarem, são de Pessoal.
+pub fn apagar(estado: &mut EstadoDux, id: &str) -> Result<(), String> {
+    let (orgs, tirados) = (&mut estado.organizacoes, &estado.tirados);
     if id == PESSOAL {
         return Err("Pessoal não pode ser apagada.".into());
     }
     if !existe(orgs, id) {
         return Err(SUMIU.into());
     }
-    if orgs.projetos.values().any(|dela| dela == id) {
+    let registros = orgs.projetos.iter();
+    let dela = registros.filter(|(r, o)| *o == id && !tirados.contains_key(*r));
+    let dela: Vec<_> = dela.map(|(r, _)| r).collect();
+    let mut lista = estado.projetos.iter().map(|p| norm(p));
+    let tem = lista.any(|p| de(orgs, &p) == id || dela.iter().any(|r| dentro(r, &p)));
+    if tem {
         return Err("Mova os projetos dela antes.".into());
+    }
+    // Sem o registro, um deles passaria a seguir a pasta de cima, que pode ser de outra.
+    for (_, org) in orgs.projetos.iter_mut().filter(|(_, o)| *o == id) {
+        *org = PESSOAL.into();
     }
     orgs.lista.retain(|o| o.id != id);
     orgs.na_tela.take_if(|na_tela| na_tela == id);
@@ -183,26 +211,30 @@ pub fn escolher(orgs: &mut Organizacoes, id: Option<String>) {
     orgs.na_tela = id.filter(|id| existe(orgs, id));
 }
 
-/// Registra uma pasta que o Dux ainda não conhece. As conhecidas, mesmo dentro dela, ficam onde estão.
+/// Registra uma pasta que o Dux ainda não conhece, nem de quando estava na lista. As conhecidas, mesmo dentro dela, ficam
+/// onde estão.
 pub fn registrar_nova(estado: &mut EstadoDux, pasta: &str, id: Option<&str>) {
-    let orgs = &mut estado.organizacoes;
+    let (orgs, tirados) = (&mut estado.organizacoes, &estado.tirados);
     let chave = norm(pasta);
     let Some(id) = id.filter(|id| existe(orgs, id) && !chave.is_empty()) else {
         return;
     };
-    let conhecidas: Vec<_> = estado.projetos.iter().map(|p| norm(p)).collect();
-    let registros = &mut orgs.projetos;
-    let mut todas = conhecidas.iter().chain(registros.keys());
-    if todas.any(|p| dentro(&chave, p)) {
+    let lista: Vec<_> = estado.projetos.iter().map(|p| norm(p)).collect();
+    if lista.iter().any(|p| dentro(&chave, p))
+        || tirados.contains_key(&chave)
+        || orgs.projetos.contains_key(&chave)
+    {
         return;
     }
-    // Sem registro próprio, elas passariam a seguir a pasta nova.
-    for p in conhecidas.into_iter().filter(|p| dentro(p, &chave)) {
-        if !registros.keys().any(|r| dentro(&p, r)) {
-            registros.insert(p, PESSOAL.into());
+    // Sem um registro dali para dentro, elas passariam a seguir a pasta nova.
+    for p in lista.iter().chain(tirados.keys()) {
+        let mut registros = orgs.projetos.keys();
+        if dentro(p, &chave) && !registros.any(|r| dentro(p, r) && dentro(r, &chave)) {
+            let atual = de(orgs, p).to_owned();
+            orgs.projetos.insert(p.clone(), atual);
         }
     }
-    registros.insert(chave, id.to_owned());
+    orgs.projetos.insert(chave, id.to_owned());
 }
 
 #[cfg(test)]
@@ -211,6 +243,7 @@ mod tests {
 
     use super::*;
     use crate::dados::projetos::{devolver, tirar};
+    use crate::dados::teste::Pasta;
 
     fn com<const N: usize>(nomes: [&str; N]) -> Organizacoes {
         let mut orgs = Organizacoes::default();
@@ -218,6 +251,17 @@ mod tests {
             criar(&mut orgs, nome).unwrap();
         }
         orgs
+    }
+
+    fn com_lista<const N: usize, const M: usize>(
+        projetos: [&str; N],
+        nomes: [&str; M],
+    ) -> EstadoDux {
+        EstadoDux {
+            projetos: projetos.map(str::to_owned).into(),
+            organizacoes: com(nomes),
+            ..Default::default()
+        }
     }
 
     fn registros<const N: usize>(pares: [(&str, &str); N]) -> BTreeMap<String, String> {
@@ -284,23 +328,70 @@ mod tests {
 
     #[test]
     fn apagar_so_uma_vazia() {
-        let mut orgs = com(["Empresa", "Doca"]);
-        mover(&mut orgs, "C:/projetos/loja", "empresa").unwrap();
-        escolher(&mut orgs, Some("doca".into()));
-        let antes = orgs.clone();
+        let mut estado = com_lista(["C:/projetos/loja"], ["Empresa", "Doca"]);
+        mover(&mut estado.organizacoes, "C:/projetos/loja", "empresa").unwrap();
+        escolher(&mut estado.organizacoes, Some("doca".into()));
+        let antes = estado.clone();
         for (id, motivo) in [
             ("pessoal", "Pessoal não pode ser apagada."),
             ("empresa", "Mova os projetos dela antes."),
             ("x", SUMIU),
         ] {
-            assert_eq!(apagar(&mut orgs, id).unwrap_err(), motivo);
+            assert_eq!(apagar(&mut estado, id).unwrap_err(), motivo);
         }
-        assert_eq!(orgs, antes);
-        mover(&mut orgs, "C:/projetos/loja", "pessoal").unwrap();
-        apagar(&mut orgs, "empresa").unwrap();
-        assert_eq!(orgs.na_tela.as_deref(), Some("doca"));
-        apagar(&mut orgs, "doca").unwrap();
+        assert_eq!(estado, antes);
+        mover(&mut estado.organizacoes, "C:/projetos/loja", "pessoal").unwrap();
+        apagar(&mut estado, "empresa").unwrap();
+        assert_eq!(estado.organizacoes.na_tela.as_deref(), Some("doca"));
+        apagar(&mut estado, "doca").unwrap();
+        let orgs = estado.organizacoes;
         assert_eq!((ids(&orgs), &orgs.na_tela), (vec!["pessoal"], &None));
+    }
+
+    const TEM_PROJETOS: &str = "Mova os projetos dela antes.";
+
+    #[test]
+    fn apagar_ve_o_projeto_que_segue_uma_pasta_tirada() {
+        // De verdade e sem o `team.md`: com ele, o `tirar` levaria a loja junto.
+        let raiz = Pasta::nova();
+        let (cima, loja) = (raiz.to_str().unwrap(), raiz.join("loja"));
+        let loja = loja.to_str().unwrap();
+        let mut estado = com_lista([cima, loja], ["Empresa"]);
+        mover(&mut estado.organizacoes, cima, "empresa").unwrap();
+        tirar(&mut estado, cima, 5000);
+        assert_eq!(estado.projetos, [loja]);
+        assert_eq!(apagar(&mut estado, "empresa").unwrap_err(), TEM_PROJETOS);
+    }
+
+    #[test]
+    fn o_projeto_tirado_de_uma_apagada_volta_em_pessoal() {
+        let mut estado = com_lista(["C:/projetos", "C:/projetos/loja"], ["Empresa", "Doca"]);
+        mover(&mut estado.organizacoes, "C:/projetos", "doca").unwrap();
+        mover(&mut estado.organizacoes, "C:/projetos/loja", "empresa").unwrap();
+        tirar(&mut estado, "C:/projetos/loja", 5000);
+        apagar(&mut estado, "empresa").unwrap();
+        devolver(&mut estado, "C:/projetos/loja");
+        assert_eq!(de(&estado.organizacoes, "c:/projetos/loja"), "pessoal");
+        assert_eq!(de(&estado.organizacoes, "c:/projetos"), "doca");
+    }
+
+    #[test]
+    fn so_o_que_a_pessoa_ve_impede_apagar() {
+        for (registro, tirado, impede) in [
+            ("C:/projetos/loja/a/b", false, true),
+            ("C:/projetos/loja/a/b", true, false),
+            // Fora da lista e dos tirados: um time que só aparecia por uma worktree.
+            ("C:/projetos/padaria", false, false),
+            ("C:/projetos/loja2", false, false),
+        ] {
+            let mut estado = com_lista(["C:/projetos/loja"], ["Empresa"]);
+            mover(&mut estado.organizacoes, registro, "empresa").unwrap();
+            if tirado {
+                tirar(&mut estado, registro, 5000);
+            }
+            let fim = apagar(&mut estado, "empresa");
+            assert_eq!(fim.is_err(), impede, "{registro} {tirado}");
+        }
     }
 
     #[test]
@@ -336,11 +427,7 @@ mod tests {
 
     #[test]
     fn tirar_e_devolver_guarda_a_organizacao() {
-        let mut estado = EstadoDux {
-            projetos: vec!["C:/projetos/Loja".into()],
-            organizacoes: com(["Empresa"]),
-            ..Default::default()
-        };
+        let mut estado = com_lista(["C:/projetos/Loja"], ["Empresa"]);
         mover(&mut estado.organizacoes, "C:/projetos/loja", "empresa").unwrap();
         let antes = estado.clone();
         tirar(&mut estado, "C:/projetos/loja", 5000);
@@ -351,11 +438,7 @@ mod tests {
 
     #[test]
     fn so_uma_pasta_nova_e_registrada() {
-        let mut estado = EstadoDux {
-            projetos: vec!["C:/projetos/loja".into()],
-            organizacoes: com(["Empresa"]),
-            ..Default::default()
-        };
+        let mut estado = com_lista(["C:/projetos/loja", "C:/projetos/doca"], ["Empresa"]);
         mover(&mut estado.organizacoes, "C:/projetos/doca", "pessoal").unwrap();
         let antes = estado.clone();
         for (pasta, id) in [
@@ -377,11 +460,7 @@ mod tests {
     #[test]
     fn a_pasta_de_cima_nao_leva_os_projetos_conhecidos() {
         let projetos = ["C:/projetos/Loja", "C:/projetos/doca/site", "C:/x"];
-        let mut estado = EstadoDux {
-            projetos: projetos.map(str::to_owned).into(),
-            organizacoes: com(["Empresa", "Doca"]),
-            ..Default::default()
-        };
+        let mut estado = com_lista(projetos, ["Empresa", "Doca"]);
         mover(&mut estado.organizacoes, "C:/projetos/doca", "doca").unwrap();
         registrar_nova(&mut estado, "C:/projetos", Some("empresa"));
         let ficam = registros([
@@ -390,6 +469,75 @@ mod tests {
             ("c:/projetos/loja", "pessoal"),
         ]);
         assert_eq!(estado.organizacoes.projetos, ficam);
+    }
+
+    #[test]
+    fn a_pasta_de_cima_nao_leva_um_projeto_tirado() {
+        let mut estado = com_lista(["C:/projetos/loja"], ["Empresa"]);
+        tirar(&mut estado, "C:/projetos/loja", 5000);
+        registrar_nova(&mut estado, "C:/projetos", Some("empresa"));
+        devolver(&mut estado, "C:/projetos/loja");
+        assert_eq!(de(&estado.organizacoes, "c:/projetos/loja"), "pessoal");
+        assert_eq!(de(&estado.organizacoes, "c:/projetos"), "empresa");
+    }
+
+    #[test]
+    fn uma_pasta_tirada_nao_contem_as_novas() {
+        let mut estado = com_lista(["C:/", "C:/projetos/loja"], ["Empresa", "Doca"]);
+        mover(&mut estado.organizacoes, "C:/", "doca").unwrap();
+        tirar(&mut estado, "C:/", 5000);
+        registrar_nova(&mut estado, "C:/horta", Some("empresa"));
+        assert_eq!(de(&estado.organizacoes, "c:/horta"), "empresa");
+        // A loja seguia a tirada, e continua onde a pessoa a vê.
+        registrar_nova(&mut estado, "C:/projetos", Some("empresa"));
+        assert_eq!(de(&estado.organizacoes, "c:/projetos"), "empresa");
+        assert_eq!(de(&estado.organizacoes, "c:/projetos/loja"), "doca");
+    }
+
+    #[test]
+    fn uma_tirada_escolhida_de_novo_fica_onde_estava() {
+        let mut estado = com_lista(
+            ["C:/projetos/loja", "C:/projetos/doca"],
+            ["Empresa", "Doca"],
+        );
+        mover(&mut estado.organizacoes, "C:/projetos/doca", "doca").unwrap();
+        for pasta in ["C:/projetos/loja", "C:/projetos/doca"] {
+            tirar(&mut estado, pasta, 5000);
+            let antes = estado.clone();
+            registrar_nova(&mut estado, pasta, Some("empresa"));
+            assert_eq!(estado, antes, "{pasta}");
+        }
+    }
+
+    #[test]
+    fn um_item_ruim_perde_so_o_item() {
+        let org = |id: &str, cor: u32| json!({"id": id, "nome": id, "cor": cor});
+        let lista = json!([org("empresa", 1), org("cara", 300), 7, {"id": "x", "cor": 1},
+            org("empresa", 2), org("doca", 3)]);
+        let projetos = json!({"c:/a": "empresa", "c:/b": 7, "c:/c": "cara"});
+        let orgs = lido(json!({"lista": lista, "projetos": projetos, "na_tela": "doca"}));
+        let mut orgs = orgs.organizacoes;
+        assert_eq!(ids(&orgs), ["pessoal", "empresa", "doca"]);
+        assert_eq!(
+            (orgs.lista[1].cor, orgs.na_tela.as_deref()),
+            (1, Some("doca"))
+        );
+        // O registro da que se perdeu volta a valer se ela for criada de novo.
+        assert_eq!(
+            orgs.projetos,
+            registros([("c:/a", "empresa"), ("c:/c", "cara")])
+        );
+        assert_eq!(criar(&mut orgs, "Cara").unwrap(), "cara");
+    }
+
+    #[test]
+    fn um_campo_ruim_perde_so_o_campo() {
+        let (lista, projetos) = (json!(com(["Empresa"]).lista), json!({"c:/a": "empresa"}));
+        let sem_lista = lido(json!({"lista": 3, "projetos": projetos})).organizacoes;
+        assert_eq!(sem_lista.lista, [pessoal()]);
+        assert_eq!(sem_lista.projetos, registros([("c:/a", "empresa")]));
+        let resto = lido(json!({"lista": lista, "projetos": 7, "na_tela": 4})).organizacoes;
+        assert_eq!(resto, com(["Empresa"]));
     }
 
     fn lido(organizacoes: Value) -> EstadoDux {
