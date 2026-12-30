@@ -364,6 +364,43 @@ p.nao-voltou:empty {
   position: absolute;
 }
 
+/* "Fazer o mesmo", no alto da lista: a frase, o que vai acontecer e os botões. */
+.repetir:has(> p:not(:empty)) {
+  border-bottom: var(--traco) solid var(--linha);
+  display: grid;
+  gap: var(--e1);
+  margin-bottom: var(--e2);
+  padding-bottom: var(--e2);
+}
+
+.repetir > p:empty {
+  position: absolute;
+}
+
+/* Quando a linha quebra, ainda se vê onde começa a próxima tarefa. */
+.repetir li + li {
+  margin-top: calc(var(--e1) / 2);
+}
+
+/* A tarefa respondida pode estar longe do alto: a oferta acompanha a rolagem. Aberta não, porque a lista pode ser mais alta que o bloco; nem com pouco espaço, que ela tomaria quase todo. */
+@container conteudo (height >= 26em) and (width >= 18em) {
+  .repetir:has(> .botoes):not(:has(> ul)) {
+    background: var(--dv-group-view-background-color);
+    /* Cobre também as folgas dos lados. */
+    box-shadow: calc(-1 * var(--e3)) 0 var(--dv-group-view-background-color), var(--e3) 0 var(--dv-group-view-background-color);
+    margin-top: calc(-1 * var(--e2));
+    padding-top: var(--e2);
+    position: sticky;
+    top: calc(-1 * var(--e2));
+    z-index: 1;
+  }
+
+  /* O que tem o foco não fica atrás dela. */
+  :is(.bloco, .times > .lista):has(> .repetir > .botoes) {
+    scroll-padding-top: calc(4 * var(--controle));
+  }
+}
+
 .recusa {
   background: var(--sobre);
   border-radius: var(--canto-menor);

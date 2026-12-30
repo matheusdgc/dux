@@ -2,7 +2,7 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
+import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider, type UltimaEscolha } from "../regras/espera";
 import { naTela, orgDoItem, orgDoLider, pastaNaTela } from "../regras/organizacoes";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { cartoesDePedido, type CartaoPedido } from "../regras/pedidos";
@@ -58,6 +58,8 @@ export interface Resposta {
   /** Os botões que escrevem ficam desligados até o pedido mudar. */
   preso: boolean;
   texto: string;
+  /** Chegou, com certeza. `preso` sem isto: pode ter chegado. */
+  enviado?: boolean;
   /** Ainda não se sabe no que deu. */
   aCaminho?: boolean;
 }
@@ -119,6 +121,9 @@ export interface Dux extends Dados, AcoesDosPedidos {
   respostas: Record<string, Resposta>;
   /** Só a partir de um clique. Não faz nada se o pedido está preso. `mandar` diz como ele fica depois. */
   escrever(item: ItemEspera, mandar: () => Promise<Resposta>): Promise<void>;
+  /** A que se pode repetir nas outras tarefas; `null` sem nenhuma, ou depois de a pessoa responder. Fica aqui para valer em Esperando você e em Times. */
+  ultimaEscolha: UltimaEscolha | null;
+  lembrarEscolha(u: UltimaEscolha | null): void;
   /** Traz o agente de um líder que não voltou. Só a partir de um clique. Uma vez por vez, e nunca rejeita: ver `naoVoltou`. */
   retomarLider(t: Terminal): Promise<void>;
   /** Os endereços dos que `retomarLider` está trazendo. */
@@ -327,6 +332,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [lidas, setLidas] = useState<Record<string, number>>({});
   const [naoAdiou, setNaoAdiou] = useState<string>();
   const [naoTrocou, setNaoTrocou] = useState<string>();
+  const [ultimaEscolha, lembrarEscolha] = useState<UltimaEscolha | null>(null);
   const [respostas, setRespostas] = useState<Record<string, Resposta>>({});
   // As mesmas, mas na hora, sem esperar o React: um segundo clique poderia responder ao pedido seguinte.
   const jaRespostas = useRef(respostas);
@@ -453,6 +459,8 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       naoAdiou,
       respostas,
       escrever,
+      ultimaEscolha,
+      lembrarEscolha,
       retomarLider,
       retomando,
       naoVoltou: Object.fromEntries(all.flatMap((t) => {
@@ -478,7 +486,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       abrirCartao,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao, naoTrocou]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao, naoTrocou]);
 
   // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
   useEffect(() => {

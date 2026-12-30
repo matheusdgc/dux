@@ -1,9 +1,9 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { useDux, type Dux } from "../estado/useDux";
-import { ha, proxima } from "../regras/datas";
-import { idDoPedido, mensagemDe, nomeDaTarefa, nomeDoModelo, pastaDe, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
+import { useDux, type Dux, type Resposta } from "../estado/useDux";
+import { ha } from "../regras/datas";
+import { idDoPedido, mensagemDe, nomeDaEscolha, nomeDaTarefa, pastaDe, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
 import { rotuloDoModelo } from "../regras/limites";
 import { orgDoItem } from "../regras/organizacoes";
 import { isCto } from "../regras/painel";
@@ -13,6 +13,7 @@ import type { Modelo } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
 import { alvoDe, BLOCOS } from "./registro";
+import { RepetirEscolha } from "./RepetirEscolha";
 import { useIrALinha } from "./Times";
 
 const GRUPOS: [TipoEspera, string][] = [
@@ -44,7 +45,7 @@ const RECOMENDADA = /\(recomendad[oa]\)/i;
 const motivoInteiro = ({ motivo, terminal: t }: ItemEspera) =>
   (motivo.endsWith("…") && t && mensagemDe(t)) || motivo;
 
-function EscolherModelo({ cadeia, uso, de, preso, escolher }: { cadeia: string[]; uso: unknown; de: string; preso: boolean; escolher(escolha: string): void }) {
+function EscolherModelo({ cadeia, uso, de, preso, escolher }: { cadeia: string[]; uso: unknown; de: string; preso: boolean; escolher(escolha: string, rotulo: string): void }) {
   const [aberta, setAberta] = useState(false);
   const [modelos, setModelos] = useState<Modelo[]>();
   const [erro, setErro] = useState<string>();
@@ -65,7 +66,7 @@ function EscolherModelo({ cadeia, uso, de, preso, escolher }: { cadeia: string[]
           {!erro && lista?.map(({ name, template, label }) => {
             const nome = rotuloDoModelo(name, uso) ?? label;
             return (
-              <button key={template} type="button" aria-label={`Usar ${nome}: ${de}`} aria-disabled={preso} data-escreve onClick={() => preso || escolher(`usar:${template}`)}>
+              <button key={template} type="button" aria-label={`Usar ${nome}: ${de}`} aria-disabled={preso} data-escreve onClick={() => preso || escolher(`usar:${template}`, `Usar ${nome}`)}>
                 {nome}
               </button>
             );
@@ -75,6 +76,20 @@ function EscolherModelo({ cadeia, uso, de, preso, escolher }: { cadeia: string[]
     </>
   );
 }
+
+/** Só a partir de um clique. Se o pedido já tinha resposta, nada vai. */
+async function mandar(dux: Dux, item: ItemEspera, comando: string, dados: InvokeArgs): Promise<Resposta> {
+  let resposta: Resposta = { preso: false, texto: "Já tinha resposta." };
+  await dux.escrever(item, async () => (resposta = await invoke<{ enviado: boolean; incerto: boolean; motivo: string | null }>(comando, dados).then(
+    // Incerto: pode ter ido, e outra tecla cairia na pergunta seguinte. Fora isso, uma recusa não mandou nada.
+    ({ enviado, incerto, motivo }) => ({ preso: enviado || incerto, enviado, texto: motivo ?? "Enviado." }),
+    (e) => ({ preso: true, texto: String(e) }),
+  )));
+  return resposta;
+}
+/** O núcleo recusa se o pedido desta tarefa mudou. */
+export const escolherModelo = (dux: Dux, item: ItemEspera, escolha: string) =>
+  mandar(dux, item, "escolher_modelo", { terminal: item.pendente?.terminal, em: item.pendente?.em, escolha });
 
 /**
  * A pergunta, os botões e a resposta de um pedido. `naTarefa`: dentro da tarefa dele, que já diz o time e o nome dela, e
@@ -93,15 +108,13 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
   const doLider = t && isCto(t) && time && [time, dux.lideres.filter((l) => l.nome === time).length > 1 && t.name].filter(Boolean).join(", ");
   const de = doLider || [item.papel ? `${item.papel}, ${tarefa}` : item.titulo, time].filter(Boolean).join(", ");
 
-  const mandar = (comando: string, dados: InvokeArgs) => dux.escrever(item, () =>
-    invoke<{ enviado: boolean; incerto: boolean; motivo: string | null }>(comando, dados).then(
-      // Incerto: pode ter ido, e outra tecla cairia na pergunta seguinte. Fora isso, uma recusa não mandou nada.
-      ({ enviado, incerto, motivo }) => ({ preso: enviado || incerto, texto: motivo ?? "Enviado." }),
-      (e) => ({ preso: true, texto: String(e) }),
-    ));
   const responder = (numero: number, rotulo: string) =>
-    mandar("responder_opcao", { terminal: t?.address, numero, rotulo, pedido: pedidoDe(item) });
-  const escolher = (escolha: string) => mandar("escolher_modelo", { terminal: p?.terminal, em: p?.em, escolha });
+    void mandar(dux, item, "responder_opcao", { terminal: t?.address, numero, rotulo, pedido: pedidoDe(item) });
+  async function escolher(escolha: string, rotulo: string) {
+    const quando = Date.now() / 1000;
+    const { enviado } = await escolherModelo(dux, item, escolha);
+    if (enviado) dux.lembrarEscolha({ terminal: p!.terminal, tipo: p!.tipo, modelo: p!.modelo, escolha, rotulo, quando });
+  }
   const abrir = () => t && abrirBloco("terminal", alvoDe(t));
   // A falha fica em `naoAdiou`.
   const adiar = () => void (adiado ? dux.trazerDeVolta : dux.responderDepois)(item).catch(() => {});
@@ -132,13 +145,10 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
         ))}
         {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} quieto={item.tipo !== "permissao"} aoClicar={abrir} />}
         {t && item.vez !== null && <Botao nome={adiado ? "Voltar para a lista" : "Responder depois"} de={adiado ? `o pedido, ${de}` : de} escreve quieto aoClicar={adiar} />}
-        {p && p.tipo !== "sem-modelo" && (
-          <>
-            <Botao nome={p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar"} de={de} preso={preso} escreve aoClicar={() => escolher("continuar")} />
-            {p.proximo && <Botao nome={`Trocar para ${nomeDoModelo(p.proximo, uso)}`} de={de} preso={preso} escreve aoClicar={() => escolher("proximo")} />}
-            <Botao nome={p.volta && p.volta > agora ? `Esperar até ${proxima(p.volta, agora)}` : "Esperar o limite"} de={de} preso={preso} escreve aoClicar={() => escolher("esperar")} />
-          </>
-        )}
+        {p && p.tipo !== "sem-modelo" && ["continuar", ...(p.proximo ? ["proximo"] : []), "esperar"].map((escolha) => {
+          const nome = nomeDaEscolha(p, escolha, uso, agora);
+          return <Botao key={escolha} nome={nome} de={de} preso={preso} escreve aoClicar={() => escolher(escolha, nome)} />;
+        })}
         {p && <EscolherModelo cadeia={p.cadeia} uso={uso} de={de} preso={preso} escolher={escolher} />}
       </div>
       <p role="status">{resposta?.texto}</p>
@@ -333,6 +343,7 @@ export function SobreOsPedidos({ emTimes }: { emTimes?: boolean }) {
       {dux.naoTrocou && <Aviso titulo="Não deu para trocar de organização." erro={dux.naoTrocou} />}
       {/* Com itens, só para leitores de tela: quem vê tem a contagem no menu. */}
       <p aria-live="polite" className={dux.itens.length ? "so-leitor no-fluxo" : "menor"}>{situacao(dux, emTimes)}</p>
+      <RepetirEscolha />
     </>
   );
 }
