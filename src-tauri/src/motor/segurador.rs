@@ -1,5 +1,7 @@
 //! O segurador: um processo por terminal. Roda o agente, guarda a saída e atende o canal até o agente terminar.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -25,6 +27,8 @@ const MAIOR_LADO: u16 = 1000;
 const QUIETA: Duration = Duration::from_millis(150);
 /// Há quem redesenhe a tela sem parar, mesmo sem trabalhar.
 const TETO_DA_QUIETA: Duration = Duration::from_secs(1);
+/// O Windows dá 5 segundos a quem quer se despedir quando o terminal fecha. Depois disto, quem sobrou não vai sair.
+const PRAZO_DO_FIM: Duration = Duration::from_secs(6);
 /// De quanto em quanto tempo se confere se quem espera ainda está lá.
 const RONDA: Duration = Duration::from_secs(1);
 /// Quem espera dá ao disco esta chance de alcançar a resposta, para o `ls` seguinte dizer o mesmo.
@@ -37,6 +41,10 @@ const MAIS_AJUDANTES: usize = 256;
 const ENTENDO: &str =
     "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
 const TAMANHO_RUIM: &str = "Tamanho fora do que o terminal aceita.";
+const NOME_RUIM: &str =
+    "O nome leva de 1 a 32 letras de a-z, números, - e _, e não pode parecer um endereço, como d7.";
+/// O número do Windows para "já existe". O segurador sai com ele quando o nome tem dono.
+const NOME_EM_USO: i32 = 183;
 
 /// O que abrir. Vai pela entrada do segurador, nunca pelos argumentos, que qualquer programa lê.
 #[derive(Serialize, Deserialize)]
@@ -49,11 +57,36 @@ pub struct Pedido {
     pub cols: u16,
     #[serde(default = "fileiras")]
     pub rows: u16,
-    /// Quem preenche estes dois é `abrir`.
     #[serde(default)]
-    address: String,
+    pub labels: BTreeMap<String, String>,
     #[serde(default)]
-    ambiente: Vec<(String, String)>,
+    pub parent: Option<String>,
+    /// Continua quando o pai termina.
+    #[serde(default)]
+    pub sobrevive: bool,
+    /// Vazio: o de quem chama `abrir`.
+    #[serde(default)]
+    pub ambiente: Vec<(String, String)>,
+    /// Quem preenche é `abrir`.
+    #[serde(default)]
+    pub address: String,
+}
+
+impl Pedido {
+    pub fn novo(linha: String, cwd: String) -> Self {
+        Pedido {
+            linha,
+            cwd,
+            name: None,
+            cols: colunas(),
+            rows: fileiras(),
+            labels: BTreeMap::new(),
+            parent: None,
+            sobrevive: false,
+            ambiente: Vec::new(),
+            address: String::new(),
+        }
+    }
 }
 
 fn colunas() -> u16 {
@@ -76,38 +109,75 @@ fn agora_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// O intermediário: solta um segurador, espera o terminal abrir e devolve a ficha. O processo que chama deve sair
-/// logo depois. O agente recebe o ambiente dele.
+/// Um nome igual a um endereço deixaria o `hc` sem saber de qual se fala.
+fn nome_serve(nome: &str) -> bool {
+    let letra = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_';
+    let numero = nome.strip_prefix('d');
+    (1..=32).contains(&nome.len())
+        && nome.bytes().all(letra)
+        && !numero.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+pub fn ambiente_daqui() -> Vec<(String, String)> {
+    let texto = |t: OsString| t.to_string_lossy().into_owned();
+    env::vars_os().map(|(n, v)| (texto(n), texto(v))).collect()
+}
+
+/// Nada de outro motor chega ao agente, e o `hc` que ele chama é o desta pasta.
+fn preparar(ambiente: &mut Vec<(String, String)>, address: &str) -> io::Result<()> {
+    ambiente.retain(|(n, _)| !n.to_ascii_uppercase().starts_with("HC_"));
+    ambiente.push(("HC_TERMINAL_ID".into(), address.into()));
+    let programa = env::current_exe()?;
+    let pasta = programa.parent().unwrap_or(&programa).display();
+    match ambiente
+        .iter_mut()
+        .find(|(n, _)| n.eq_ignore_ascii_case("PATH"))
+    {
+        Some((_, path)) => *path = format!("{pasta};{path}"),
+        None => ambiente.push(("PATH".into(), pasta.to_string())),
+    }
+    Ok(())
+}
+
+/// O tipo e a mensagem de um `abrir` que não deu.
+pub fn recusa(e: &io::Error) -> (String, String) {
+    let (kind, mensagem) = match e.kind() {
+        io::ErrorKind::InvalidInput => ("invalid_params", e.to_string()),
+        io::ErrorKind::AlreadyExists => (
+            "name_taken",
+            "Já há um terminal aberto com este nome.".to_owned(),
+        ),
+        _ => ("open_failed", e.to_string()),
+    };
+    (kind.to_owned(), mensagem)
+}
+
+/// Solta um segurador, espera o terminal abrir e devolve a ficha. Quem chama é um processo que sai logo depois ou o
+/// segurador do pai, nunca o agente.
 pub fn abrir(mut pedido: Pedido) -> io::Result<Ficha> {
     if !cabe(pedido.cols, pedido.rows) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, TAMANHO_RUIM));
     }
+    if !pedido.name.as_deref().is_none_or(nome_serve) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, NOME_RUIM));
+    }
+    if pedido.ambiente.is_empty() {
+        pedido.ambiente = ambiente_daqui();
+    }
     pedido.address = ficha::novo_id()?;
-    pedido.ambiente = env::vars_os()
-        .map(|(n, v)| {
-            (
-                n.to_string_lossy().into_owned(),
-                v.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    let solto = sistema::soltar(
+    preparar(&mut pedido.ambiente, &pedido.address)?;
+    let processo = sistema::soltar(
         &env::current_exe()?,
         &["segurar"],
         &serde_json::to_vec(&pedido)?,
     )?;
     let (avisar, saiu) = channel();
-    thread::spawn(move || avisar.send(sistema::esperar_fim(solto.processo)));
+    thread::spawn(move || avisar.send(sistema::esperar_fim(processo)));
     loop {
         let fim = saiu.recv_timeout(Duration::from_millis(10));
         if let Some(f) = ficha::ler(&pedido.address)
             && f.state != Estado::Starting
         {
-            if !solto.fora_do_grupo {
-                eprintln!(
-                    "O Windows não deixou este agente se soltar: ele fecha junto com quem o abriu."
-                );
-            }
             return Ok(f);
         }
         match fim {
@@ -127,6 +197,8 @@ struct Terminal {
     agora: Mutex<Agora>,
     /// O estado mudou, o disco alcançou a ficha ou ninguém mais espera.
     mudou: Condvar,
+    /// O nome tem um canal só para ele, que ninguém atende: o Windows recusa um segundo dono.
+    nome: Mutex<Option<Canal>>,
 }
 
 /// O que se sabe do terminal neste instante.
@@ -249,7 +321,17 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
     io::stdin().read_to_end(&mut entrada)?;
     let p: Pedido = serde_json::from_slice(&entrada)?;
     // O canal vem antes da ficha: uma ficha viva sem canal é a de um segurador que caiu.
-    let canal = Canal::criar(&ficha::canal(&ficha::raiz(), &p.address)?)?;
+    let raiz = ficha::raiz();
+    let canal = Canal::criar(&ficha::canal(&raiz, &p.address)?)?;
+    let nome = match &p.name {
+        None => None,
+        Some(n) => match Canal::criar(&ficha::canal(&raiz, &format!("nome-{n}"))?) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                return Err(io::Error::from_raw_os_error(NOME_EM_USO));
+            }
+            c => Some(c?),
+        },
+    };
     let mut f = Ficha {
         address: p.address,
         name: p.name,
@@ -259,9 +341,9 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
         status_ms: None,
         turn: 0,
         template: None,
-        parent: None,
+        parent: p.parent,
         cwd: p.cwd,
-        labels: Default::default(),
+        labels: p.labels,
         created_ms: agora_ms(),
         finished_ms: None,
         exit_code: None,
@@ -290,12 +372,21 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
             return Err(e);
         }
     };
+    let pai = f.parent.clone().filter(|_| !p.sobrevive);
     let terminal = Arc::new(Terminal {
         console,
         guardado: Mutex::new(Guardado::novo(f.cols, f.rows)),
         agora: Mutex::new(Agora::novo(f)),
         mudou: Condvar::new(),
+        nome: Mutex::new(nome),
     });
+    if let Some(pai) = pai {
+        let t = terminal.clone();
+        thread::spawn(move || {
+            ate_o_pai_sair(&pai);
+            t.console.encerrar();
+        });
+    }
     // Gravar e responder podem demorar, e quem lê a saída não pode: o agente pararia junto.
     let t = terminal.clone();
     thread::spawn(move || t.gravar_sempre());
@@ -314,11 +405,35 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
         let codigo = t.console.esperar();
         // O que o agente escreveu por último ainda está a caminho.
         thread::sleep(Duration::from_millis(100));
-        t.console.fechar();
+        // À parte: em alguns Windows, fechar também espera por quem sobrou.
+        let quem_fecha = t.clone();
+        thread::spawn(move || quem_fecha.console.fechar());
+        let limite = Instant::now() + PRAZO_DO_FIM;
+        while !leitor.is_finished() && Instant::now() < limite {
+            thread::sleep(Duration::from_millis(10));
+        }
+        if !leitor.is_finished() {
+            t.console.encerrar_todos();
+        }
         let _ = leitor.join();
         t.terminar(codigo)
     });
     Ok((canal, terminal))
+}
+
+/// Fica ligado no canal do pai, que só fecha quando o segurador dele sai, por bem ou por mal.
+fn ate_o_pai_sair(pai: &str) {
+    loop {
+        let ligado = ficha::canal(&ficha::raiz(), pai).and_then(|c| Canal::ligar(&c, RONDA));
+        match ligado {
+            Ok(mut canal) => {
+                let _ = canal.read(&mut [0]);
+                return;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Err(_) => thread::sleep(RONDA),
+        }
+    }
 }
 
 fn atender_todos(mut canal: Canal, terminal: &Arc<Terminal>) -> ! {
@@ -361,6 +476,13 @@ enum Op {
     Esperar {
         depois_do_turno: Option<u64>,
         prazo_ms: u64,
+    },
+    /// Abre outro terminal, para quem está preso num grupo que não deixa sair.
+    Abrir {
+        pedido: Pedido,
+    },
+    Rotular {
+        labels: BTreeMap<String, String>,
     },
 }
 
@@ -411,6 +533,8 @@ impl Terminal {
             .mudou
             .wait_timeout_while(agora, ULTIMA_GRAVACAO, |a| a.por_gravar)
             .unwrap();
+        // Antes de sair: quem vê este processo acabar já pode abrir outro com o mesmo nome.
+        self.nome.lock().unwrap().take();
         // Quem esperava recebe a resposta, mas quem não a lê não segura o fim.
         let _fim = self
             .mudou
@@ -496,7 +620,8 @@ impl Terminal {
 
     fn responder(&self, q: &Quadro, quem: &mut File) -> io::Result<()> {
         let op = serde_json::from_slice(&q.dados);
-        let resposta = match &op {
+        let encerra = matches!(op, Ok(Op::Encerrar));
+        let resposta = match op {
             Ok(Op::Oi) => json!({"protocolo": PROTOCOLO, "versao": ficha::versao()}),
             Ok(Op::Ficha) => self.agora.lock().unwrap().contar()?,
             Ok(Op::Saida) => return self.mandar_saida(quem),
@@ -504,20 +629,44 @@ impl Terminal {
                 Ok(()) => json!({}),
                 Err(_) => erro("finished", "Este agente já terminou."),
             },
-            Ok(Op::Tamanho { cols, rows }) => self.mudar_tamanho(*cols, *rows),
+            Ok(Op::Tamanho { cols, rows }) => self.mudar_tamanho(cols, rows),
             Ok(Op::Encerrar) => json!({}),
             Ok(Op::Esperar {
                 depois_do_turno,
                 prazo_ms,
-            }) => return self.esperar(*depois_do_turno, *prazo_ms, quem),
+            }) => return self.esperar(depois_do_turno, prazo_ms, quem),
+            Ok(Op::Abrir { pedido }) => match abrir(pedido) {
+                Ok(f) => json!(f),
+                Err(e) => {
+                    let (kind, mensagem) = recusa(&e);
+                    erro(&kind, &mensagem)
+                }
+            },
+            Ok(Op::Rotular { labels }) => self.rotular(labels),
             Err(_) => erro("invalid_params", "Pedido desconhecido ou incompleto."),
         };
         let mandou = mandar(quem, 0, resposta.to_string().into_bytes());
-        if let Ok(Op::Encerrar) = op {
+        if encerra {
             // Depois da resposta, que assim chega antes de o canal fechar; e mesmo que quem pediu já tenha saído.
             self.console.encerrar();
         }
         mandou
+    }
+
+    fn rotular(&self, labels: BTreeMap<String, String>) -> Value {
+        let mut agora = self.agora.lock().unwrap();
+        // Depois do fim a ficha pode já ter sido tirada, e gravar a traria de volta.
+        if agora.ficha.state == Estado::Finished {
+            return erro("finished", "Este agente já terminou.");
+        }
+        agora.ficha.labels.extend(labels);
+        agora.por_gravar = true;
+        self.mudou.notify_all();
+        drop(
+            self.mudou
+                .wait_timeout_while(agora, ESPERA_DO_DISCO, |a| a.por_gravar),
+        );
+        json!({})
     }
 
     /// Um quadro no canal 0 com as contas, e depois, no canal 1, a tela de partida seguida dos bytes.

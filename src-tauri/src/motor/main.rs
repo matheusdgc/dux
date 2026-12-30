@@ -2,10 +2,14 @@
 
 use std::process::ExitCode;
 
+#[cfg(windows)]
+mod abrir;
 #[cfg(all(windows, debug_assertions))]
 mod agente_falso;
 #[cfg(windows)]
 mod avisos;
+#[cfg(windows)]
+mod comando;
 #[cfg(windows)]
 mod ficha;
 #[cfg(windows)]
@@ -33,24 +37,34 @@ fn main() -> ExitCode {
             Err(_) => ExitCode::FAILURE,
         };
     }
-    let verbo = std::env::args().nth(1).unwrap_or_default();
-    let feito = match verbo.as_str() {
+    // Um argumento que não é texto inteiro chegaria trocado ao programa.
+    let args: Result<Vec<String>, _> = std::env::args_os()
+        .skip(1)
+        .map(std::ffi::OsString::into_string)
+        .collect();
+    let args = args.unwrap_or_default();
+    let verbo = args.first().map_or("", String::as_str);
+    let feito = match verbo {
         // Interno: o processo que fica com o terminal.
         "segurar" => {
             let e = segurador::segurar();
             std::process::exit(e.raw_os_error().unwrap_or(1));
         }
         "abrir" => serde_json::from_reader(std::io::stdin())
-            .map_err(|e| ("invalid_params", e.to_string()))
-            .and_then(|p| segurador::abrir(p).map_err(|e| ("open_failed", e.to_string())))
-            .map(|f| serde_json::json!(f)),
-        "fichas" => Ok(serde_json::json!(ficha::ler_todas())),
-        _ => Err(("invalid_params", "Comando desconhecido.".to_string())),
+            .map_err(|e| ("invalid_params".to_string(), e.to_string()))
+            .and_then(|p| segurador::abrir(p).map_err(|e| segurador::recusa(&e)))
+            .map(|f| {
+                comando::avisar_se_preso(&f);
+                (serde_json::json!(f), 0)
+            }),
+        "fichas" => Ok((serde_json::json!(ficha::ler_todas()), 0)),
+        _ => comando::rodar(verbo, args.get(1..).unwrap_or_default()),
     };
     match feito {
-        Ok(v) => {
-            println!("{v}");
-            ExitCode::SUCCESS
+        Ok((v, codigo)) => {
+            comando::escrever(&v);
+            // O código de um programa do Windows não cabe no `ExitCode`.
+            std::process::exit(codigo)
         }
         Err((kind, message)) => {
             let e = serde_json::json!({"error": {"kind": kind, "message": message}});

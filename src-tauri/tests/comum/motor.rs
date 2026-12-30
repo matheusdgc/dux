@@ -66,6 +66,37 @@ pub fn ate<T>(o_que: &str, mut tentar: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// A pasta do Git deste PC, a mesma pergunta que os testes do app fazem.
+#[allow(dead_code)]
+pub fn git() -> PathBuf {
+    let saida = Command::new("git").arg("--exec-path").output().unwrap();
+    let dentro = String::from_utf8(saida.stdout).unwrap();
+    let dentro = Path::new(dentro.trim());
+    let achado = dentro.ancestors().find(|p| p.join("bin/sh.exe").is_file());
+    achado.expect("o Git para Windows").components().collect()
+}
+
+#[allow(dead_code)]
+pub fn resposta(saida: &Output) -> Value {
+    let erro = String::from_utf8_lossy(&saida.stderr);
+    assert!(saida.status.success(), "{:?}: {erro}", saida.status);
+    serde_json::from_slice(&saida.stdout).expect("um JSON")
+}
+
+/// O tipo e a mensagem de um `hc` recusado: na saída de erro, com código 1 e nada na outra.
+#[allow(dead_code)]
+pub fn recusa(saida: &Output) -> (String, String) {
+    let erro = String::from_utf8_lossy(&saida.stderr);
+    assert_eq!(
+        (saida.status.code(), &*saida.stdout),
+        (Some(1), &b""[..]),
+        "{erro}"
+    );
+    let v: Value = serde_json::from_str(&erro).expect(&erro);
+    let campo = |c: &str| v["error"][c].as_str().unwrap().to_owned();
+    (campo("kind"), campo("message"))
+}
+
 impl BancaMotor {
     pub fn nova() -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
@@ -142,6 +173,28 @@ impl BancaMotor {
         json!({"linha": linha, "cwd": self.casa()})
             .to_string()
             .into_bytes()
+    }
+
+    /// O `hc` como um script o chamaria. O Git deste PC está ao alcance pelo `git.exe`, como numa instalação comum.
+    #[allow(dead_code)]
+    pub fn hc(&self, args: &[&str]) -> Command {
+        let sistema = std::env::var_os("SystemRoot").unwrap();
+        let path = [git().join("cmd"), PathBuf::from(sistema).join("System32")];
+        let mut c = self.comando(self.hc_exe());
+        c.args(args)
+            .env("PATH", std::env::join_paths(path).unwrap())
+            .stdin(Stdio::null());
+        c
+    }
+
+    /// A resposta de um `hc` que tem de dar certo, e logo: um que não volta não pode prender a suíte.
+    #[allow(dead_code)]
+    pub fn hc_json(&self, args: &[&str]) -> Value {
+        let mut hc = self.hc(args);
+        let hc = hc.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut hc = hc.spawn().unwrap();
+        ate(&format!("hc {args:?}"), || hc.try_wait().unwrap());
+        resposta(&hc.wait_with_output().unwrap())
     }
 
     pub fn abrir_por(&self, mut hc: Command, pedido: &[u8]) -> Output {
@@ -268,7 +321,7 @@ impl Drop for BancaMotor {
     fn drop(&mut self) {
         let mut sobrou = Vec::new();
         for f in self.fichas() {
-            if f.state != Estado::Live {
+            if !matches!(f.state, Estado::Starting | Estado::Live) {
                 continue;
             }
             if let Ok(mut canal) = Canal::ligar(&self.canal(&f.address), PRAZO) {

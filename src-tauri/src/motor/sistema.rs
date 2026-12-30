@@ -6,7 +6,7 @@ use std::io::{self, PipeReader, PipeWriter, Write};
 use std::mem;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
@@ -18,7 +18,7 @@ use windows_sys::Win32::Security::Authorization::*;
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::Console::*;
-use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Pipes::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::core::BOOL;
@@ -56,6 +56,8 @@ pub struct Console {
     pseudo: Mutex<Option<Pseudo>>,
     entrada: Mutex<PipeWriter>,
     agente: OwnedHandle,
+    /// O agente e tudo o que ele abriu. Só serve a `encerrar_todos`.
+    grupo: OwnedHandle,
 }
 
 impl Console {
@@ -87,11 +89,16 @@ impl Console {
             return Err(io::Error::from_raw_os_error(r));
         }
         let pseudo = Pseudo(hpc);
-        let (agente, _) = criar_processo(linha, pasta, Some(&bloco), 0, Herda::Terminal(pseudo.0))?;
+        // Sem marca nenhuma. Encerrar com o grupo levaria um servidor que o agente deixou rodando, e deixar sair o
+        // esvaziaria: o `sh` do Git tira do grupo tudo o que abre, sempre que pode.
+        let grupo = novo_grupo(0)?;
+        let herda = Herda::Terminal(pseudo.0, &grupo);
+        let (agente, _) = criar_processo(linha, pasta, Some(&bloco), 0, herda)?;
         let console = Console {
             pseudo: Mutex::new(Some(pseudo)),
             entrada: Mutex::new(entrada),
             agente,
+            grupo,
         };
         Ok((console, saida))
     }
@@ -127,6 +134,13 @@ impl Console {
     pub fn fechar(&self) {
         esvaziar(&self.pseudo);
     }
+
+    /// Para quando `fechar` não basta: quem estava nascendo naquele instante não recebe o aviso do Windows, e o
+    /// terminal o esperaria para sempre.
+    pub fn encerrar_todos(&self) {
+        // SAFETY: `grupo` é nosso e está aberto.
+        unsafe { TerminateJobObject(self.grupo.as_raw_handle(), 1) };
+    }
 }
 
 /// Solta a trava antes de fechar. Até o Windows 11 23H2, fechar o terminal espera alguém ler a saída toda, e quem lê
@@ -160,8 +174,29 @@ fn bloco_do_ambiente(ambiente: &[(String, String)]) -> io::Result<Vec<u16>> {
 
 // ---- Processos
 
+fn novo_grupo(marcas: JOB_OBJECT_LIMIT) -> io::Result<OwnedHandle> {
+    let mut limites = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limites.BasicLimitInformation.LimitFlags = marcas;
+    // SAFETY: o grupo é novo e tem um dono só; `limites` tem o tipo e o tamanho ditos.
+    unsafe {
+        let h = CreateJobObjectW(null(), null());
+        if h.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let grupo = OwnedHandle::from_raw_handle(h);
+        conferir(SetInformationJobObject(
+            h,
+            JobObjectExtendedLimitInformation,
+            (&raw const limites).cast(),
+            size_of_val(&limites) as u32,
+        ))?;
+        Ok(grupo)
+    }
+}
+
 enum Herda<'a> {
-    Terminal(HPCON),
+    /// O terminal, e o grupo em que o filho já nasce.
+    Terminal(HPCON, &'a OwnedHandle),
     /// Só este cano vira a entrada do filho. Nenhum outro aberto por nós vai junto: um deles pode ser a saída que
     /// alguém lê até o fim, e o filho a seguraria aberta.
     Entrada(&'a PipeReader),
@@ -176,29 +211,37 @@ fn criar_processo(
 ) -> io::Result<(OwnedHandle, u32)> {
     let mut linha = largo(linha)?;
     let pasta = largo(pasta)?;
-    let entrada = match &herda {
-        Herda::Terminal(_) => null_mut(),
-        Herda::Entrada(cano) => cano.as_raw_handle(),
+    let (entrada, grupo) = match &herda {
+        Herda::Terminal(_, grupo) => (null_mut(), grupo.as_raw_handle()),
+        Herda::Entrada(cano) => (cano.as_raw_handle(), null_mut()),
     };
-    let (atributo, valor, bytes): (u32, *const c_void, usize) = match &herda {
-        Herda::Terminal(hpc) => (
-            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-            *hpc as *const c_void,
-            size_of::<HPCON>(),
-        ),
-        Herda::Entrada(_) => (
+    let atributos: &[(u32, *const c_void, usize)] = match &herda {
+        Herda::Terminal(hpc, _) => &[
+            (
+                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                *hpc as *const c_void,
+                size_of::<HPCON>(),
+            ),
+            (
+                PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                (&raw const grupo).cast(),
+                size_of::<HANDLE>(),
+            ),
+        ],
+        Herda::Entrada(_) => &[(
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
             (&raw const entrada).cast(),
             size_of::<HANDLE>(),
-        ),
+        )],
     };
+    let quantos = atributos.len() as u32;
     let mut quanto = 0;
     // SAFETY: sem lista, a chamada só diz quantos bytes ela ocupa.
-    unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut quanto) };
+    unsafe { InitializeProcThreadAttributeList(null_mut(), quantos, 0, &mut quanto) };
     let mut espaco = vec![0usize; quanto.div_ceil(size_of::<usize>())];
     let lista: LPPROC_THREAD_ATTRIBUTE_LIST = espaco.as_mut_ptr().cast();
     // SAFETY: `espaco` tem o tamanho pedido, alinhado, e vive até o fim da função.
-    conferir(unsafe { InitializeProcThreadAttributeList(lista, 1, 0, &mut quanto) })?;
+    conferir(unsafe { InitializeProcThreadAttributeList(lista, quantos, 0, &mut quanto) })?;
 
     let inicio = STARTUPINFOEXW {
         StartupInfo: STARTUPINFOW {
@@ -211,19 +254,21 @@ fn criar_processo(
         lpAttributeList: lista,
     };
     let mut novo = PROCESS_INFORMATION::default();
-    // SAFETY: a lista foi iniciada; `entrada`, `linha`, `pasta` e o ambiente vivem até o fim da função, e os textos
+    // SAFETY: a lista foi iniciada; `entrada`, `grupo`, `linha`, `pasta` e o ambiente vivem até o fim da função, e os textos
     // terminam em zero. DeleteProcThreadAttributeList roda uma vez, depois do último uso.
     let deu = unsafe {
-        let deu = conferir(UpdateProcThreadAttribute(
-            lista,
-            0,
-            atributo as usize,
-            valor,
-            bytes,
-            null_mut(),
-            null(),
-        ))
-        .and_then(|()| {
+        let deu = atributos.iter().try_for_each(|&(atributo, valor, bytes)| {
+            conferir(UpdateProcThreadAttribute(
+                lista,
+                0,
+                atributo as usize,
+                valor,
+                bytes,
+                null_mut(),
+                null(),
+            ))
+        });
+        let deu = deu.and_then(|()| {
             conferir(CreateProcessW(
                 null(),
                 linha.as_mut_ptr(),
@@ -251,15 +296,10 @@ fn criar_processo(
     Ok((processo, novo.dwProcessId))
 }
 
-pub struct Solto {
-    pub processo: u32,
-    pub fora_do_grupo: bool,
-}
-
 /// Abre um processo que segue vivo quando quem o abriu termina, e entrega `entrada` a ele. Quem chama deve sair logo:
 /// encerrar uma árvore de processos alcança os filhos de quem ainda vive.
 /// `args` são palavras simples: aparecem na lista de processos e não levam nada da pessoa.
-pub fn soltar(exe: &Path, args: &[&str], entrada: &[u8]) -> io::Result<Solto> {
+pub fn soltar(exe: &Path, args: &[&str], entrada: &[u8]) -> io::Result<u32> {
     let (cano, mut nosso) = io::pipe()?;
     // SAFETY: `cano` está aberto e é nosso.
     conferir(unsafe {
@@ -281,31 +321,29 @@ pub fn soltar(exe: &Path, args: &[&str], entrada: &[u8]) -> io::Result<Solto> {
             Herda::Entrada(&cano),
         )
     };
-    let (processo, numero) = match criar(CREATE_BREAKAWAY_FROM_JOB) {
-        // O grupo não deixa sair. Abre assim mesmo, e quem chamou fica sabendo.
+    let (_processo, numero) = match criar(CREATE_BREAKAWAY_FROM_JOB) {
+        // O grupo não deixa sair. Abre assim mesmo, e o novo processo diz isso em `fora_do_grupo`.
         Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => criar(0),
         r => r,
     }?;
-    // Sair do grupo mais próximo pode não bastar: pode haver outro por fora, que não deixa.
-    let fora_do_grupo = sem_grupo(processo.as_raw_handle())?;
     drop(cano);
     nosso.write_all(entrada)?;
-    Ok(Solto {
-        processo: numero,
-        fora_do_grupo,
-    })
+    Ok(numero)
 }
 
-/// Este processo não cai com o grupo de ninguém.
+/// Quem lê a saída deste programa ainda está lá. Um pedaço vazio não chega a quem lê, e o Windows recusa se não há mais
+/// ninguém.
+#[allow(dead_code)] // Os testes incluem este arquivo sem o comando `hc`.
+pub fn saida_aberta() -> bool {
+    let saida = io::stdout().as_handle().try_clone_to_owned();
+    saida.is_ok_and(|s| File::from(s).write(&[]).is_ok())
+}
+
+/// Este processo não cai com o grupo de ninguém. Sair do grupo mais próximo pode não bastar: pode haver outro por fora.
 pub fn fora_do_grupo() -> io::Result<bool> {
-    // SAFETY: só devolve o apelido deste processo, que não se fecha.
-    sem_grupo(unsafe { GetCurrentProcess() })
-}
-
-fn sem_grupo(processo: HANDLE) -> io::Result<bool> {
     let mut em_grupo = 0;
-    // SAFETY: quem chama tem `processo` aberto, e `em_grupo` recebe o resultado.
-    conferir(unsafe { IsProcessInJob(processo, null_mut(), &mut em_grupo) })?;
+    // SAFETY: o apelido deste processo não se fecha, e `em_grupo` recebe o resultado.
+    conferir(unsafe { IsProcessInJob(GetCurrentProcess(), null_mut(), &mut em_grupo) })?;
     Ok(em_grupo == 0)
 }
 
@@ -369,7 +407,6 @@ impl Canal {
     }
 
     /// O lado de quem pede. Se todas as pontas estão ocupadas, insiste até o prazo.
-    #[allow(dead_code)] // Quem liga é o comando `hc`, na etapa seguinte. Hoje, só os testes.
     pub fn ligar(nome: &str, prazo: Duration) -> io::Result<File> {
         let limite = Instant::now() + prazo;
         let canal = loop {
@@ -566,12 +603,20 @@ pub fn terminal_cru() {
     }
 }
 
+/// Para o agente falso: um filho que nasceu no terminal e não começou.
+#[cfg(debug_assertions)]
+#[allow(dead_code)] // Os testes incluem este arquivo sem o agente falso.
+pub fn abrir_parado(programa: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new(programa);
+    c.creation_flags(CREATE_SUSPENDED).spawn().map(drop)
+}
+
 /// O que os testes perguntam ao Windows.
 #[cfg(test)]
 #[allow(dead_code)] // Os testes de dentro do programa não usam; os de `tests/`, sim.
 pub mod prova {
     use super::*;
-    use windows_sys::Win32::System::JobObjects::*;
 
     pub fn vivo(processo: u32) -> bool {
         // SAFETY: a chamada só lê números, e o valor aberto tem um dono só, que o fecha.
@@ -645,27 +690,16 @@ pub mod prova {
 
     impl Grupo {
         pub fn prender(filho: &std::process::Child, deixa_sair: bool) -> io::Result<Grupo> {
-            let mut limites = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            limites.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let mut marcas = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             if deixa_sair {
-                limites.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+                marcas |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             }
-            // SAFETY: o grupo é novo e tem um dono só; `limites` tem o tipo e o tamanho ditos; o filho está aberto.
-            unsafe {
-                let h = CreateJobObjectW(null(), null());
-                if h.is_null() {
-                    return Err(io::Error::last_os_error());
-                }
-                let grupo = Grupo(OwnedHandle::from_raw_handle(h));
-                conferir(SetInformationJobObject(
-                    h,
-                    JobObjectExtendedLimitInformation,
-                    (&raw const limites).cast(),
-                    size_of_val(&limites) as u32,
-                ))?;
-                conferir(AssignProcessToJobObject(h, filho.as_raw_handle()))?;
-                Ok(grupo)
-            }
+            let grupo = novo_grupo(marcas)?;
+            // SAFETY: os dois estão abertos durante a chamada.
+            conferir(unsafe {
+                AssignProcessToJobObject(grupo.as_raw_handle(), filho.as_raw_handle())
+            })?;
+            Ok(Grupo(grupo))
         }
     }
 }

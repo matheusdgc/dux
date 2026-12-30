@@ -173,6 +173,8 @@ pub fn ler_todas() -> Vec<Ficha> {
             let mut f = ler(&address)?;
             if matches!(f.state, Estado::Starting | Estado::Live) {
                 f.state = Estado::Lost;
+                // Ninguém mais trabalha nem espera ali.
+                (f.status, f.status_kind) = (None, None);
             }
             Some(f)
         })

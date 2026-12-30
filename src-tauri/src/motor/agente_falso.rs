@@ -1,5 +1,6 @@
 //! O agente dos testes: este mesmo programa com outro nome, só em compilação de desenvolvimento.
-//! `AGENTE_FALSO` escolhe o modo, e tudo o que ele lê vai para o arquivo `AGENTE_REGISTRO`.
+//! `AGENTE_FALSO` escolhe o modo, tudo o que ele lê vai para o arquivo `AGENTE_REGISTRO`, e os argumentos, para o
+//! `AGENTE_ARGUMENTOS`.
 
 use std::io::{Read, Write};
 use std::{env, fs, io, thread, time::Duration};
@@ -65,6 +66,12 @@ pub fn rodar() -> io::Result<()> {
         }
     };
     let argumentos: Vec<String> = env::args().skip(1).collect();
+    if let Some(a) = env::var_os("AGENTE_ARGUMENTOS") {
+        // Quem espera o arquivo o encontra inteiro.
+        let novo = std::path::Path::new(&a).with_extension("novo");
+        fs::write(&novo, serde_json::to_vec(&argumentos)?)?;
+        fs::rename(novo, a)?;
+    }
     mostrar(&format!(
         "agente {} {}\r\n",
         std::process::id(),
@@ -76,6 +83,8 @@ pub fn rodar() -> io::Result<()> {
             avisar("blocked:kind=permission");
             ler_mensagem()?;
         }
+        // O `sh` do Git abre cada programa parado e o solta em seguida. Este fica no meio do caminho.
+        "parado" => sistema::abrir_parado(&env::current_exe()?)?,
         // A resposta chega como teclas, e fica no registro.
         "curioso" => mostrar("\x1b]7501;?\x1b\\"),
         "rajada" => {
