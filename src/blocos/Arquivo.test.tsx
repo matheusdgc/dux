@@ -225,6 +225,23 @@ describe("Arquivar", () => {
     expect([tem(/^Desfazer/), texto().includes("foi arquivada")]).toEqual([0, false]);
   });
 
+  test("a parte mais antiga que entra na lista não passa pela que foi, e a frase diz que ela ficou", async () => {
+    const login2 = tarefa("login2", 10, { grupo: "login" }), LOGIN2 = "login2-R02-261230";
+    const { ler } = await montar({ runs: [login2, carrinho] });
+    await escolher(login2);
+    await clicar(`Arquivar: ${LOGIN2}`);
+    const frase = () => bloco().queryByRole("button", { name: /^Desfazer/ })?.closest("p")!.textContent;
+    expect(frase()).toBe(`${LOGIN2} foi arquivada. Desfazer`);
+    await ler([carrinho, login, arquivo(login2)]);
+    expect([frase(), linha(login)]).toEqual([`${LOGIN2} foi arquivada. Uma parte mais antiga dela continua na lista. Desfazer`, expect.any(HTMLElement)]);
+    // Uma rodada nova não é uma parte mais antiga.
+    await ler([carrinho, tarefa("login3", 0, { grupo: "login" }), arquivo(login2)]);
+    expect(frase()).toBe(`${LOGIN2} foi arquivada. Desfazer`);
+    // A própria, de volta pelo Herdr, leva a frase.
+    await ler([carrinho, login, login2]);
+    expect(frase()).toBeUndefined();
+  });
+
   test("um Enter segurado não chega a desfazer, e um novo sim", async () => {
     await montar();
     await escolher(login);
@@ -377,6 +394,15 @@ describe("Arquivadas", () => {
     await ler([...novas.slice(1), login]);
     expect([linha(login), comFoco()]).toEqual([expect.any(HTMLElement), foco]);
     expect(texto()).not.toContain("O Herdr só mostra");
+  });
+
+  test("com 20 mais novas, a frase diz que uma parte mais antiga continua no arquivo", async () => {
+    const login2 = tarefa("login2", 10, { grupo: "login" });
+    const { ler } = await montar({ runs: [carrinho, arquivo(login2)] });
+    await clicar(/^Mostrar: tarefas arquivadas/);
+    await clicar("Restaurar: login2-R02-261230");
+    await ler([carrinho, login2, arquivo(login)]);
+    expect(botao(/^Desfazer/).closest("p")!.textContent).toBe("login2-R02-261230 voltou para a lista. Uma parte mais antiga dela continua no arquivo. Desfazer");
   });
 
   test("restaurar também se desfaz, e o foco volta para a linha do arquivo", async () => {

@@ -23,6 +23,8 @@ interface Pedido {
   desfaz?: boolean;
   /** O lugar da linha na lista. */
   lugar: number;
+  /** A última mudança na rodada mais antiga dela. */
+  mtime: number;
 }
 /** `dirs`: onde elas ficaram, que só o núcleo sabe. `de`: onde estavam. `foco`: onde ele estava no clique. */
 interface Mudou extends Pedido { de: string[]; foco: Element | null }
@@ -31,7 +33,7 @@ interface Mudou extends Pedido { de: string[]; foco: Element | null }
 const tem = (runs: Run[] | null, dirs: string[]) => !!runs?.some((r) => dirs.some((d) => norm(d) === norm(r.dir)));
 
 const daTarefa = ({ chave, runs }: Pick<Arquivada, "chave" | "runs">) =>
-  ({ chave, nome: nomeDoRun(runs[0]), pasta: runs[0].project || runs[0].folder, dirs: runs.map((r) => r.dir) });
+  ({ chave, nome: nomeDoRun(runs[0]), pasta: runs[0].project || runs[0].folder, dirs: runs.map((r) => r.dir), mtime: Math.min(...runs.map((r) => r.mtime)) });
 
 /** Uma gravação por vez. Quem diz se a tarefa pode mudar de lugar é o núcleo. */
 export function useArquivo() {
@@ -79,6 +81,8 @@ export function useArquivo() {
   // Noutra organização, o nome da tarefa não aparece. E ela pode ter voltado sem o Dux.
   const dita = foi && pastaNaTela(foi.pasta, orgs) && !(leu && tem(runs, foi.de)) ? foi : undefined, desfazer = dita && !dita.desfaz ? dita : undefined;
   const cortada = dita?.comando === "restaurar_tarefa" && leu && !!runs && listaCortada(runs) && !runs.some((r) => !r.archived && chaveDoCartao(r) === dita.chave);
+  // Uma rodada além das 8, ou das 20 arquivadas, só aparece quando estas dão lugar a ela.
+  const sobrou = !!dita && leu && !!runs?.some((r) => r.archived === (dita.comando === "restaurar_tarefa") && chaveDoCartao(r) === dita.chave && r.mtime <= dita.mtime);
   return {
     /** `lugar`: o da linha na lista. */
     arquivar: (cartao: CartaoTime, lugar = 0) => gravar({ ...daTarefa(cartao), comando: "arquivar_tarefa", lugar }),
@@ -105,6 +109,7 @@ export function useArquivo() {
           <p>
             {dita.nome} {dita.comando === "arquivar_tarefa" ? "foi arquivada" : "voltou para a lista"}.
             {cortada && ` O Herdr só mostra as ${MAXIMO_DE_TAREFAS} mais novas.`}
+            {sobrou && ` Uma parte mais antiga dela continua ${dita.comando === "arquivar_tarefa" ? "na lista" : "no arquivo"}.`}
             {desfazer && <> <Botao nome="Desfazer" de={desfazer.nome} escreve preso={gravando} aoClicar={() => gravar({ ...desfazer, comando: desfazer.comando === "arquivar_tarefa" ? "restaurar_tarefa" : "arquivar_tarefa", desfaz: true })} /></>}
           </p>
         )}

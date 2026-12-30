@@ -355,13 +355,14 @@ impl Painel {
     /// O estado de agora, se dá para confiar nele.
     fn sabendo_quem_trabalha(&self) -> Result<EstadoAtual, String> {
         let atual = self.atual();
-        let leu = [
-            &atual.tarefas["runs"],
-            &atual.limites["pendentes"],
-            &atual.terminais,
-        ];
-        let sabe = atual.conexao["ok"] == true && leu.iter().all(|v| v.is_array());
-        sabe.then_some(atual).ok_or(arquivo::SEM_SABER.into())
+        let leu = atual.tarefas["runs"].is_array() && atual.terminais.is_array();
+        if atual.conexao["ok"] != true || !leu {
+            return Err(arquivo::SEM_SABER.into());
+        }
+        if !atual.limites["pendentes"].is_array() {
+            return Err(arquivo::SEM_PERGUNTAS.into());
+        }
+        Ok(atual)
     }
 
     fn ninguem_em(&self, pasta: &Path) -> Result<(), String> {
@@ -1776,7 +1777,10 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                     _ => atual.limites = json!({"pendentes": null}),
                 }
             }
-            let motivo = "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.";
+            let motivo = match falta {
+                "limites" => "Não deu para ler as perguntas de modelo. Atualize o Dux Herdr.",
+                _ => "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.",
+            };
             let fim = painel.mover_tarefas(&dirs, true);
             assert_eq!(fim, Err(motivo.into()), "{falta}");
             assert!(Path::new(&login).is_dir());

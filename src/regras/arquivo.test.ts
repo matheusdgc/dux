@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import perguntas from "../../tests/fixtures/perguntas-de-modelo.json";
 import { duasOrganizacoes, entregou, papel, pendente, run, soPessoal, terminal } from "../../tests/exemplos";
 import type { Pendente, Run, Terminal } from "../tipos";
 import { arquivadas, porqueNaoArquiva } from "./arquivo";
@@ -24,8 +25,15 @@ describe("porqueNaoArquiva", () => {
     expect(porque([andando], [back({ status: "idle" })], { esperando: new Set(["t2"]), adiados: new Set(["t2"]) })).toBe("Back espera você nela.");
   });
 
-  test.each<[string, Partial<Pendente>]>([["sem escolha", {}], ["esperando o limite", { escolha: "esperar" }], ["com o modelo no nome", { terminal: "login-back-claude" }]])("uma pergunta de modelo, %s", (_, p) => {
-    expect(porque([entregue], [], { pendentes: [pendente({ terminal: "login-back", ...p })] })).toBe("Back espera um modelo nela.");
+  const segurada = (p: Partial<Pendente>, agora = 2000) => porque([entregue], [], { agora, pendentes: [pendente({ terminal: "login-back", em: 1000, ...p })] });
+  // O núcleo confere os mesmos casos.
+  test.each(perguntas)("uma pergunta de modelo: $caso", ({ escolha, dias, prende }) => {
+    expect(segurada({ escolha }, 1000 + dias * 86400)).toBe(prende ? "Back espera um modelo nela." : undefined);
+  });
+
+  test("uma pergunta com o modelo no nome, ou sem a hora, também prende", () => {
+    expect(segurada({ terminal: "login-back-claude" })).toBe("Back espera um modelo nela.");
+    expect(segurada({ escolha: "esperar", em: undefined })).toBe("Back espera um modelo nela.");
   });
 
   test("vale para qualquer rodada do cartão, e só para as dele", () => {

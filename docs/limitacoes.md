@@ -80,6 +80,8 @@
 
 - Um papel que está sendo chamado naquele exato segundo não é visto, porque o Herdr ainda não gravou a tarefa dele no disco. Isso também vale ao arquivar pelo Herdr.
 - Um papel que foi chamado e não entregou impede de arquivar por até 12 horas, enquanto o líder que o chamou estiver aberto. Depois disso, ou sem esse líder, a tarefa conta como largada.
+- Se você responder a uma pergunta de modelo mais de 12 horas depois de a tarefa ser chamada, ou com o líder dela fechado, espere o terminal abrir antes de arquivar: nesses segundos o Dux não vê que alguém vai trabalhar nela.
+- Uma tarefa esperando o limite voltar, de um papel que fechou no meio, impede de arquivar por até 8 dias depois da pergunta.
 
 ## No resto do app
 

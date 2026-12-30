@@ -17,6 +17,7 @@ use super::projetos::{dentro, norm};
 use crate::hc::terminais::Terminal;
 
 pub const SEM_SABER: &str = "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.";
+pub const SEM_PERGUNTAS: &str = "Não deu para ler as perguntas de modelo. Atualize o Dux Herdr.";
 const FORA: &str = "Esta tarefa não está na lista do Dux.";
 const MUDOU: &str = "A tarefa mudou de lugar. Confira a lista.";
 const ABERTO: &str =
@@ -26,6 +27,8 @@ const DEMOROU: &str = "O disco não respondeu. Confira a lista antes de tentar d
 const RECENTE: f64 = 60.0;
 /// Chamado há mais que isto e sem terminal, o papel foi largado. Em segundos.
 const LARGADO: f64 = 12.0 * 3600.0;
+/// O `herdr-delegate` espera um limite voltar por no máximo 8 dias. Em segundos.
+const ESPERA_MAXIMA: f64 = 8.0 * 86400.0;
 /// Quanto insistir num arquivo aberto: 1 s ao todo. Os testes não esperam.
 const TENTATIVAS: u32 = 20;
 const PAUSA: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 50 });
@@ -125,7 +128,16 @@ pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
         };
         return Some(format!("{rotulo} {motivo}"));
     }
-    let mut seguradas = s.pendentes.iter().filter_map(|p| p["terminal"].as_str());
+    // A pergunta já respondida pode ficar no disco para sempre, se quem perguntou fechou antes de ler.
+    let aberta = |p: &&Value| match p["escolha"].as_str() {
+        None | Some("") => true,
+        Some("esperar") => p["em"]
+            .as_f64()
+            .is_none_or(|em| s.agora - em <= ESPERA_MAXIMA),
+        Some(_) => false,
+    };
+    let abertas = s.pendentes.iter().filter(aberta);
+    let mut seguradas = abertas.filter_map(|p| p["terminal"].as_str());
     if let Some((_, (rotulo, _))) = seguradas.find_map(papel_de) {
         return Some(format!("{rotulo} espera um modelo nela."));
     }
@@ -526,13 +538,41 @@ mod tests {
 
     #[test]
     fn uma_pergunta_de_modelo_impede() {
-        for escolha in [json!(null), json!("esperar")] {
-            let pergunta = json!([{"terminal": "login-back", "escolha": escolha}]);
-            let motivo = "Back espera um modelo nela.";
-            assert_eq!(impede(&[], pergunta).as_deref(), Some(motivo), "{escolha}");
+        let motivo = Some("Back espera um modelo nela.".to_owned());
+        // A tela confere os mesmos casos.
+        let casos = include_str!("../../../tests/fixtures/perguntas-de-modelo.json");
+        let casos: Vec<Value> = serde_json::from_str(casos).unwrap();
+        assert!(!casos.is_empty());
+        for caso in casos {
+            let em = agora() - caso["dias"].as_f64().unwrap() * 86400.0;
+            let pergunta =
+                json!([{"terminal": "login-back", "escolha": caso["escolha"], "em": em}]);
+            let prende = caso["prende"].as_bool().unwrap();
+            let esperado = motivo.clone().filter(|_| prende);
+            assert_eq!(impede(&[], pergunta), esperado, "{caso}");
         }
+        let sem_hora = json!([{"terminal": "login-back", "escolha": "esperar"}]);
+        assert_eq!(impede(&[], sem_hora), motivo);
         let de_outra = json!([{"terminal": "pix-back", "escolha": null}]);
         assert_eq!(impede(&[], de_outra), None);
+    }
+
+    /// Entre a resposta e o terminal abrir, o arquivo da pergunta não conta mais.
+    #[test]
+    fn depois_da_resposta_o_papel_que_nao_entregou_impede() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        gravar(
+            login.join("cto.json"),
+            r#"{"address": "c1", "name": "cto-loja"}"#,
+        );
+        let lider = [json!({"address": "c1", "name": "cto-loja", "status": {"state": "idle"}})];
+        let resposta = json!([{"terminal": "login-back", "escolha": "continuar", "em": agora()}]);
+        let impede = || impede_em(&login, &lider, resposta.clone());
+        assert_eq!(impede(), None, "entregou");
+        fs::remove_file(login.join("back.md")).unwrap();
+        let motivo = "Back foi chamado e ainda não entregou.";
+        assert_eq!(impede().as_deref(), Some(motivo));
     }
 
     /// Antes de o terminal abrir, só o arquivo diz que o papel foi chamado. Ele pode nem estar na última leitura.

@@ -1,0 +1,11 @@
+[
+  { "caso": "sem resposta", "escolha": null, "dias": 0, "prende": true },
+  { "caso": "sem resposta há muito tempo, e ainda em Esperando você", "escolha": null, "dias": 30, "prende": true },
+  { "caso": "resposta vazia", "escolha": "", "dias": 0, "prende": true },
+  { "caso": "esperando o limite", "escolha": "esperar", "dias": 0, "prende": true },
+  { "caso": "esperando o limite há quase 8 dias", "escolha": "esperar", "dias": 7.9, "prende": true },
+  { "caso": "esperando há mais do que o Herdr espera", "escolha": "esperar", "dias": 8.1, "prende": false },
+  { "caso": "continuar", "escolha": "continuar", "dias": 0, "prende": false },
+  { "caso": "o próximo", "escolha": "proximo", "dias": 0, "prende": false },
+  { "caso": "outro modelo", "escolha": "usar:codex-dev", "dias": 0, "prende": false }
+]
