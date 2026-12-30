@@ -2,6 +2,17 @@
 
 22 a 30/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
 
+## O motor da 0.7.1, em construção
+
+Só o segurador, com agente falso, numa pasta temporária. Nada do Dux o usa ainda.
+
+- Memória, com o programa compilado como na publicação, somando o segurador e o terminal do Windows que vem com ele, sem o agente. Três medidas iguais, com 21 terminais abertos ao mesmo tempo: parado, 1,6 MB cada (2,7 reservados); com 10 mil linhas guardadas (1,1 MB de texto), 2,7 MB (4,3 reservados). O limite é 10.
+- Abrir um terminal: de 0,13 a 0,31 s em 20 seguidos, e 0,78 s no mais lento.
+- Matar quem abriu, com tudo o que nasceu dele: o agente seguiu escrevendo, sem pular linha.
+- Dentro de um grupo do Windows que não deixa sair, a ficha avisa, e o terminal cai com o grupo.
+
+Não conferido: a ficha dizer "solto" fora de qualquer grupo, porque o lugar onde os testes rodaram já prende tudo num; suspender o PC; outra conta do Windows de verdade.
+
 ## Na 0.7.0
 
 Com o app compilado, num núcleo separado, com um `claude` falso e projetos inventados:

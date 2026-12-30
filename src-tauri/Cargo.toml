@@ -3,6 +3,7 @@ name = "dux"
 version = "0.1.0"
 description = "Mostra o que os times de agentes do Herdr fizeram e quem espera a pessoa"
 edition = "2024"
+default-run = "dux"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -13,6 +14,11 @@ edition = "2024"
 name = "dux_lib"
 # Sem "staticlib": só o iPhone usa, e custa 1 GB por compilação de teste.
 crate-type = ["cdylib", "rlib"]
+
+# O motor dos terminais: vai junto no instalador e não usa a dux_lib.
+[[bin]]
+name = "dux-motor"
+path = "src/motor/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -28,6 +34,17 @@ tokio = { version = "1.55.0", features = ["process", "io-util", "sync", "time", 
 notify = "9.0.1"
 tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tokio = { version = "1.55.0", features = ["test-util"] }

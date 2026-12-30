@@ -1,0 +1,627 @@
+//! A única divisa com o Windows: terminal, canal e processos. Outro sistema troca só este arquivo.
+
+use std::ffi::{OsStr, c_void};
+use std::fs::{File, OpenOptions};
+use std::io::{self, PipeReader, PipeWriter, Write};
+use std::mem;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::Path;
+use std::ptr::{null, null_mut};
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Security::Authorization::*;
+use windows_sys::Win32::Security::*;
+use windows_sys::Win32::Storage::FileSystem::*;
+use windows_sys::Win32::System::Console::*;
+use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+use windows_sys::Win32::System::Pipes::*;
+use windows_sys::Win32::System::Threading::*;
+use windows_sys::core::BOOL;
+
+/// Texto como o Windows pede. Um zero no meio cortaria o resto calado.
+fn largo(texto: impl AsRef<OsStr>) -> io::Result<Vec<u16>> {
+    let mut v: Vec<u16> = texto.as_ref().encode_wide().collect();
+    if v.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    v.push(0);
+    Ok(v)
+}
+
+fn conferir(deu: BOOL) -> io::Result<()> {
+    if deu == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+// ---- Terminal
+
+struct Pseudo(HPCON);
+
+impl Drop for Pseudo {
+    fn drop(&mut self) {
+        // SAFETY: o valor veio de CreatePseudoConsole e só este dono o fecha, uma vez.
+        unsafe { ClosePseudoConsole(self.0) }
+    }
+}
+
+pub struct Console {
+    /// Vazio depois de `fechar`: mudar o tamanho de um terminal fechado leria memória solta.
+    pseudo: Mutex<Option<Pseudo>>,
+    entrada: Mutex<PipeWriter>,
+    agente: OwnedHandle,
+}
+
+impl Console {
+    /// O terminal com o programa dentro, e a saída dele, que alguém precisa ler até o fim.
+    pub fn abrir(
+        linha: &str,
+        pasta: &Path,
+        ambiente: &[(String, String)],
+        cols: u16,
+        rows: u16,
+    ) -> io::Result<(Console, PipeReader)> {
+        let bloco = bloco_do_ambiente(ambiente)?;
+        let (entra, entrada) = io::pipe()?;
+        let (saida, sai) = io::pipe()?;
+        let mut hpc = 0;
+        // SAFETY: os dois canos estão abertos, e `hpc` recebe o resultado.
+        let r = unsafe {
+            // Quem nasceu ignorando o Ctrl+C passaria isso ao agente.
+            SetConsoleCtrlHandler(None, 0);
+            CreatePseudoConsole(
+                tamanho(cols, rows),
+                entra.as_raw_handle(),
+                sai.as_raw_handle(),
+                0,
+                &mut hpc,
+            )
+        };
+        if r < 0 {
+            return Err(io::Error::from_raw_os_error(r));
+        }
+        let pseudo = Pseudo(hpc);
+        let (agente, _) = criar_processo(linha, pasta, Some(&bloco), 0, Herda::Terminal(pseudo.0))?;
+        let console = Console {
+            pseudo: Mutex::new(Some(pseudo)),
+            entrada: Mutex::new(entrada),
+            agente,
+        };
+        Ok((console, saida))
+    }
+
+    /// Inteiro, sem se misturar com o de outro.
+    pub fn escrever(&self, bytes: &[u8]) -> io::Result<()> {
+        self.entrada.lock().unwrap().write_all(bytes)
+    }
+
+    pub fn redimensionar(&self, cols: u16, rows: u16) -> io::Result<()> {
+        if let Some(p) = &*self.pseudo.lock().unwrap() {
+            // SAFETY: a trava garante que o terminal segue aberto durante a chamada.
+            let r = unsafe { ResizePseudoConsole(p.0, tamanho(cols, rows)) };
+            if r < 0 {
+                return Err(io::Error::from_raw_os_error(r));
+            }
+        }
+        Ok(())
+    }
+
+    /// Encerra o programa à força. Se ele já saiu, não faz nada.
+    pub fn encerrar(&self) {
+        // SAFETY: `agente` é nosso e está aberto.
+        unsafe { TerminateProcess(self.agente.as_raw_handle(), 1) };
+    }
+
+    /// Espera o programa sair e diz o código dele.
+    pub fn esperar(&self) -> u32 {
+        esperar(&self.agente)
+    }
+
+    /// Encerra quem mais estiver no terminal. A saída chega ao fim depois que todos saem.
+    pub fn fechar(&self) {
+        self.pseudo.lock().unwrap().take();
+    }
+}
+
+fn tamanho(cols: u16, rows: u16) -> COORD {
+    COORD {
+        X: cols as i16,
+        Y: rows as i16,
+    }
+}
+
+/// `NOME=valor`, cada um com seu zero, em ordem de nome como o Windows pede, e um zero no fim.
+fn bloco_do_ambiente(ambiente: &[(String, String)]) -> io::Result<Vec<u16>> {
+    let mut em_ordem: Vec<_> = ambiente.iter().collect();
+    em_ordem.sort_by_cached_key(|(nome, _)| nome.to_uppercase());
+    let mut bloco = Vec::new();
+    for (nome, valor) in em_ordem {
+        bloco.extend(largo(format!("{nome}={valor}"))?);
+    }
+    if bloco.is_empty() {
+        bloco.push(0);
+    }
+    bloco.push(0);
+    Ok(bloco)
+}
+
+// ---- Processos
+
+enum Herda<'a> {
+    Terminal(HPCON),
+    /// Só este cano vira a entrada do filho. Nenhum outro aberto por nós vai junto: um deles pode ser a saída que
+    /// alguém lê até o fim, e o filho a seguraria aberta.
+    Entrada(&'a PipeReader),
+}
+
+fn criar_processo(
+    linha: &str,
+    pasta: &Path,
+    ambiente: Option<&[u16]>,
+    marcas: PROCESS_CREATION_FLAGS,
+    herda: Herda,
+) -> io::Result<(OwnedHandle, u32)> {
+    let mut linha = largo(linha)?;
+    let pasta = largo(pasta)?;
+    let entrada = match &herda {
+        Herda::Terminal(_) => null_mut(),
+        Herda::Entrada(cano) => cano.as_raw_handle(),
+    };
+    let (atributo, valor, bytes): (u32, *const c_void, usize) = match &herda {
+        Herda::Terminal(hpc) => (
+            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+            *hpc as *const c_void,
+            size_of::<HPCON>(),
+        ),
+        Herda::Entrada(_) => (
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            (&raw const entrada).cast(),
+            size_of::<HANDLE>(),
+        ),
+    };
+    let mut quanto = 0;
+    // SAFETY: sem lista, a chamada só diz quantos bytes ela ocupa.
+    unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut quanto) };
+    let mut espaco = vec![0usize; quanto.div_ceil(size_of::<usize>())];
+    let lista: LPPROC_THREAD_ATTRIBUTE_LIST = espaco.as_mut_ptr().cast();
+    // SAFETY: `espaco` tem o tamanho pedido, alinhado, e vive até o fim da função.
+    conferir(unsafe { InitializeProcThreadAttributeList(lista, 1, 0, &mut quanto) })?;
+
+    let inicio = STARTUPINFOEXW {
+        StartupInfo: STARTUPINFOW {
+            cb: size_of::<STARTUPINFOEXW>() as u32,
+            // Sem isto, o filho herdaria a saída redirecionada de quem nos abriu.
+            dwFlags: STARTF_USESTDHANDLES,
+            hStdInput: entrada,
+            ..Default::default()
+        },
+        lpAttributeList: lista,
+    };
+    let mut novo = PROCESS_INFORMATION::default();
+    // SAFETY: a lista foi iniciada; `entrada`, `linha`, `pasta` e o ambiente vivem até o fim da função, e os textos
+    // terminam em zero. DeleteProcThreadAttributeList roda uma vez, depois do último uso.
+    let deu = unsafe {
+        let deu = conferir(UpdateProcThreadAttribute(
+            lista,
+            0,
+            atributo as usize,
+            valor,
+            bytes,
+            null_mut(),
+            null(),
+        ))
+        .and_then(|()| {
+            conferir(CreateProcessW(
+                null(),
+                linha.as_mut_ptr(),
+                null(),
+                null(),
+                matches!(herda, Herda::Entrada(_)).into(),
+                marcas | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                ambiente.map_or(null(), |a| a.as_ptr().cast()),
+                pasta.as_ptr(),
+                &inicio.StartupInfo,
+                &mut novo,
+            ))
+        });
+        DeleteProcThreadAttributeList(lista);
+        deu
+    };
+    deu?;
+    // SAFETY: CreateProcessW acabou de entregar os dois, e ninguém mais os fecha.
+    let (processo, _linha) = unsafe {
+        (
+            OwnedHandle::from_raw_handle(novo.hProcess),
+            OwnedHandle::from_raw_handle(novo.hThread),
+        )
+    };
+    Ok((processo, novo.dwProcessId))
+}
+
+pub struct Solto {
+    pub processo: u32,
+    pub fora_do_grupo: bool,
+}
+
+/// Abre um processo que segue vivo quando quem o abriu termina, e entrega `entrada` a ele. Quem chama deve sair logo:
+/// encerrar uma árvore de processos alcança os filhos de quem ainda vive.
+/// `args` são palavras simples: aparecem na lista de processos e não levam nada da pessoa.
+pub fn soltar(exe: &Path, args: &[&str], entrada: &[u8]) -> io::Result<Solto> {
+    let (cano, mut nosso) = io::pipe()?;
+    // SAFETY: `cano` está aberto e é nosso.
+    conferir(unsafe {
+        SetHandleInformation(
+            cano.as_raw_handle(),
+            HANDLE_FLAG_INHERIT,
+            HANDLE_FLAG_INHERIT,
+        )
+    })?;
+    let linha = format!("\"{}\" {}", exe.display(), args.join(" "));
+    // A pasta do programa: a de quem chamou ficaria presa enquanto o terminal vivesse.
+    let pasta = exe.parent().unwrap_or(exe);
+    let criar = |marcas| {
+        criar_processo(
+            &linha,
+            pasta,
+            None,
+            marcas | DETACHED_PROCESS,
+            Herda::Entrada(&cano),
+        )
+    };
+    let (processo, numero) = match criar(CREATE_BREAKAWAY_FROM_JOB) {
+        // O grupo não deixa sair. Abre assim mesmo, e quem chamou fica sabendo.
+        Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => criar(0),
+        r => r,
+    }?;
+    // Sair do grupo mais próximo pode não bastar: pode haver outro por fora, que não deixa.
+    let fora_do_grupo = sem_grupo(processo.as_raw_handle())?;
+    drop(cano);
+    nosso.write_all(entrada)?;
+    Ok(Solto {
+        processo: numero,
+        fora_do_grupo,
+    })
+}
+
+/// Este processo não cai com o grupo de ninguém.
+pub fn fora_do_grupo() -> io::Result<bool> {
+    // SAFETY: só devolve o apelido deste processo, que não se fecha.
+    sem_grupo(unsafe { GetCurrentProcess() })
+}
+
+fn sem_grupo(processo: HANDLE) -> io::Result<bool> {
+    let mut em_grupo = 0;
+    // SAFETY: quem chama tem `processo` aberto, e `em_grupo` recebe o resultado.
+    conferir(unsafe { IsProcessInJob(processo, null_mut(), &mut em_grupo) })?;
+    Ok(em_grupo == 0)
+}
+
+/// Espera um processo que não é nosso terminar e diz o código dele. Nada se ele já não existe.
+pub fn esperar_fim(processo: u32) -> Option<u32> {
+    // SAFETY: a chamada só lê números.
+    let h = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            processo,
+        )
+    };
+    if h.is_null() {
+        return None;
+    }
+    // SAFETY: OpenProcess acabou de entregar, e só este dono fecha.
+    Some(esperar(&unsafe { OwnedHandle::from_raw_handle(h) }))
+}
+
+fn esperar(processo: &OwnedHandle) -> u32 {
+    let mut codigo = 0;
+    // SAFETY: `processo` está aberto durante as duas chamadas, e `codigo` recebe o resultado.
+    unsafe {
+        WaitForSingleObject(processo.as_raw_handle(), INFINITE);
+        GetExitCodeProcess(processo.as_raw_handle(), &mut codigo);
+    }
+    codigo
+}
+
+// ---- Canal
+
+/// O lado do dono. O Windows recusa um segundo dono do mesmo nome, e solta o nome se este processo cair.
+pub struct Canal {
+    nome: Vec<u16>,
+    espera: OwnedHandle,
+}
+
+impl Canal {
+    pub fn criar(nome: &str) -> io::Result<Canal> {
+        let nome = largo(nome)?;
+        let espera = ponta(&nome, FILE_FLAG_FIRST_PIPE_INSTANCE)?;
+        Ok(Canal { nome, espera })
+    }
+
+    /// Espera alguém ligar. Se falhar, pode ser chamado de novo sem perder quem já ligou.
+    pub fn aceitar(&mut self) -> io::Result<File> {
+        // SAFETY: `espera` está aberta e é síncrona, por isso não leva OVERLAPPED.
+        if let Err(e) =
+            conferir(unsafe { ConnectNamedPipe(self.espera.as_raw_handle(), null_mut()) })
+        {
+            // Ligou antes da chamada, ou ligou e já saiu: a leitura dirá.
+            let ligou = [ERROR_PIPE_CONNECTED, ERROR_NO_DATA].map(|c| Some(c as i32));
+            if !ligou.contains(&e.raw_os_error()) {
+                return Err(e);
+            }
+        }
+        // A próxima ponta nasce antes de soltar esta: o nome nunca fica sem dono.
+        let proxima = ponta(&self.nome, 0)?;
+        Ok(mem::replace(&mut self.espera, proxima).into())
+    }
+
+    /// O lado de quem pede. Se todas as pontas estão ocupadas, insiste até o prazo.
+    #[allow(dead_code)] // Quem liga é o comando `hc`, na etapa seguinte. Hoje, só os testes.
+    pub fn ligar(nome: &str, prazo: Duration) -> io::Result<File> {
+        let limite = Instant::now() + prazo;
+        let canal = loop {
+            match OpenOptions::new()
+                .read(true)
+                .write(true)
+                // O dono do canal sabe quem ligou, mas não pode agir em nome dele.
+                .security_qos_flags(SECURITY_IDENTIFICATION)
+                .open(nome)
+            {
+                Err(e)
+                    if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
+                        && Instant::now() < limite =>
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                r => break r?,
+            }
+        };
+        // Sem segurador vivo, outra conta deste PC poderia criar o nome e receber o que se digita.
+        if !e_do_usuario(&canal)? {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(canal)
+    }
+
+    /// Pergunta só pelo nome, sem ligar.
+    pub fn existe(nome: &str) -> bool {
+        let Ok(nome) = largo(nome) else { return false };
+        // SAFETY: `nome` termina em zero e vive durante a chamada.
+        let deu = conferir(unsafe { WaitNamedPipeW(nome.as_ptr(), 1) });
+        // Ocupado também existe.
+        !matches!(deu, Err(e) if e.kind() == io::ErrorKind::NotFound)
+    }
+}
+
+/// Só o usuário atual entra. Sem lista, o padrão do Windows deixa Todos lerem. A última parte recusa programas de
+/// baixa confiança do mesmo usuário, como um navegador.
+fn ponta(nome: &[u16], marca: FILE_FLAGS_AND_ATTRIBUTES) -> io::Result<OwnedHandle> {
+    let eu = Usuario::atual()?.texto()?;
+    let regra = largo(format!("O:{eu}D:P(A;;GA;;;{eu})S:(ML;;NWNR;;;ME)"))?;
+    let mut descritor = null_mut();
+    // SAFETY: `regra` termina em zero, e `descritor` recebe um bloco que LocalFree devolve abaixo.
+    conferir(unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            regra.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descritor,
+            null_mut(),
+        )
+    })?;
+    let seguranca = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descritor,
+        bInheritHandle: 0,
+    };
+    // SAFETY: `nome` termina em zero (só `largo` o faz), e `seguranca` vive durante a chamada. O erro é lido antes de
+    // LocalFree, que roda uma vez.
+    unsafe {
+        let h = CreateNamedPipeW(
+            nome.as_ptr(),
+            PIPE_ACCESS_DUPLEX | marca,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_UNLIMITED_INSTANCES,
+            65536,
+            65536,
+            0,
+            &seguranca,
+        );
+        let r = if h == INVALID_HANDLE_VALUE {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(OwnedHandle::from_raw_handle(h))
+        };
+        LocalFree(descritor);
+        r
+    }
+}
+
+/// Um TOKEN_USER e, logo depois dele, a conta para onde ele aponta.
+struct Usuario(Vec<u64>);
+
+impl Usuario {
+    fn atual() -> io::Result<Usuario> {
+        let mut cracha = null_mut();
+        // SAFETY: `cracha` recebe um valor novo, que passa a ter um dono só.
+        let cracha = unsafe {
+            conferir(OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_QUERY,
+                &mut cracha,
+            ))?;
+            OwnedHandle::from_raw_handle(cracha)
+        };
+        // 256 bytes: sobra para a estrutura e a maior conta possível, de 68.
+        let mut espaco = vec![0u64; 32];
+        let mut usado = 0;
+        // SAFETY: o tamanho dito é o de `espaco`, que tem o alinhamento de ponteiro que a estrutura pede.
+        conferir(unsafe {
+            GetTokenInformation(
+                cracha.as_raw_handle(),
+                TokenUser,
+                espaco.as_mut_ptr().cast(),
+                256,
+                &mut usado,
+            )
+        })?;
+        Ok(Usuario(espaco))
+    }
+
+    fn conta(&self) -> PSID {
+        // SAFETY: `atual` preencheu o começo do espaço com um TOKEN_USER.
+        unsafe { (*self.0.as_ptr().cast::<TOKEN_USER>()).User.Sid }
+    }
+
+    fn texto(&self) -> io::Result<String> {
+        let mut texto = null_mut();
+        // SAFETY: a conta vive em `self`, e `texto` recebe um bloco que `do_windows` devolve.
+        unsafe {
+            conferir(ConvertSidToStringSidW(self.conta(), &mut texto))?;
+            Ok(do_windows(texto))
+        }
+    }
+}
+
+/// # Safety
+/// `texto` termina em zero e foi reservado pelo Windows com LocalAlloc. Fica solto depois da chamada.
+unsafe fn do_windows(texto: *mut u16) -> String {
+    // SAFETY: quem chama garante o zero no fim e que ninguém mais usa o bloco.
+    unsafe {
+        let tamanho = (0..).take_while(|i| *texto.add(*i) != 0).count();
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(texto, tamanho));
+        LocalFree(texto.cast());
+        s
+    }
+}
+
+fn e_do_usuario(canal: &File) -> io::Result<bool> {
+    let eu = Usuario::atual()?;
+    let (mut dono, mut descritor) = (null_mut(), null_mut());
+    // SAFETY: `canal` está aberto; `dono` aponta para dentro de `descritor`, solto depois da comparação.
+    unsafe {
+        let erro = GetSecurityInfo(
+            canal.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut dono,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descritor,
+        );
+        if erro != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(erro as i32));
+        }
+        let igual = EqualSid(dono, eu.conta()) != 0;
+        LocalFree(descritor);
+        Ok(igual)
+    }
+}
+
+/// Para o agente falso: ler o teclado tecla a tecla e escrever cores, como os agentes de verdade.
+#[cfg(debug_assertions)]
+#[allow(dead_code)] // Os testes incluem este arquivo sem o agente falso.
+pub fn terminal_cru() {
+    // SAFETY: só mudam o modo do terminal deste processo; sem terminal, falham sem efeito.
+    unsafe {
+        SetConsoleMode(
+            GetStdHandle(STD_INPUT_HANDLE),
+            ENABLE_VIRTUAL_TERMINAL_INPUT,
+        );
+        SetConsoleMode(
+            GetStdHandle(STD_OUTPUT_HANDLE),
+            ENABLE_PROCESSED_OUTPUT
+                | ENABLE_WRAP_AT_EOL_OUTPUT
+                | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+        );
+    }
+}
+
+/// O que os testes perguntam ao Windows.
+#[cfg(test)]
+#[allow(dead_code)] // Os testes de dentro do programa não usam; os de `tests/`, sim.
+pub mod prova {
+    use super::*;
+    use windows_sys::Win32::System::JobObjects::*;
+
+    pub fn vivo(processo: u32) -> bool {
+        // SAFETY: a chamada só lê números, e o valor aberto tem um dono só, que o fecha.
+        unsafe {
+            let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, processo);
+            if h.is_null() {
+                return false;
+            }
+            let h = OwnedHandle::from_raw_handle(h);
+            WaitForSingleObject(h.as_raw_handle(), 0) == WAIT_TIMEOUT
+        }
+    }
+
+    pub fn usuario() -> io::Result<String> {
+        Usuario::atual()?.texto()
+    }
+
+    /// Dono, lista e nível de confiança, na escrita do Windows.
+    pub fn lista_de_acesso(canal: &File) -> io::Result<String> {
+        let quais =
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
+        let (mut descritor, mut texto) = (null_mut(), null_mut());
+        // SAFETY: `canal` está aberto; os dois blocos recebidos são soltos uma vez, depois do uso.
+        unsafe {
+            let erro = GetSecurityInfo(
+                canal.as_raw_handle(),
+                SE_KERNEL_OBJECT,
+                quais,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                &mut descritor,
+            );
+            if erro != ERROR_SUCCESS {
+                return Err(io::Error::from_raw_os_error(erro as i32));
+            }
+            let deu = conferir(ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descritor,
+                SDDL_REVISION_1,
+                quais,
+                &mut texto,
+                null_mut(),
+            ));
+            LocalFree(descritor);
+            deu?;
+            Ok(do_windows(texto))
+        }
+    }
+
+    /// Um grupo que não deixa sair e que, ao fechar, encerra todos dentro dele.
+    pub struct Grupo(OwnedHandle);
+
+    impl Grupo {
+        pub fn prender(filho: &std::process::Child) -> io::Result<Grupo> {
+            let mut limites = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limites.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // SAFETY: o grupo é novo e tem um dono só; `limites` tem o tipo e o tamanho ditos; o filho está aberto.
+            unsafe {
+                let h = CreateJobObjectW(null(), null());
+                if h.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let grupo = Grupo(OwnedHandle::from_raw_handle(h));
+                conferir(SetInformationJobObject(
+                    h,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limites).cast(),
+                    size_of_val(&limites) as u32,
+                ))?;
+                conferir(AssignProcessToJobObject(h, filho.as_raw_handle()))?;
+                Ok(grupo)
+            }
+        }
+    }
+}

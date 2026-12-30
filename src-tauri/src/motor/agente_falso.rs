@@ -1,0 +1,105 @@
+//! O agente dos testes: este mesmo programa com outro nome, só em compilação de desenvolvimento.
+//! `AGENTE_FALSO` escolhe o modo, e tudo o que ele lê vai para o arquivo `AGENTE_REGISTRO`.
+
+use std::io::{Read, Write};
+use std::{env, fs, io, thread, time::Duration};
+
+use super::sistema;
+
+fn mostrar(texto: &str) {
+    // Terminal fechado: o Windows encerra este processo logo em seguida.
+    let _ = io::stdout().write_all(texto.as_bytes());
+    let _ = io::stdout().flush();
+}
+
+fn numero(variavel: &str) -> u64 {
+    env::var(variavel)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Lê até um Enter, registrando cada pedaço na hora. Diz quantos bytes vieram.
+fn ler_mensagem() -> io::Result<usize> {
+    let mut registro = match env::var_os("AGENTE_REGISTRO") {
+        Some(a) => Some(fs::File::options().create(true).append(true).open(a)?),
+        None => None,
+    };
+    let mut pedaco = [0; 8192];
+    let mut total = 0;
+    loop {
+        let n = io::stdin().read(&mut pedaco)?;
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        if let Some(r) = &mut registro {
+            r.write_all(&pedaco[..n])?;
+        }
+        total += n;
+        if pedaco[..n].ends_with(b"\r") {
+            return Ok(total);
+        }
+    }
+}
+
+pub fn rodar() -> io::Result<()> {
+    sistema::terminal_cru();
+    let modo = env::var("AGENTE_FALSO").unwrap_or_default();
+    let avisar = |estado: &str| {
+        if modo != "mudo" {
+            mostrar(&format!("\x1b]7501;state={estado}\x1b\\"));
+        }
+    };
+    let argumentos: Vec<String> = env::args().skip(1).collect();
+    mostrar(&format!(
+        "agente {} {}\r\n",
+        std::process::id(),
+        argumentos.join(" ")
+    ));
+    match modo.as_str() {
+        "confianca" => {
+            mostrar("Do you trust the files in this folder?\r\n1. Yes\r\n2. No\r\n");
+            avisar("blocked:kind=permission");
+            ler_mensagem()?;
+        }
+        "rajada" => {
+            avisar("working");
+            let pausa = Duration::from_millis(numero("AGENTE_PAUSA_MS"));
+            let linhas: Vec<String> = (0..numero("AGENTE_LINHAS"))
+                .map(|n| {
+                    let resto = "ação de teste 0123456789 ".repeat(3);
+                    format!("\x1b[3{}mlinha {n:06}\x1b[0m {resto}\r\n", n % 7 + 1)
+                })
+                .collect();
+            // Sem pausa, em blocos, como quem mostra um arquivo grande.
+            for bloco in linhas.chunks(if pausa.is_zero() { 100 } else { 1 }) {
+                mostrar(&bloco.concat());
+                thread::sleep(pausa);
+            }
+        }
+        _ => {}
+    }
+    mostrar("PRONTO\r\n");
+    avisar("idle");
+    loop {
+        let n = ler_mensagem()?;
+        avisar("working");
+        match modo.as_str() {
+            "limite" => {
+                mostrar("You've hit your limit · resets 6pm\r\n");
+                avisar("idle");
+            }
+            "pergunta" => {
+                mostrar("Qual caminho?\r\n1. sim\r\n2. não\r\n");
+                avisar("blocked:kind=question");
+                ler_mensagem()?;
+                mostrar("RESPONDIDO\r\n");
+                avisar("done");
+            }
+            _ => {
+                mostrar(&format!("RECEBI {n}\r\n"));
+                avisar("done");
+            }
+        }
+    }
+}
