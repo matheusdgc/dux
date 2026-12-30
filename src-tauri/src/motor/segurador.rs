@@ -3,14 +3,15 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, channel, sync_channel};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, process, thread};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::avisos::{Achado, Aviso, Avisos};
 use super::ficha::{self, Estado, Ficha};
 use super::guardado::Guardado;
 use super::quadro::{Decodificador, Quadro, Tipo, codificar};
@@ -20,6 +21,17 @@ use super::sistema::{self, Canal, Console};
 const PROTOCOLO: u32 = 1;
 /// Passa de qualquer tela, e fica longe do que derruba o terminal do Windows.
 const MAIOR_LADO: u16 = 1000;
+/// O "terminou" pode chegar antes das últimas linhas: quem espera só volta com a saída parada por este tempo.
+const QUIETA: Duration = Duration::from_millis(150);
+/// Há quem redesenhe a tela sem parar, mesmo sem trabalhar.
+const TETO_DA_QUIETA: Duration = Duration::from_secs(1);
+/// De quanto em quanto tempo se confere se quem espera ainda está lá.
+const RONDA: Duration = Duration::from_secs(1);
+/// Um ano. O relógio não aceita somar qualquer número.
+const MAIOR_PRAZO_MS: u64 = 365 * 24 * 60 * 60 * 1000;
+const MAIS_AJUDANTES: usize = 256;
+const ENTENDO: &str =
+    "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
 const TAMANHO_RUIM: &str = "Tamanho fora do que o terminal aceita.";
 
 /// O que abrir. Vai pela entrada do segurador, nunca pelos argumentos, que qualquer programa lê.
@@ -105,8 +117,116 @@ pub fn abrir(mut pedido: Pedido) -> io::Result<Ficha> {
 
 struct Terminal {
     console: Console,
+    /// Quem precisa das duas travas pega esta antes de `agora`.
     guardado: Mutex<Guardado>,
-    ficha: Mutex<Ficha>,
+    /// Só por instantes: quem lê a saída do agente passa por aqui a cada pedaço.
+    agora: Mutex<Agora>,
+    /// O estado mudou, ou ninguém mais espera.
+    mudou: Condvar,
+    /// A ficha como está no disco. A trava dura a gravação, que pode insistir, e por isso é separada de `agora`.
+    no_disco: Mutex<Ficha>,
+}
+
+/// O que se sabe do terminal neste instante.
+struct Agora {
+    ficha: Ficha,
+    /// Há algo na ficha que o disco pode não ter.
+    por_gravar: bool,
+    /// O último aviso do próprio terminal. Um `clear` não o esquece: o OpenCode o manda antes de repetir o estado, e
+    /// isso não é um turno novo nem outro pedido.
+    ultimo: Option<Aviso>,
+    desde: Instant,
+    ultima_saida: Instant,
+    /// Do que falou há mais tempo ao mais recente.
+    ajudantes: Vec<Aviso>,
+    /// Quantos pedidos `esperar` ainda não foram respondidos.
+    esperando: usize,
+}
+
+impl Agora {
+    fn novo(ficha: Ficha) -> Self {
+        let hora = Instant::now();
+        Agora {
+            ficha,
+            por_gravar: false,
+            ultimo: None,
+            desde: hora,
+            ultima_saida: hora,
+            ajudantes: Vec::new(),
+            esperando: 0,
+        }
+    }
+
+    fn aplicar(&mut self, aviso: Aviso) {
+        let limpa = aviso.estado == "clear";
+        if let Some(id) = &aviso.id {
+            self.ajudantes.retain(|a| {
+                let dele = a.id.as_deref().and_then(|a| a.strip_prefix(id.as_str()));
+                !dele.is_some_and(|resto| resto.is_empty() || limpa && resto.starts_with('/'))
+            });
+            if !limpa {
+                if self.ajudantes.len() == MAIS_AJUDANTES {
+                    self.ajudantes.remove(0);
+                }
+                self.ajudantes.push(aviso);
+            }
+            return;
+        }
+        self.por_gravar = true;
+        if limpa {
+            self.ajudantes.clear();
+            self.sem_status();
+            return;
+        }
+        let antes = self.ultimo.as_ref();
+        let seguia = antes.is_some_and(|u| ["working", "blocked"].contains(&u.estado));
+        if aviso.estado == "working" && !seguia {
+            self.ficha.turn += 1;
+        }
+        // Repetir não é mudar. Só num pedido outra mensagem é outro pedido; no resto, é o agente narrando.
+        let igual = antes.is_some_and(|u| {
+            (u.estado, &u.tipo) == (aviso.estado, &aviso.tipo)
+                && (u.mensagem == aviso.mensagem || aviso.estado != "blocked")
+        });
+        if !igual {
+            self.ficha.status_ms = Some(agora_ms());
+            self.desde = Instant::now();
+        }
+        self.ficha.status = Some(aviso.estado.to_owned());
+        self.ficha.status_kind.clone_from(&aviso.tipo);
+        self.ultimo = Some(aviso);
+    }
+
+    fn sem_status(&mut self) {
+        self.ficha.status = None;
+        self.ficha.status_kind = None;
+    }
+
+    /// A partir de quando a espera por um turno depois de `depois` pode voltar. Nada: ainda falta o agente parar.
+    fn pronta(&self, depois: Option<u64>) -> Option<Instant> {
+        if self.ficha.state == Estado::Finished {
+            return Some(self.desde);
+        }
+        match self.ficha.status.as_deref()? {
+            "blocked" => Some(self.desde),
+            "working" => None,
+            _ if depois.is_some_and(|turno| self.ficha.turn <= turno) => None,
+            _ => Some((self.ultima_saida + QUIETA).min(self.desde + TETO_DA_QUIETA)),
+        }
+    }
+
+    /// A ficha e o que ela nunca guarda: a mensagem e os ajudantes.
+    fn contar(&self) -> io::Result<Value> {
+        let mut v = serde_json::to_value(&self.ficha)?;
+        let mensagem = self.ultimo.as_ref().and_then(|u| u.mensagem.as_deref());
+        v["status_msg"] = json!(mensagem.filter(|_| self.ficha.status.is_some()));
+        let ajudantes = self.ajudantes.iter().filter_map(|a| {
+            let conta = json!({"state": a.estado, "kind": a.tipo, "msg": a.mensagem});
+            Some((a.id.clone()?, conta))
+        });
+        v["records"] = Value::Object(ajudantes.collect());
+        Ok(v)
+    }
 }
 
 /// O segurador inteiro. Só volta se não conseguiu abrir.
@@ -166,10 +286,23 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
     let terminal = Arc::new(Terminal {
         console,
         guardado: Mutex::new(Guardado::novo(f.cols, f.rows)),
-        ficha: Mutex::new(f),
+        no_disco: Mutex::new(f.clone()),
+        agora: Mutex::new(Agora::novo(f)),
+        mudou: Condvar::new(),
+    });
+    // Gravar e responder podem demorar, e quem lê a saída não pode: o agente pararia junto.
+    let t = terminal.clone();
+    thread::spawn(move || t.gravar_sempre());
+    let (perguntou, perguntas) = sync_channel(8);
+    let t = terminal.clone();
+    thread::spawn(move || {
+        let resposta = como_teclas(ENTENDO);
+        for () in perguntas {
+            let _ = t.console.escrever(resposta.as_bytes());
+        }
     });
     let t = terminal.clone();
-    let leitor = thread::spawn(move || t.guardar_tudo(saida));
+    let leitor = thread::spawn(move || t.guardar_tudo(saida, &perguntou));
     let t = terminal.clone();
     thread::spawn(move || {
         let codigo = t.console.esperar();
@@ -195,15 +328,34 @@ fn atender_todos(mut canal: Canal, terminal: &Arc<Terminal>) -> ! {
     }
 }
 
+/// Uma tecla por letra, no formato que o terminal do Windows pede ao abrir. Escrita direto, ele engole a resposta.
+fn como_teclas(texto: &str) -> String {
+    texto
+        .encode_utf16()
+        .map(|u| format!("\x1b[0;0;{u};1;0;1_"))
+        .collect()
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Op {
     Oi,
     Ficha,
     Saida,
-    Digitar { texto: String },
-    Tamanho { cols: u16, rows: u16 },
+    Digitar {
+        texto: String,
+    },
+    Tamanho {
+        cols: u16,
+        rows: u16,
+    },
     Encerrar,
+    /// Volta quando o agente para (com um turno depois de `depois_do_turno`, se dito), quando ele espera a pessoa,
+    /// quando o terminal termina ou quando o prazo vence.
+    Esperar {
+        depois_do_turno: Option<u64>,
+        prazo_ms: u64,
+    },
 }
 
 fn erro(kind: &str, message: &str) -> Value {
@@ -211,24 +363,115 @@ fn erro(kind: &str, message: &str) -> Value {
 }
 
 impl Terminal {
-    fn guardar_tudo(&self, mut saida: impl Read) {
+    fn guardar_tudo(&self, mut saida: impl Read, perguntou: &SyncSender<()>) {
         let mut pedaco = vec![0; 16 * 1024];
+        let mut avisos = Avisos::default();
         while let Ok(n @ 1..) = saida.read(&mut pedaco) {
+            // Antes do aviso: quem o vê já encontra guardado o que veio com ele.
             self.guardado.lock().unwrap().guardar(&pedaco[..n]);
+            let achados = avisos.ler(&pedaco[..n]);
+            let mut agora = self.agora.lock().unwrap();
+            agora.ultima_saida = Instant::now();
+            if achados.is_empty() {
+                continue;
+            }
+            for achado in achados {
+                match achado {
+                    Achado::Estado(aviso) => agora.aplicar(aviso),
+                    // Fila cheia: já há respostas a caminho, e esta não pode parar a leitura.
+                    Achado::Pergunta => drop(perguntou.try_send(())),
+                }
+            }
+            drop(agora);
+            self.mudou.notify_all();
         }
         // Sem terminal não há como seguir. No caminho normal o agente já saiu.
         self.console.encerrar();
     }
 
     fn terminar(&self, codigo: u32) -> ! {
-        // A trava fica até o fim: ninguém regrava a ficha como viva.
-        let mut f = self.ficha.lock().unwrap();
-        f.state = Estado::Finished;
-        f.exit_code = Some(codigo);
-        f.finished_ms = Some(agora_ms());
+        {
+            let mut agora = self.agora.lock().unwrap();
+            agora.ficha.state = Estado::Finished;
+            agora.ficha.exit_code = Some(codigo);
+            agora.ficha.finished_ms = Some(agora_ms());
+            if let Some("working" | "blocked") = agora.ficha.status.as_deref() {
+                agora.sem_status();
+            }
+        }
         // Se não der, a ficha se lê como `lost`, que ainda é verdade.
-        let _ = ficha::gravar(&f);
+        let _ = self.gravar();
+        self.mudou.notify_all();
+        // Quem esperava recebe a resposta, mas quem não a lê não segura o fim.
+        let agora = self.agora.lock().unwrap();
+        let _ = self
+            .mudou
+            .wait_timeout_while(agora, RONDA, |a| a.esperando > 0);
+        // Ninguém fica no meio de uma gravação.
+        let _fim = self.no_disco.lock().unwrap();
         process::exit(0)
+    }
+
+    /// Deixa no disco a ficha deste instante. Cada um grava a mais nova, então a última a gravar é a certa.
+    fn gravar(&self) -> io::Result<()> {
+        let mut no_disco = self.no_disco.lock().unwrap();
+        let nova = self.agora.lock().unwrap().ficha.clone();
+        if *no_disco != nova {
+            ficha::gravar(&nova)?;
+            *no_disco = nova;
+        }
+        Ok(())
+    }
+
+    fn gravar_sempre(&self) {
+        loop {
+            let agora = self.agora.lock().unwrap();
+            let mut agora = self.mudou.wait_while(agora, |a| !a.por_gravar).unwrap();
+            agora.por_gravar = false;
+            drop(agora);
+            while self.gravar().is_err() {
+                thread::sleep(RONDA);
+            }
+        }
+    }
+
+    /// Responde quando a espera acaba. O erro é de quem pediu e já saiu.
+    fn esperar(&self, depois: Option<u64>, prazo_ms: u64, quem: &mut File) -> io::Result<()> {
+        self.agora.lock().unwrap().esperando += 1;
+        let resposta = self.ate_parar(depois, prazo_ms, quem);
+        let mandou = resposta.and_then(|r| mandar(quem, 0, r.to_string().into_bytes()));
+        let mut agora = self.agora.lock().unwrap();
+        agora.esperando -= 1;
+        if agora.esperando == 0 {
+            self.mudou.notify_all();
+        }
+        mandou
+    }
+
+    fn ate_parar(&self, depois: Option<u64>, prazo_ms: u64, quem: &File) -> io::Result<Value> {
+        let limite = Instant::now() + Duration::from_millis(prazo_ms.min(MAIOR_PRAZO_MS));
+        let resposta = loop {
+            // Sem a trava: é uma pergunta ao Windows.
+            if !Canal::ligado(quem) {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            let agora = self.agora.lock().unwrap();
+            let hora = Instant::now();
+            let pronta = agora.pronta(depois);
+            if pronta.is_some_and(|p| p <= hora) {
+                break agora.contar()?;
+            }
+            if limite <= hora {
+                let mut r = agora.contar()?;
+                r["esgotou"] = json!(true);
+                break r;
+            }
+            let acorda = pronta.unwrap_or(limite).min(limite).min(hora + RONDA);
+            drop(self.mudou.wait_timeout(agora, acorda - hora).unwrap());
+        };
+        // Quem recebe a resposta e olha as fichas vê a mesma coisa.
+        let _ = self.gravar();
+        Ok(resposta)
     }
 
     fn atender(&self, mut quem: File) {
@@ -250,7 +493,7 @@ impl Terminal {
         let op = serde_json::from_slice(&q.dados);
         let resposta = match &op {
             Ok(Op::Oi) => json!({"protocolo": PROTOCOLO, "versao": ficha::versao()}),
-            Ok(Op::Ficha) => serde_json::to_value(&*self.ficha.lock().unwrap())?,
+            Ok(Op::Ficha) => self.agora.lock().unwrap().contar()?,
             Ok(Op::Saida) => return self.mandar_saida(quem),
             Ok(Op::Digitar { texto }) => match self.console.escrever(texto.as_bytes()) {
                 Ok(()) => json!({}),
@@ -258,6 +501,10 @@ impl Terminal {
             },
             Ok(Op::Tamanho { cols, rows }) => self.mudar_tamanho(*cols, *rows),
             Ok(Op::Encerrar) => json!({}),
+            Ok(Op::Esperar {
+                depois_do_turno,
+                prazo_ms,
+            }) => return self.esperar(*depois_do_turno, *prazo_ms, quem),
             Err(_) => erro("invalid_params", "Pedido desconhecido ou incompleto."),
         };
         let mandou = mandar(quem, 0, resposta.to_string().into_bytes());
@@ -297,7 +544,6 @@ impl Terminal {
         if !cabe(cols, rows) {
             return erro("invalid_params", TAMANHO_RUIM);
         }
-        let mut f = self.ficha.lock().unwrap();
         {
             // Juntos: o redesenho que o Windows manda só entra depois da marca.
             let mut g = self.guardado.lock().unwrap();
@@ -305,10 +551,11 @@ impl Terminal {
                 return erro("internal", "O Windows não mudou o tamanho.");
             }
             g.mudar_tamanho(cols, rows);
+            let mut agora = self.agora.lock().unwrap();
+            (agora.ficha.cols, agora.ficha.rows) = (cols, rows);
         }
-        (f.cols, f.rows) = (cols, rows);
         // O terminal já mudou; a próxima gravação leva o tamanho certo.
-        let _ = ficha::gravar(&f);
+        let _ = self.gravar();
         json!({})
     }
 }
@@ -319,4 +566,118 @@ fn mandar(quem: &mut File, canal: u32, dados: Vec<u8>) -> io::Result<()> {
         tipo: Tipo::Data,
         dados,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agora() -> Agora {
+        Agora::novo(
+            serde_json::from_value(json!({
+                "address": "d1", "state": "live", "turn": 0, "cwd": "", "labels": {}, "created_ms": 1,
+                "cols": 80, "rows": 24, "versao": "", "processo": 1, "solto": true,
+            }))
+            .unwrap(),
+        )
+    }
+
+    fn avisar(a: &mut Agora, corpo: &str) {
+        for achado in Avisos::default().ler(format!("\x1b]7501;{corpo}\x07").as_bytes()) {
+            let Achado::Estado(aviso) = achado else {
+                panic!("{achado:?}")
+            };
+            a.aplicar(aviso);
+        }
+    }
+
+    #[test]
+    fn conta_os_turnos() {
+        for (avisos, turnos) in [
+            ("idle working blocked working done working", 2),
+            ("working", 1),
+            ("idle working working idle working", 2),
+            // O OpenCode, e se ele limpar antes de cada aviso.
+            ("idle working clear idle clear idle working", 2),
+            ("working clear blocked clear working clear working", 1),
+            ("working error working", 2),
+        ] {
+            let mut a = agora();
+            for estado in avisos.split(' ') {
+                avisar(&mut a, &format!("state={estado}"));
+            }
+            assert_eq!(a.ficha.turn, turnos, "{avisos}");
+        }
+    }
+
+    #[test]
+    fn repetir_nao_e_mudar() {
+        let mut a = agora();
+        // A hora guardada denuncia quem a troca.
+        let mut mudou = |corpo: &str| {
+            a.ficha.status_ms = Some(1);
+            avisar(&mut a, corpo);
+            a.ficha.status_ms != Some(1)
+        };
+        assert!(mudou("state=working:msg=YQ"));
+        assert!(!mudou("state=working:msg=YWI"), "só narrou outra coisa");
+        assert!(mudou("state=blocked:kind=question:msg=YQ"));
+        assert!(!mudou("state=blocked:kind=question:msg=YQ"));
+        assert!(!mudou("state=clear"));
+        assert!(!mudou("state=blocked:kind=question:msg=YQ"));
+        assert!(
+            mudou("state=blocked:kind=question:msg=YWI"),
+            "outra pergunta"
+        );
+        assert!(mudou("state=blocked:kind=permission:msg=YWI"));
+    }
+
+    #[test]
+    fn quando_a_espera_volta() {
+        let mut a = agora();
+        assert_eq!(a.pronta(None), None);
+        avisar(&mut a, "state=working");
+        assert_eq!(a.pronta(None), None);
+        avisar(&mut a, "state=done");
+        assert_eq!(a.pronta(Some(1)), None, "este turno já era conhecido");
+        assert_eq!(a.pronta(Some(0)), a.pronta(None));
+        // Logo depois da última saída, e nunca além de 1 s do aviso.
+        let ms = Duration::from_millis;
+        for (saida, volta) in [(0, 150), (300, 450), (900, 1000), (5000, 1000)] {
+            a.ultima_saida = a.desde + ms(saida);
+            assert_eq!(a.pronta(Some(0)), Some(a.desde + ms(volta)));
+        }
+        avisar(&mut a, "state=blocked");
+        a.ultima_saida = a.desde + ms(5000);
+        assert_eq!(a.pronta(Some(9)), Some(a.desde));
+        avisar(&mut a, "state=clear");
+        assert_eq!(a.pronta(None), None);
+        a.ficha.state = Estado::Finished;
+        assert_eq!(a.pronta(Some(9)), Some(a.desde));
+    }
+
+    #[test]
+    fn ajudantes_tem_teto() {
+        let mut a = agora();
+        for n in 0..300 {
+            avisar(&mut a, &format!("state=working:id=a{n}"));
+        }
+        avisar(&mut a, "state=done:id=a44");
+        assert_eq!(a.ajudantes.len(), 256);
+        assert_eq!(a.ajudantes[0].id.as_deref(), Some("a45"));
+        assert_eq!((a.ficha.status.as_deref(), a.ficha.turn), (None, 0));
+        // `a4` não leva `a45`.
+        avisar(&mut a, "state=clear:id=a4");
+        assert_eq!(a.ajudantes.len(), 256);
+        avisar(&mut a, "state=clear");
+        assert!(a.ajudantes.is_empty());
+    }
+
+    #[test]
+    fn resposta_como_teclas() {
+        assert_eq!(
+            como_teclas("\x1b]a"),
+            "\x1b[0;0;27;1;0;1_\x1b[0;0;93;1;0;1_\x1b[0;0;97;1;0;1_"
+        );
+    }
 }

@@ -19,14 +19,14 @@ fn numero(variavel: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Lê até um Enter, registrando cada pedaço na hora. Diz quantos bytes vieram.
-fn ler_mensagem() -> io::Result<usize> {
+/// Lê até um Enter, registrando cada pedaço na hora.
+fn ler_mensagem() -> io::Result<Vec<u8>> {
     let mut registro = match env::var_os("AGENTE_REGISTRO") {
         Some(a) => Some(fs::File::options().create(true).append(true).open(a)?),
         None => None,
     };
     let mut pedaco = [0; 8192];
-    let mut total = 0;
+    let mut mensagem = Vec::new();
     loop {
         let n = io::stdin().read(&mut pedaco)?;
         if n == 0 {
@@ -35,9 +35,23 @@ fn ler_mensagem() -> io::Result<usize> {
         if let Some(r) = &mut registro {
             r.write_all(&pedaco[..n])?;
         }
-        total += n;
-        if pedaco[..n].ends_with(b"\r") {
-            return Ok(total);
+        mensagem.extend(&pedaco[..n]);
+        if mensagem.ends_with(b"\r") {
+            return Ok(mensagem);
+        }
+    }
+}
+
+/// O teste digita os avisos, um por Enter, e o agente os manda. `linhas` escreve 40 linhas um instante depois.
+fn obedecer(mensagem: &[u8]) {
+    for ordem in String::from_utf8_lossy(mensagem).split_terminator('\r') {
+        if ordem == "linhas" {
+            thread::sleep(Duration::from_millis(40));
+            for n in 1..=40 {
+                mostrar(&format!("fim {n}\r\n"));
+            }
+        } else {
+            mostrar(&format!("\x1b]7501;{ordem}\x1b\\"));
         }
     }
 }
@@ -62,6 +76,8 @@ pub fn rodar() -> io::Result<()> {
             avisar("blocked:kind=permission");
             ler_mensagem()?;
         }
+        // A resposta chega como teclas, e fica no registro.
+        "curioso" => mostrar("\x1b]7501;?\x1b\\"),
         "rajada" => {
             avisar("working");
             let pausa = Duration::from_millis(numero("AGENTE_PAUSA_MS"));
@@ -82,7 +98,11 @@ pub fn rodar() -> io::Result<()> {
     mostrar("PRONTO\r\n");
     avisar("idle");
     loop {
-        let n = ler_mensagem()?;
+        let mensagem = ler_mensagem()?;
+        if modo == "mandado" {
+            obedecer(&mensagem);
+            continue;
+        }
         avisar("working");
         match modo.as_str() {
             "limite" => {
@@ -97,7 +117,7 @@ pub fn rodar() -> io::Result<()> {
                 avisar("done");
             }
             _ => {
-                mostrar(&format!("RECEBI {n}\r\n"));
+                mostrar(&format!("RECEBI {}\r\n", mensagem.len()));
                 avisar("done");
             }
         }

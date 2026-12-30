@@ -396,6 +396,22 @@ impl Canal {
         Ok(canal)
     }
 
+    /// Quem ligou ainda está do outro lado. Só olha: não tira nada do canal.
+    pub fn ligado(quem: &File) -> bool {
+        // SAFETY: `quem` está aberto, e tudo o que a chamada poderia preencher vai nulo.
+        let deu = unsafe {
+            PeekNamedPipe(
+                quem.as_raw_handle(),
+                null_mut(),
+                0,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        };
+        deu != 0
+    }
+
     /// Pergunta só pelo nome, sem ligar.
     pub fn existe(nome: &str) -> bool {
         let Ok(nome) = largo(nome) else { return false };
@@ -567,6 +583,24 @@ pub mod prova {
             let h = OwnedHandle::from_raw_handle(h);
             WaitForSingleObject(h.as_raw_handle(), 0) == WAIT_TIMEOUT
         }
+    }
+
+    /// Quantas pontas o canal tem abertas do lado do dono, contando a que espera o próximo.
+    pub fn pontas(canal: &File) -> io::Result<u32> {
+        let mut quantas = 0;
+        // SAFETY: `canal` está aberto, `quantas` recebe o resultado, e o que não se quer saber vai nulo.
+        conferir(unsafe {
+            GetNamedPipeHandleStateW(
+                canal.as_raw_handle(),
+                null_mut(),
+                &mut quantas,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                0,
+            )
+        })?;
+        Ok(quantas)
     }
 
     pub fn usuario() -> io::Result<String> {

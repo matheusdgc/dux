@@ -5,6 +5,8 @@ use std::process::ExitCode;
 #[cfg(all(windows, debug_assertions))]
 mod agente_falso;
 #[cfg(windows)]
+mod avisos;
+#[cfg(windows)]
 mod ficha;
 #[cfg(windows)]
 mod guardado;

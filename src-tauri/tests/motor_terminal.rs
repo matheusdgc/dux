@@ -18,6 +18,13 @@ use motor::ficha::{self, Estado};
 use motor::sistema::{self, Canal, prova};
 use motor::{BancaMotor, ate, matar};
 
+/// Até a ficha no disco dizer este estado.
+fn ate_avisar(b: &BancaMotor, address: &str, estado: &str) {
+    ate(estado, || {
+        (b.ficha(address).status.as_deref() == Some(estado)).then_some(())
+    });
+}
+
 fn em_sequencia(numeros: &[u32]) -> bool {
     numeros.windows(2).all(|par| par[1] == par[0] + 1)
 }
@@ -262,6 +269,8 @@ fn ficha_sem_segredo() {
     b.ate_mostrar(&f.address, "abc123");
     b.digitar(&f.address, "abc123 no teclado\r");
     b.ate_mostrar(&f.address, "RECEBI");
+    // O último aviso já gravado: durante uma gravação há um arquivo que logo some.
+    ate_avisar(&b, &f.address, "done");
     let conferir = || {
         let todos = arquivos(&b.raiz);
         assert!(todos.iter().any(|a| a.ends_with("d1.json")));
@@ -335,6 +344,7 @@ fn conversa_do_canal() {
         b.pedir(&f.address, json!({"op": "oi"})),
         json!({"protocolo": 1, "versao": "0.7.1-teste"})
     );
+    ate_avisar(&b, &f.address, "idle");
     let pelo_canal: ficha::Ficha =
         serde_json::from_value(b.pedir(&f.address, json!({"op": "ficha"}))).unwrap();
     assert_eq!(pelo_canal, b.ficha(&f.address));
