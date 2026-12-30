@@ -106,6 +106,7 @@ pub fn run() {
             comandos::apagar_organizacao,
             comandos::escolher_organizacao,
             comandos::mover_projeto,
+            comandos::desfazer_mover,
             comandos::enviar_pedido,
             comandos::falar_do_pedido,
             comandos::tentar_envio,

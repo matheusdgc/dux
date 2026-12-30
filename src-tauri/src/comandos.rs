@@ -493,6 +493,18 @@ pub async fn mover_projeto(
     painel.mover_projeto(&guarda, &emissor(&app), &pasta, &id)
 }
 
+/// O "Desfazer" do `mover_projeto`. `antes`: os registros que havia na pasta e dentro dela.
+#[tauri::command]
+pub async fn desfazer_mover(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    pasta: String,
+    antes: BTreeMap<String, String>,
+) -> Result<(), String> {
+    painel.desfazer_mover(&guarda, &emissor(&app), &pasta, &antes)
+}
+
 /// Um pedido novo aos líderes marcados: a tela só chama a partir de um clique ou Enter. Devolve o `id`
 /// assim que ele está gravado; cada envio aparece depois em `dux://pedidos`. Com erro, nada saiu.
 #[tauri::command]

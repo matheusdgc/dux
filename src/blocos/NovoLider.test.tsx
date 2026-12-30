@@ -485,6 +485,17 @@ describe("com organizações", () => {
     expect([pedidos(nucleo).map((p) => p.pasta), nucleo.de("mover_projeto")]).toEqual([[PADARIA], []]);
   });
 
+  test("diz também quando é a subpasta em que o líder vai abrir que é de outra", async () => {
+    const orgs = duasOrganizacoes("pessoal", { "c:/projetos/loja/marketing": "empresa" });
+    const nucleo = await montar({ equipes: [equipe(LOJA, DEV), equipe(`${LOJA}/marketing`, MKT)], estado: { organizacoes: orgs } });
+    await abrirCaixa();
+    expect(linhas()[0]).toBe("loja: CTO aberto [Abrir terminal]");
+    await frente(/^CMO/);
+    expect(linhas()[0]).toBe("loja: projeto de Empresa, time montado [Abrir CMO em marketing/]");
+    await nucleo.emitir("organizacoes", { ...orgs, na_tela: null });
+    expect(linhas()[0]).toBe("loja: time montado [Abrir CMO em marketing/]");
+  });
+
   test("em Todas também, e mudar a resposta depois não muda o que a linha diz", async () => {
     await montar({ equipes, estado: { organizacoes: duasOrganizacoes() }, escolher_pasta: PADARIA });
     await abrirCaixa();

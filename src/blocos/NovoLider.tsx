@@ -123,7 +123,9 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
     const erro = !alvo.open && existe ? naoLeuDela ?? naoLeuDali : undefined;
     const deOutra = dela && (dela.kind !== alvo.kind || (dela.front ?? "").toLowerCase() !== alvo.front!.toLowerCase());
     const quemE = tipo === "lider" ? quem(tipo, alvo.open?.labels["herdr.frente"] || frente.trim() || frontOfTeam(time)?.front || "") : quem(tipo, "");
-    const org = orgDaPasta(pasta, orgs), deOutraOrg = norm(pasta) === escolhida && pedida && org !== pedida && `projeto de ${orgs.lista.find((o) => o.id === org)?.nome}`;
+    // O líder pode abrir numa subpasta que é de outra.
+    const esperada = (norm(pasta) === escolhida && pedida) || orgs.na_tela, outraOrg = esperada && [pasta, alvo.folder ?? pasta].map((p) => orgDaPasta(p, orgs)).find((o) => o !== esperada);
+    const deOutraOrg = outraOrg && `projeto de ${orgs.lista.find((o) => o.id === outraOrg)!.nome}`;
     const situacao = alvo.open ? `${quemE} ${ctx.semAgente?.get(alvo.open.address) ?? "aberto"}`
       : !existe ? "não achei a pasta: escolha em Outra pasta"
       : erro ? "não consegui ler o time"

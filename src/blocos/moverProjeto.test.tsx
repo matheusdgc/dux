@@ -32,9 +32,16 @@ const mover = ({ pasta, id }: { pasta: string; id: string }) => {
   orgs = { ...orgs, projetos: { ...Object.fromEntries(ficam), [norm(pasta)]: id } };
   return emit("dux://organizacoes", orgs);
 };
+/** E desfaz como o de verdade: os registros de dentro voltam a ser os de antes, e o de uma organização apagada vale Pessoal. */
+const desfazer = ({ pasta, antes }: { pasta: string; antes: Record<string, string> }) => {
+  const ficam = Object.entries(orgs.projetos).filter(([p]) => !dentro(p, pasta));
+  const voltam = Object.entries(antes).map(([p, id]) => [p, orgs.lista.some((o) => o.id === id) ? id : "pessoal"]);
+  orgs = { ...orgs, projetos: Object.fromEntries([...ficam, ...voltam]) };
+  return emit("dux://organizacoes", orgs);
+};
 async function montar(organizacoes = duasOrganizacoes("pessoal"), { terminais = [], runs = [vitrine, canteiro, massa], ...respostas }: { terminais?: Terminal[]; runs?: Run[]; [comando: string]: unknown } = {}) {
   orgs = organizacoes;
-  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs, lido_em: SEG }, organizacoes }, mover_projeto: mover, ler_relatorio: "", ...respostas });
+  const nucleo = nucleoFalso({ estado_atual: () => ({ ...tudoLido, terminais, tarefas: { runs, lido_em: SEG }, organizacoes: orgs }), mover_projeto: mover, desfazer_mover: desfazer, ler_relatorio: "", ...respostas });
   await act(async () => {
     render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={tresBlocos()} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
   });
@@ -46,6 +53,7 @@ const times = () => [...document.querySelectorAll(".times [data-time] h2")].map(
 const botao = (nome: string | RegExp) => bloco().getByRole("button", { name: nome });
 const clicar = (nome: string | RegExp) => act(async () => { botao(nome).focus(); fireEvent.click(botao(nome)); });
 const destinos = () => [...document.querySelectorAll(".mover [data-escreve]")].map((b) => [b.textContent, b.querySelector<HTMLElement>(".ponto")!.style.background]);
+const doMouse = (nome: string | RegExp, detail: number) => act(async () => { fireEvent.click(botao(nome), { detail }); });
 const levar = async (projeto: string, org: string) => {
   await clicar(new RegExp(`^Mover para: ${projeto} `));
   await clicar(new RegExp(`^Mover para ${org}: ${projeto}`));
@@ -74,15 +82,16 @@ describe("o botão", () => {
     expect(quantos()).toBe(0);
   });
 
-  test.each([["nele", LOJA], ["numa frente dele", `${LOJA}/marketing`], ["mais fundo", `${LOJA}/apps/site`]])("com um líder aberto %s, fica preso com o motivo", async (_, cwd) => {
-    const { de, emitir } = await montar(undefined, { terminais: [lider(cwd)] });
-    const daLoja = () => bloco().getAllByRole("button", { name: /^Mover para: loja e/ })[0];
-    const porque = (b: Element) => document.getElementById(b.getAttribute("aria-describedby")!)?.textContent;
-    expect([daLoja().getAttribute("aria-disabled"), porque(daLoja())]).toEqual(["true", FECHE]);
-    fireEvent.click(daLoja());
-    expect([destinos(), de("mover_projeto")]).toEqual([[], []]);
+  test.each([["nele", LOJA], ["numa frente dele", `${LOJA}/marketing`], ["mais fundo", `${LOJA}/apps/site`]])("some enquanto há um líder aberto %s, sem perder o foco", async (_, cwd) => {
+    const { emitir } = await montar();
+    const quais = () => bloco().queryAllByRole("button", { name: /^Mover para/ }).map((b) => b.getAttribute("aria-label"));
+    const [daLoja, doJardim] = quais();
+    botao(daLoja!).focus();
+    await emitir("terminais", [lider(cwd)]);
+    expect([quais(), texto().includes(FECHE)]).toEqual([[doJardim], false]);
+    expect(document.activeElement).not.toBe(document.body);
     await emitir("terminais", []);
-    expect([daLoja().getAttribute("aria-disabled"), daLoja().getAttribute("aria-describedby")]).toEqual(["false", null]);
+    expect(quais()).toEqual([daLoja, doJardim]);
   });
 
   test("com o líder noutra pasta, move a do time, que é a que decide onde ele aparece", async () => {
@@ -166,9 +175,28 @@ describe("mover", () => {
   test("um clique do mouse que já estava a caminho não move", async () => {
     const { de } = await montar();
     await clicar(/^Mover para: loja/);
-    await act(async () => { fireEvent.click(botao(/^Mover para Empresa: loja/), { detail: 1 }); });
+    await doMouse(/^Mover para Empresa: loja/, 1);
     expect(de("mover_projeto")).toEqual([]);
     expect(screen.getAllByText("Espere um instante e clique de novo.")).toBeTruthy();
+  });
+});
+
+describe("o segundo clique de um duplo", () => {
+  test("não tira da lista o projeto que subiu, e o Desfazer continua ali", async () => {
+    const { de } = await montar();
+    await levar("loja", "Empresa");
+    await doMouse(/^Tirar da lista: jardim/, 2);
+    expect([de("tirar_projeto"), !!botao("Desfazer: loja")]).toEqual([[], true]);
+  });
+
+  test("também não vale em nenhum dos dois Desfazer", async () => {
+    const { de, emitir } = await montar();
+    await levar("loja", "Empresa");
+    await doMouse("Desfazer: loja", 2);
+    await clicar(/^Tirar da lista: jardim/);
+    await emitir("tirados", { "c:/projetos/jardim": AGORA });
+    await doMouse("Desfazer: jardim", 2);
+    expect([de("desfazer_mover"), de("devolver_projeto")]).toEqual([[], []]);
   });
 });
 
@@ -202,46 +230,106 @@ describe("quando não dá", () => {
   });
 });
 
+describe("uma tentativa recusada não apaga o Desfazer de antes", () => {
+  test("de outro projeto movido", async () => {
+    const { respostas } = await montar();
+    const antes = orgs.projetos;
+    await levar("loja", "Empresa");
+    respostas.mover_projeto = () => { throw FECHE; };
+    await levar("jardim", "Empresa");
+    expect([bloco().getByRole("alert").textContent, times()]).toEqual([FECHE, ["jardim (CTO)"]]);
+    await clicar("Desfazer: loja");
+    expect([orgs.projetos, times()]).toEqual([antes, ["loja (CTO)", "jardim (CTO)"]]);
+  });
+
+  test("de um que saiu da lista", async () => {
+    const { de, emitir } = await montar(undefined, { mover_projeto: () => { throw FECHE; } });
+    await clicar(/^Tirar da lista: jardim/);
+    await emitir("tirados", { "c:/projetos/jardim": AGORA });
+    await levar("loja", "Empresa");
+    expect(bloco().getByRole("alert").textContent).toBe(FECHE);
+    await clicar("Desfazer: jardim");
+    expect([de("devolver_projeto"), bloco().queryByRole("alert")]).toEqual([[{ pasta: JARDIM }], null]);
+  });
+
+  test("e, se depois o projeto vai para lá por outro lugar, a recusa antiga não vira aviso", async () => {
+    const { emitir } = await montar(duasOrganizacoes(), { mover_projeto: () => { throw FECHE; } });
+    await levar("loja", "Empresa");
+    await emitir("organizacoes", { ...orgs, projetos: { ...orgs.projetos, "c:/projetos/loja": "empresa" } });
+    expect([bloco().queryByRole("alert"), bloco().queryByRole("button", { name: /^Desfazer/ })]).toEqual([null, null]);
+  });
+});
+
 describe("Desfazer", () => {
   const DA_PADARIA = { "c:/projetos/padaria": "empresa" }, SITE = "c:/projetos/loja/site", FUNDO = `${SITE}/loja-nova`;
 
-  test("devolve o projeto e, do mais raso ao mais fundo, o que havia dentro dele", async () => {
+  test("numa chamada só, tudo volta a ser como era: o projeto e o que havia dentro dele", async () => {
     const registros = { ...DA_PADARIA, [FUNDO]: "pessoal", [SITE]: "empresa", "c:/projetos/loja-velha": "empresa" };
     const { de } = await montar(clube(duasOrganizacoes("pessoal", registros)));
     await levar("loja", "Clube");
     expect(orgs.projetos).toEqual({ ...DA_PADARIA, "c:/projetos/loja": "clube", "c:/projetos/loja-velha": "empresa" });
     await clicar("Desfazer: loja");
-    expect(de("mover_projeto").slice(1)).toEqual([{ pasta: LOJA, id: "pessoal" }, { pasta: SITE, id: "empresa" }, { pasta: FUNDO, id: "pessoal" }]);
-    expect(orgs.projetos).toEqual({ ...registros, "c:/projetos/loja": "pessoal" });
+    expect([de("desfazer_mover"), de("mover_projeto").length]).toEqual([[{ pasta: LOJA, antes: { [FUNDO]: "pessoal", [SITE]: "empresa" } }], 1]);
+    expect(orgs.projetos).toEqual(registros);
     expect(times()).toEqual(["loja (CTO)", "jardim (CTO)"]);
     expect(texto()).not.toContain("foi para");
   });
 
-  test("o registro de uma organização que não existe mais volta como o que ele vale: Pessoal", async () => {
-    await montar(duasOrganizacoes("empresa", { "c:/projetos/loja": "empresa", [SITE]: "sumida" }));
-    await levar("loja", "Pessoal");
-    await clicar("Desfazer: loja");
-    expect(orgs.projetos).toEqual({ "c:/projetos/loja": "empresa", [SITE]: "pessoal" });
-  });
-
-  test("se um passo falha, diz por quê, e Tentar de novo faz todos", async () => {
-    const { respostas } = await montar(duasOrganizacoes("pessoal", { ...DA_PADARIA, [SITE]: "empresa" }));
+  test("com uma organização de dentro apagada no meio, o resto volta, e o dela vai para Pessoal", async () => {
+    const { emitir } = await montar(clube(duasOrganizacoes("pessoal", { [SITE]: "clube", "c:/projetos/loja/site2x": "empresa" })));
     await levar("loja", "Empresa");
-    respostas.mover_projeto = (d: { pasta: string; id: string }) => { if (d.pasta === SITE) throw "Disco cheio."; return mover(d); };
+    orgs = { ...orgs, lista: orgs.lista.filter((o) => o.id !== "clube") };
+    await emitir("organizacoes", orgs);
     await clicar("Desfazer: loja");
-    expect([times(), bloco().getByRole("alert").textContent]).toEqual([["loja (CTO)", "jardim (CTO)"], "Não deu para desfazer a mudança de loja.Disco cheio.Tentar de novo"]);
-    expect(document.activeElement).toBe(botao(/^Tentar de novo/));
-    respostas.mover_projeto = mover;
-    await clicar(/^Tentar de novo/);
-    expect([orgs.projetos, bloco().queryByRole("alert")]).toEqual([{ ...DA_PADARIA, "c:/projetos/loja": "pessoal", [SITE]: "empresa" }, null]);
+    expect(orgs.projetos).toEqual({ [SITE]: "pessoal", "c:/projetos/loja/site2x": "empresa" });
+    expect(bloco().queryByRole("alert")).toBeNull();
   });
 
-  test("com um líder aberto depois, o motivo aparece no lugar do aviso, e o projeto fica onde está", async () => {
+  test.each<[string, (o: Organizacoes) => Organizacoes]>([
+    ["a organização de onde ele saiu foi apagada", (o) => ({ ...o, lista: o.lista.filter(({ id }) => id !== "empresa"), projetos: { "c:/projetos/loja": "clube" } })],
+    ["algo mudou lá dentro", (o) => ({ ...o, projetos: { ...o.projetos, [SITE]: "pessoal" } })],
+    ["uma pasta de cima mudou, e ele não voltaria para onde estava", (o) => ({ ...o, projetos: { ...o.projetos, "c:/projetos": "pessoal" } })],
+  ])("some se %s", async (_, mudar) => {
+    const { emitir } = await montar(clube(duasOrganizacoes(null, { "c:/projetos": "empresa" })));
+    await levar("loja", "Clube");
+    expect(botao("Desfazer: loja")).toBeTruthy();
+    await emitir("organizacoes", mudar(orgs));
+    expect(bloco().queryByRole("button", { name: /^Desfazer/ })).toBeNull();
+  });
+
+  test("com o disco cheio, tudo volta e há um aviso só, que some quando uma mudança é salva", async () => {
+    const { respostas } = await montar(duasOrganizacoes("pessoal", { ...DA_PADARIA, [SITE]: "empresa" }));
+    const antes = orgs.projetos;
+    await levar("loja", "Empresa");
+    respostas.desfazer_mover = async (d: Parameters<typeof desfazer>[0]) => { await desfazer(d); throw "Disco cheio."; };
+    await clicar("Desfazer: loja");
+    expect([orgs.projetos, times()]).toEqual([antes, ["loja (CTO)", "jardim (CTO)"]]);
+    expect(bloco().getAllByRole("alert").map((a) => a.textContent)).toEqual(["Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux.Disco cheio."]);
+    expect(bloco().queryByRole("button", { name: /^(Desfazer|Tentar)/ })).toBeNull();
+    await levar("loja", "Empresa");
+    expect(bloco().queryByRole("alert")).toBeNull();
+  });
+
+  test("a resposta que chega tarde não apaga o Desfazer de uma mudança mais nova", async () => {
+    let responder!: () => void;
+    await montar(undefined, { desfazer_mover: (d: Parameters<typeof desfazer>[0]) => desfazer(d).then(() => new Promise<void>((r) => { responder = r; })) });
+    await levar("loja", "Empresa");
+    await clicar("Desfazer: loja");
+    await levar("jardim", "Empresa");
+    await act(async () => responder());
+    expect(botao("Desfazer: jardim")).toBeTruthy();
+  });
+
+  test("com um líder aberto depois, o motivo aparece no lugar do aviso, o projeto fica onde está, e Tentar de novo o traz", async () => {
     const { respostas } = await montar();
     await levar("loja", "Empresa");
-    respostas.mover_projeto = () => { throw FECHE; };
+    respostas.desfazer_mover = () => { throw FECHE; };
     await clicar("Desfazer: loja");
     expect([times(), bloco().getByRole("alert").textContent]).toEqual([["jardim (CTO)"], `Não deu para desfazer a mudança de loja.${FECHE}Tentar de novo`]);
     expect(texto()).not.toContain("foi para");
+    expect(document.activeElement).toBe(botao(/^Tentar de novo/));
+    respostas.desfazer_mover = desfazer;
+    await clicar(/^Tentar de novo/);
+    expect([times(), bloco().queryByRole("alert")]).toEqual([["loja (CTO)", "jardim (CTO)"], null]);
   });
 });

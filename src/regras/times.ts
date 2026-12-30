@@ -5,7 +5,7 @@ import { leaderKind, leaderType, LEADERS, norm } from "./painel";
 import type { SemLider } from "./projetos";
 import { retornos, type Retorno } from "./retornos";
 import {
-  cartoes, chaveDoCartao, desdeUltimaVisita, estadoCartao, estadoVivo, type ContextoTarefa, type EstadoTarefa, type SituacaoTarefa,
+  cartoes, chaveDoCartao, dentro, desdeUltimaVisita, estadoCartao, estadoVivo, type ContextoTarefa, type EstadoTarefa, type SituacaoTarefa,
 } from "./tarefas";
 
 export interface CartaoTime {
@@ -98,6 +98,9 @@ export function donoDaSegurada(terminal: string, runs: Run[], all: Terminal[], c
 /** Dá para tirar o projeto da lista: nem nele nem numa subpasta direta, onde ficam as frentes, há um líder vivo ou uma tarefa por terminar. */
 export const podeTirar = (pasta: string, lista: Time[]) =>
   !!pasta && !lista.some((t) => (t.lider || !t.cartoes.every(terminou)) && [norm(t.pasta), norm(t.pasta).replace(/\/[^/]*$/, "")].includes(norm(pasta)));
+
+/** Como o `lider_dentro` do núcleo: em qualquer profundidade, e também o de outro time. */
+export const liderDentro = (pasta: string, all: Terminal[]) => lideresVivos(all).some((t) => dentro(pastaDe(t), pasta));
 
 /**
  * De que time é um cartão. O painel usa `ctoOfProject`, que aceita um líder de qualquer subpasta e de qualquer

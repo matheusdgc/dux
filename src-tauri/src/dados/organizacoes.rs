@@ -206,6 +206,20 @@ pub fn mover(orgs: &mut Organizacoes, pasta: &str, id: &str) -> Result<(), Strin
     Ok(())
 }
 
+/// O "Desfazer" do `mover`: na pasta e dentro dela, os registros voltam a ser os de `antes`.
+pub fn desfazer(orgs: &mut Organizacoes, pasta: &str, antes: &BTreeMap<String, String>) {
+    let chave = norm(pasta);
+    if chave.is_empty() {
+        return;
+    }
+    orgs.projetos.retain(|p, _| !dentro(p, &chave));
+    for (p, id) in antes.iter().filter(|(p, _)| dentro(p, &chave)) {
+        // Como no `apagar`: o que era de uma que não existe mais é de Pessoal.
+        let id = if existe(orgs, id) { id } else { PESSOAL };
+        orgs.projetos.insert(p.clone(), id.to_owned());
+    }
+}
+
 /// O que a tela mostra. Uma que não existe é "Todas".
 pub fn escolher(orgs: &mut Organizacoes, id: Option<String>) {
     orgs.na_tela = id.filter(|id| existe(orgs, id));
@@ -414,6 +428,53 @@ mod tests {
         assert_eq!(erro, "Esta organização não existe mais.");
         mover(&mut orgs, "", "empresa").unwrap();
         assert_eq!(orgs.projetos, movido);
+    }
+
+    #[test]
+    fn desfazer_volta_tudo_o_que_havia_ali() {
+        for antes in [
+            registros([
+                ("c:/projetos/loja/a/b", "empresa"),
+                ("c:/projetos/loja/site", "doca"),
+            ]),
+            registros([("c:/projetos/loja", "empresa")]),
+            // Sem registro, ele volta a seguir a pasta de cima.
+            registros([]),
+        ] {
+            let mut orgs = com(["Empresa", "Doca"]);
+            orgs.projetos = antes.clone();
+            for vizinha in ["C:/projetos", "C:/projetos/loja2", "C:/padaria"] {
+                orgs.projetos.insert(norm(vizinha), "empresa".into());
+            }
+            let inteiro = orgs.clone();
+            mover(&mut orgs, "C:/projetos/loja", "doca").unwrap();
+            assert_ne!(orgs, inteiro);
+            // Sem a pasta, não toca em nada.
+            let movido = orgs.clone();
+            desfazer(&mut orgs, "", &registros([("c:/x", "empresa")]));
+            assert_eq!(orgs, movido);
+            desfazer(&mut orgs, "C:\\Projetos\\Loja\\", &antes);
+            assert_eq!(orgs, inteiro);
+        }
+    }
+
+    #[test]
+    fn desfazer_so_mexe_na_pasta_e_o_de_uma_apagada_vai_para_pessoal() {
+        let mut orgs = com(["Empresa"]);
+        mover(&mut orgs, "C:/projetos/loja", "empresa").unwrap();
+        mover(&mut orgs, "C:/projetos/loja2", "empresa").unwrap();
+        let antes = registros([
+            ("c:/projetos/loja/site", "apagada"),
+            ("c:/projetos/loja/site2x", "empresa"),
+            ("c:/projetos/loja2", "pessoal"),
+        ]);
+        desfazer(&mut orgs, "C:/projetos/loja", &antes);
+        let volta = registros([
+            ("c:/projetos/loja/site", "pessoal"),
+            ("c:/projetos/loja/site2x", "empresa"),
+            ("c:/projetos/loja2", "empresa"),
+        ]);
+        assert_eq!(orgs.projetos, volta);
     }
 
     #[test]

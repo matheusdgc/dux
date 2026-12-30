@@ -1,5 +1,6 @@
 //! O que alimenta a tela: liga os laços na abertura e guarda o último valor de cada um.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -10,7 +11,7 @@ use tokio::sync::{Notify, watch};
 use crate::comandos::Guarda;
 use crate::dados::estado::EstadoDux;
 use crate::dados::observador::observar_pasta;
-use crate::dados::organizacoes::{Organizacoes, apagar, mover, registrar_nova};
+use crate::dados::organizacoes::{Organizacoes, apagar, desfazer, mover, registrar_nova};
 use crate::dados::pedidos::{
     AProcurar, Caixa, Leituras, Lidas, Pedidos, Saida, ler_respostas, so_do_disco,
 };
@@ -227,7 +228,14 @@ impl Painel {
         self.tentar_mudar(guarda, emitir, |e| mudar(&mut e.organizacoes))
     }
 
-    /// Recusa com um líder vivo no projeto ou em qualquer pasta dentro dele: `mover` leva todas.
+    /// Recusa com um líder vivo no projeto ou em qualquer pasta dentro dele: `mover` e `desfazer` mexem em todas.
+    fn sem_lider_dentro(&self, pasta: &str) -> Result<(), String> {
+        if lider_dentro(&self.terminais.borrow(), pasta) {
+            return Err("Feche o líder deste projeto antes de mover.".into());
+        }
+        Ok(())
+    }
+
     pub fn mover_projeto(
         &self,
         guarda: &Guarda,
@@ -235,10 +243,23 @@ impl Painel {
         pasta: &str,
         id: &str,
     ) -> Result<(), String> {
-        if lider_dentro(&self.terminais.borrow(), pasta) {
-            return Err("Feche o líder deste projeto antes de mover.".into());
-        }
+        self.sem_lider_dentro(pasta)?;
         self.mudar_organizacoes(guarda, emitir, |o| mover(o, pasta, id))
+    }
+
+    /// O "Desfazer" do `mover_projeto`, com a mesma recusa e numa gravação só.
+    pub fn desfazer_mover(
+        &self,
+        guarda: &Guarda,
+        emitir: &impl Fn(&str, &Value),
+        pasta: &str,
+        antes: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        self.sem_lider_dentro(pasta)?;
+        self.mudar_organizacoes(guarda, emitir, |o| {
+            desfazer(o, pasta, antes);
+            Ok(())
+        })
     }
 
     pub fn apagar_organizacao(
@@ -1046,6 +1067,11 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 .mover_projeto(&self.guarda, &self.emitir(), pasta, id)
         }
 
+        fn desfazer(&self, pasta: &str, antes: &BTreeMap<String, String>) -> Result<(), String> {
+            self.painel
+                .desfazer_mover(&self.guarda, &self.emitir(), pasta, antes)
+        }
+
         fn apagar(&self, id: &str) -> Result<(), String> {
             self.painel
                 .apagar_organizacao(&self.guarda, &self.emitir(), id)
@@ -1123,6 +1149,31 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         dux.mover("C:/projetos/padaria", "pessoal").unwrap();
         assert_eq!(dux.eventos(), ["organizacoes"]);
         assert_eq!(dux.de("c:/projetos/padaria").unwrap(), "pessoal");
+    }
+
+    #[test]
+    fn desfazer_grava_e_avisa_uma_vez_e_nao_com_um_lider_aberto() {
+        let dux = ComOrganizacoes::com(vec![]);
+        for dentro in ["C:/projetos/loja/site", "C:/projetos/loja/a/b"] {
+            dux.mover(dentro, "empresa").unwrap();
+        }
+        let antes = dux.gravado();
+        dux.mover("C:/projetos/loja", "empresa").unwrap();
+        let movido = dux.gravado();
+        dux.eventos();
+        let registros = &antes.organizacoes.projetos;
+        // Um que abriu depois, bem no fundo.
+        let lider = json!({"address": "t1", "state": "live", "name": "cto-x", "cwd": "C:/projetos/loja/a/b"});
+        dux.painel.terminais.send_replace(vec![terminal(lider)]);
+        let erro = dux.desfazer("C:/projetos/loja", registros).unwrap_err();
+        assert_eq!(erro, "Feche o líder deste projeto antes de mover.");
+        assert!(dux.eventos().is_empty());
+        assert_eq!(dux.gravado(), movido);
+
+        dux.painel.terminais.send_replace(vec![]);
+        dux.desfazer("C:/projetos/loja", registros).unwrap();
+        assert_eq!(dux.eventos(), ["organizacoes"]);
+        assert_eq!(dux.gravado(), antes);
     }
 
     #[test]
