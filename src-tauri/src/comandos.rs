@@ -16,6 +16,7 @@ use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 use tokio::time::sleep;
 
+use crate::dados::arquivo;
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
 use crate::dados::fila::{self, Mudanca};
 use crate::dados::modelos::{self, Conferidos};
@@ -740,7 +741,9 @@ pub async fn mudar_pausa(
     para: Value,
 ) -> Result<bool, String> {
     let config = app.path().config_dir().ok();
-    let core = pasta_core(|v| std::env::var_os(v), config).unwrap_or_default();
+    // Sem ela, o arquivo das pausas passaria por um que não existe, e ninguém veria que está estragado.
+    let core = pasta_core(|v| std::env::var_os(v), config);
+    let core = core.ok_or("Não deu para achar a pasta do Herdr.")?;
     let mudanca = MudancaDaPausa {
         modelo,
         campo,
@@ -751,6 +754,20 @@ pub async fn mudar_pausa(
     // Mesmo com um erro: a tela tem de mostrar o que ficou.
     painel.tentar_de_novo(Laco::Pausas);
     fim
+}
+
+/// Arquiva as tarefas nestas pastas, o `dir` de cada uma: a tela só chama a partir de um clique. Todas ou nenhuma, e
+/// nunca com alguém trabalhando numa delas. Devolve os lugares novos, na mesma ordem, que são o que o "Desfazer" passa ao
+/// `restaurar_tarefa`.
+#[tauri::command]
+pub async fn arquivar_tarefa(app: AppHandle, dirs: Vec<String>) -> Result<Vec<String>, String> {
+    arquivo::na_vez(move || app.state::<Painel>().mover_tarefas(&dirs, true)).await
+}
+
+/// O caminho de volta do `arquivar_tarefa`, com o `dir` das arquivadas.
+#[tauri::command]
+pub async fn restaurar_tarefa(app: AppHandle, dirs: Vec<String>) -> Result<Vec<String>, String> {
+    arquivo::na_vez(move || app.state::<Painel>().mover_tarefas(&dirs, false)).await
 }
 
 /// "Marcar como visto": a tela só chama a partir de um clique. `ate` é o `lido_em` das tarefas à

@@ -16,6 +16,7 @@ use super::papeis::{
 use super::scripts::template_valido;
 
 const SUMIU: &str = "Não achei o arquivo deste papel.";
+const DEMOROU: &str = "O disco não respondeu. Confira a fila antes de tentar de novo.";
 
 /// Uma gravação por vez: entre conferir a fila e trocar o arquivo, nenhuma outra passa.
 static VEZ: Mutex<()> = Mutex::const_new(());
@@ -33,14 +34,16 @@ pub struct Mudanca {
 
 /// `false`: a fila ou o alcance não é mais o que a tela mostrava, e nada foi gravado.
 pub async fn mudar(mudanca: Mudanca, globais: Vec<PathBuf>, core: PathBuf) -> Result<bool, String> {
-    na_vez(&VEZ, move || trocar_fila(&mudanca, &globais, &core)).await
+    let gravar = move || trocar_fila(&mudanca, &globais, &core);
+    na_vez(&VEZ, DEMOROU, gravar).await
 }
 
 /// Quem não conseguiu a vez no prazo desiste sem começar. O que já começou pode ainda terminar depois dele.
-async fn na_vez(
+pub(super) async fn na_vez<T: Send + 'static>(
     vez: &'static Mutex<()>,
-    gravar: impl FnOnce() -> Result<bool, String> + Send + 'static,
-) -> Result<bool, String> {
+    demorou: &str,
+    gravar: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     let gravacao = async {
         let minha = vez.lock().await;
         let gravar = move || {
@@ -51,7 +54,7 @@ async fn na_vez(
     };
     match timeout(LIMITE, gravacao).await {
         Ok(Ok(fim)) => fim,
-        _ => Err("O disco não respondeu. Confira a fila antes de tentar de novo.".into()),
+        _ => Err(demorou.into()),
     }
 }
 
@@ -506,18 +509,17 @@ mod tests {
     async fn disco_preso_diz_isso_e_nao_acumula() {
         static VEZ_DO_TESTE: Mutex<()> = Mutex::const_new(());
         let (soltar, preso) = mpsc::channel::<()>();
-        let motivo = "O disco não respondeu. Confira a fila antes de tentar de novo.";
-        let presa = na_vez(&VEZ_DO_TESTE, move || {
+        let presa = na_vez(&VEZ_DO_TESTE, DEMOROU, move || {
             _ = preso.recv();
             Ok(true)
         });
-        assert_eq!(presa.await, Err(motivo.into()));
+        assert_eq!(presa.await, Err(DEMOROU.into()));
         let (avisar, rodou) = mpsc::channel();
-        let seguinte = na_vez(&VEZ_DO_TESTE, move || {
+        let seguinte = na_vez(&VEZ_DO_TESTE, DEMOROU, move || {
             avisar.send(()).unwrap();
             Ok(true)
         });
-        assert_eq!(seguinte.await, Err(motivo.into()));
+        assert_eq!(seguinte.await, Err(DEMOROU.into()));
         drop(soltar);
         drop(VEZ_DO_TESTE.lock().await);
         assert!(rodou.recv().is_err(), "gravou depois do prazo");

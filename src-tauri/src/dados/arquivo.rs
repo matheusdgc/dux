@@ -1,0 +1,675 @@
+//! Arquivar e restaurar uma tarefa: a pasta dela muda de lugar, inteira ou nada, no formato do `herdr-runs`. O script
+//! não serve para isto: quando não consegue trocar o nome, ele copia e apaga, e pode parar no meio.
+
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
+
+use serde_json::Value;
+use tokio::sync::Mutex;
+
+use super::fila;
+use super::projetos::{dentro, norm};
+use crate::hc::terminais::Terminal;
+
+pub const SEM_SABER: &str = "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.";
+const FORA: &str = "Esta tarefa não está na lista do Dux.";
+const MUDOU: &str = "A tarefa mudou de lugar. Confira a lista.";
+const ABERTO: &str =
+    "Um arquivo desta tarefa está aberto em outro programa. Feche e tente de novo.";
+const DEMOROU: &str = "O disco não respondeu. Confira a lista antes de tentar de novo.";
+/// Entre o líder chamar um papel e o terminal dele abrir, em segundos.
+const RECENTE: f64 = 60.0;
+
+/// Um movimento por vez: entre conferir e mover, nenhum outro passa.
+static VEZ: Mutex<()> = Mutex::const_new(());
+
+/// Espera a vez e roda fora do laço principal.
+pub async fn na_vez<T: Send + 'static>(
+    mover: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    fila::na_vez(&VEZ, DEMOROU, mover).await
+}
+
+/// O que se sabe de quem trabalha, na hora do clique.
+pub struct Sabido<'a> {
+    pub runs: &'a [Value],
+    pub terminais: &'a [Terminal],
+    /// As tarefas seguradas antes do limite de um modelo.
+    pub pendentes: &'a [Value],
+    /// Em segundos.
+    pub agora: f64,
+}
+
+/// As pastas, só se cada uma está na última leitura ou foi o Dux que a pôs ali. `movidas`: por `norm`.
+pub fn conhecidas(
+    dirs: &[String],
+    runs: &[Value],
+    movidas: &HashSet<String>,
+) -> Result<Vec<PathBuf>, String> {
+    let conhece = |dir: &String| {
+        let chave = norm(dir);
+        let lida = |r: &Value| r["dir"].as_str().is_some_and(|d| norm(d) == chave);
+        let conhecida = movidas.contains(&chave) || runs.iter().any(lida);
+        conhecida.then(|| PathBuf::from(dir)).ok_or(FORA.into())
+    };
+    dirs.iter().map(conhece).collect()
+}
+
+/// Por que não arquivar este run agora. Na dúvida, há um motivo.
+pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
+    let mut papeis = BTreeMap::new();
+    let mut chamado = false;
+    let desde = UNIX_EPOCH + Duration::from_secs_f64((s.agora - RECENTE).max(0.0));
+    // Os do disco também: um papel pode ter sido chamado depois da última leitura.
+    match fs::read_dir(run["dir"].as_str().unwrap_or_default()) {
+        Ok(arquivos) => {
+            for arquivo in arquivos.flatten() {
+                let nome = arquivo.file_name().to_string_lossy().into_owned();
+                if let Some(papel) = nome.strip_suffix(".task.md") {
+                    papeis.insert(papel.to_owned(), papel.to_owned());
+                    let gravado = fs::metadata(arquivo.path()).and_then(|m| m.modified());
+                    chamado |= gravado.map_or(true, |g| g > desde);
+                }
+            }
+        }
+        // Quem move diz que ela mudou de lugar.
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Some(falhou(e)),
+    }
+    for papel in run["roles"].as_array().into_iter().flatten() {
+        if let Some(role) = papel["role"].as_str() {
+            let rotulo = papel["label"].as_str().unwrap_or(role);
+            papeis.insert(role.to_owned(), rotulo.to_owned());
+        }
+    }
+
+    // `<run>-<papel>` ou `<run>-<papel>-<agente>`, e o agente pode ter hífen.
+    let comeco = format!("{}-", run["run"].as_str().unwrap_or_default()).to_lowercase();
+    let papel_de = |terminal: &str| {
+        let resto = terminal.strip_prefix(&comeco)?;
+        let e_dele = |papel: &str| {
+            let agente = resto.strip_prefix(papel);
+            agente.is_some_and(|a| a.is_empty() || a.starts_with('-'))
+        };
+        let (_, rotulo) = papeis.iter().find(|(papel, _)| e_dele(papel))?;
+        Some(rotulo)
+    };
+    for t in s.terminais.iter().filter(|t| t.state == "live") {
+        let Some(papel) = t.name.as_deref().and_then(papel_de) else {
+            continue;
+        };
+        match t.status.as_deref() {
+            Some("idle" | "done") => {}
+            _ if de_outro_projeto(t, run, s.runs) => {}
+            Some("blocked" | "error") => return Some(format!("{papel} espera você nela.")),
+            _ => return Some(format!("{papel} está trabalhando nela.")),
+        }
+    }
+    let mut seguradas = s.pendentes.iter().filter_map(|p| p["terminal"].as_str());
+    if let Some(papel) = seguradas.find_map(papel_de) {
+        return Some(format!("{papel} espera um modelo nela."));
+    }
+    chamado.then(|| "Um papel acabou de ser chamado. Espere um minuto.".into())
+}
+
+/// Se o terminal com certeza é da tarefa de mesmo nome em outro projeto: roda na pasta dela, e fora das deste run.
+fn de_outro_projeto(t: &Terminal, run: &Value, runs: &[Value]) -> bool {
+    let (Some(cwd), Some(_), Some(projeto)) = (
+        t.cwd.as_deref().map(norm),
+        run["folder"].as_str(),
+        run["project"].as_str().map(norm),
+    ) else {
+        return false;
+    };
+    let roda_em = |r: &Value| {
+        let mut pastas = ["folder", "project"].iter().filter_map(|c| r[*c].as_str());
+        pastas.any(|p| dentro(&cwd, &norm(p)))
+    };
+    let outra = |r: &Value| {
+        let outro = r["project"].as_str().is_some_and(|p| norm(p) != projeto);
+        outro && r["run"] == run["run"] && r["archived"] != true
+    };
+    !roda_em(run) && runs.iter().any(|r| outra(r) && roda_em(r))
+}
+
+/// Leva cada tarefa para o `_arquivo` ao lado dela. Devolve os lugares novos, na mesma ordem; com erro, as que já
+/// foram voltam. Quem chama já conferiu `conhecidas` e `quem_trabalha`.
+pub fn arquivar(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    mover_todas(dirs, true, renomear)
+}
+
+/// O caminho de volta do `arquivar`, com as mesmas regras.
+pub fn restaurar(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    mover_todas(dirs, false, renomear)
+}
+
+fn mover_todas(
+    dirs: &[PathBuf],
+    arquivar: bool,
+    renomear: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<Vec<PathBuf>, String> {
+    let destinos = dirs.iter().map(|d| destino(d, arquivar).ok_or(FORA));
+    let destinos = destinos.collect::<Result<Vec<_>, _>>()?;
+    for (i, (de, para)) in dirs.iter().zip(&destinos).enumerate() {
+        let Err(mut erro) = mover(de, para, arquivar, &renomear) else {
+            continue;
+        };
+        for (de, foi) in dirs.iter().zip(&destinos).take(i).rev() {
+            if renomear(foi, de).is_err() {
+                let nome = de.file_name().unwrap_or_default().display();
+                let onde = foi.display();
+                erro += &format!(" A tarefa {nome} não voltou ao lugar e está em {onde}.");
+            }
+        }
+        return Err(erro);
+    }
+    Ok(destinos)
+}
+
+/// `None` se `dir` não é `.herdr/runs/<run>`, ou `.herdr/runs/_arquivo/<run>` ao restaurar.
+fn destino(dir: &Path, arquivar: bool) -> Option<PathBuf> {
+    let chave = norm(dir.to_str()?);
+    let partes: Vec<_> = chave.rsplit('/').collect();
+    let serve = match partes[..] {
+        [run, "runs", ".herdr", _, ..] => arquivar && run != "_arquivo",
+        [_, "_arquivo", "runs", ".herdr", _, ..] => !arquivar,
+        _ => false,
+    };
+    if !serve || partes.iter().any(|p| matches!(*p, "." | "..")) {
+        return None;
+    }
+    let (pasta, nome) = (dir.parent()?, dir.file_name()?);
+    Some(match arquivar {
+        true => pasta.join("_arquivo").join(nome),
+        false => pasta.parent()?.join(nome),
+    })
+}
+
+fn mover(
+    de: &Path,
+    para: &Path,
+    arquivar: bool,
+    renomear: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<(), String> {
+    // Um atalho não conta como pasta: o que há nele fica em outro lugar.
+    let e_pasta = |p: &Path| fs::symlink_metadata(p).map(|m| m.is_dir());
+    let ocupado = match arquivar {
+        true => "Já existe uma tarefa com esse nome no arquivo.",
+        false => "Já existe uma tarefa com esse nome em andamento.",
+    };
+    let explicar = |e: io::Error| match (e.kind(), e.raw_os_error()) {
+        (ErrorKind::NotFound, _) => MUDOU.into(),
+        (ErrorKind::AlreadyExists, _) => ocupado.into(),
+        // 32: o Windows diz assim quando é a própria pasta que está em uso.
+        (ErrorKind::PermissionDenied, _) | (_, Some(32)) => ABERTO.into(),
+        _ => falhou(e),
+    };
+    if !e_pasta(de).map_err(explicar)? {
+        return Err(FORA.into());
+    }
+    let arquivo = if arquivar { para } else { de }.parent().ok_or(FORA)?;
+    if arquivar
+        && let Err(e) = fs::create_dir(arquivo)
+        && e.kind() != ErrorKind::AlreadyExists
+    {
+        return Err(falhou(e));
+    }
+    if !e_pasta(arquivo).map_err(explicar)? {
+        return Err(FORA.into());
+    }
+    renomear(de, para).map_err(explicar)
+}
+
+fn falhou(e: io::Error) -> String {
+    format!("Não deu para mexer na pasta da tarefa: {e}.")
+}
+
+/// Troca o nome de uma pasta, tudo ou nada, sem copiar e sem pôr no lugar de outra. O `fs::rename` trocaria uma vazia,
+/// que pode ser a de uma tarefa que o líder está começando.
+#[cfg(windows)]
+fn renomear(de: &Path, para: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(de: *const u16, para: *const u16, opcoes: u32) -> i32;
+    }
+    let largo = |p: &OsStr| p.encode_wide().chain([0]).collect::<Vec<_>>();
+    let (de, para) = (largo(de.as_os_str()), largo(para.as_os_str()));
+    // SAFETY: os dois textos terminam em zero e vivem até o fim da chamada.
+    match unsafe { MoveFileExW(de.as_ptr(), para.as_ptr(), 0) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(windows))]
+fn renomear(de: &Path, para: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(para).is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(de, para)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::fs::{self, File};
+    use std::time::{Duration, SystemTime};
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::dados::agora;
+    use crate::dados::scripts::{VezDeDatar, herdr_runs, runs_por};
+    use crate::dados::teste::{Pasta, gravar, terminal};
+
+    /// Uma tarefa `nome` na loja, com três arquivos, chamada há uma hora.
+    fn tarefa(raiz: &Path, nome: &str) -> PathBuf {
+        let dir = raiz.join("loja").join(".herdr").join("runs").join(nome);
+        gravar(dir.join("back.task.md"), format!("Faça o {nome}.\n"));
+        gravar(dir.join("back.md"), b"Pronto.\r\n\xff");
+        gravar(dir.join("decis\u{f5}es da a\u{e7}\u{e3}o.md"), "Não.\n");
+        let task = File::options().write(true).open(dir.join("back.task.md"));
+        let antes = SystemTime::now() - Duration::from_secs(3600);
+        task.unwrap().set_modified(antes).unwrap();
+        dir
+    }
+
+    /// Os arquivos da pasta, com os bytes, em ordem.
+    fn dentro_de(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        let arquivos = fs::read_dir(dir).unwrap().map(|f| f.unwrap());
+        let nome = |f: &fs::DirEntry| f.file_name().into_string().unwrap();
+        let mut lidos: Vec<_> = arquivos
+            .map(|f| (nome(&f), fs::read(f.path()).unwrap()))
+            .collect();
+        lidos.sort();
+        lidos
+    }
+
+    fn no_arquivo(dir: &Path) -> PathBuf {
+        let runs = dir.parent().unwrap();
+        runs.join("_arquivo").join(dir.file_name().unwrap())
+    }
+
+    fn uma(dir: &Path) -> [PathBuf; 1] {
+        [dir.to_path_buf()]
+    }
+
+    #[test]
+    fn arquiva_e_restaura_inteira() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let antes = dentro_de(&login);
+        assert_eq!(antes.len(), 3);
+        for _ in 0..2 {
+            let foi = arquivar(&uma(&login)).unwrap();
+            assert_eq!(foi, [no_arquivo(&login)]);
+            assert_eq!((login.exists(), dentro_de(&foi[0])), (false, antes.clone()));
+            assert_eq!(restaurar(&foi).unwrap(), uma(&login));
+            assert_eq!((foi[0].exists(), dentro_de(&login)), (false, antes.clone()));
+        }
+    }
+
+    /// O run do disco como o `herdr-runs` o dá, com um Back.
+    fn run(dir: &Path) -> Value {
+        json!({"run": dir.file_name().unwrap().to_str(), "dir": dir, "archived": false,
+            "folder": dir.ancestors().nth(3), "project": dir.ancestors().nth(3),
+            "roles": [{"role": "back", "label": "Back"}]})
+    }
+
+    /// O que impede de arquivar o login, com estes terminais e perguntas.
+    fn impede(terminais: &[Value], pendentes: Value) -> Option<String> {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let terminais: Vec<_> = terminais.iter().cloned().map(terminal).collect();
+        let sabido = Sabido {
+            runs: &[],
+            terminais: &terminais,
+            pendentes: pendentes.as_array().unwrap(),
+            agora: agora(),
+        };
+        quem_trabalha(&run(&login), &sabido)
+    }
+
+    fn com_status(nome: &str, status: Value) -> Option<String> {
+        impede(&[json!({"name": nome, "status": status})], json!([]))
+    }
+
+    #[test]
+    fn quem_trabalha_impede() {
+        let motivo = Some("Back está trabalhando nela.".to_owned());
+        // O modelo `deepseek-pro` põe mais um hífen no nome.
+        for nome in ["login-back", "login-back-claude", "login-back-deepseek-pro"] {
+            let trabalha = com_status(nome, json!({"state": "working"}));
+            assert_eq!(trabalha, motivo, "{nome}");
+        }
+        assert_eq!(com_status("login-back-claude", json!(null)), motivo);
+    }
+
+    #[test]
+    fn quem_espera_a_pessoa_impede() {
+        for estado in ["blocked", "error"] {
+            let espera = com_status("login-back-claude", json!({"state": estado}));
+            let motivo = "Back espera você nela.";
+            assert_eq!(espera.as_deref(), Some(motivo), "{estado}");
+        }
+    }
+
+    #[test]
+    fn uma_pergunta_de_modelo_impede() {
+        for escolha in [json!(null), json!("esperar")] {
+            let pergunta = json!([{"terminal": "login-back", "escolha": escolha}]);
+            let motivo = "Back espera um modelo nela.";
+            assert_eq!(impede(&[], pergunta).as_deref(), Some(motivo), "{escolha}");
+        }
+        let de_outra = json!([{"terminal": "pix-back", "escolha": null}]);
+        assert_eq!(impede(&[], de_outra), None);
+    }
+
+    /// Antes de o terminal abrir, só o arquivo diz que o papel foi chamado. Ele pode nem estar na última leitura.
+    #[test]
+    fn um_papel_recem_chamado_impede() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let sabido = |agora| Sabido {
+            runs: &[],
+            terminais: &[],
+            pendentes: &[],
+            agora,
+        };
+        assert_eq!(quem_trabalha(&run(&login), &sabido(agora())), None);
+        gravar(login.join("qa.task.md"), "Teste.");
+        let motivo = "Um papel acabou de ser chamado. Espere um minuto.";
+        let agora_mesmo = quem_trabalha(&run(&login), &sabido(agora()));
+        assert_eq!(agora_mesmo.as_deref(), Some(motivo));
+        let depois = quem_trabalha(&run(&login), &sabido(agora() + 61.0));
+        assert_eq!(depois, None);
+    }
+
+    #[test]
+    fn quem_parou_ou_e_de_outra_tarefa_nao_impede() {
+        for (nome, campos) in [
+            ("login-back-claude", json!({"status": {"state": "idle"}})),
+            ("login-back-claude", json!({"status": {"state": "done"}})),
+            ("login-back-claude", json!({"state": "finished"})),
+            ("login-novo-back", json!({"status": {"state": "working"}})),
+            (
+                "login2-back-claude",
+                json!({"status": {"state": "working"}}),
+            ),
+            (
+                "login-backup-claude",
+                json!({"status": {"state": "working"}}),
+            ),
+            ("cto-loja", json!({"status": {"state": "working"}})),
+        ] {
+            let mut t = campos.clone();
+            t["name"] = json!(nome);
+            assert_eq!(impede(&[t], json!([])), None, "{nome} {campos}");
+        }
+    }
+
+    /// Sem o papel na leitura, vale o que está no disco: é o caso de quem desfaz antes da leitura seguinte.
+    #[test]
+    fn o_papel_do_disco_tambem_conta() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let sabido = Sabido {
+            runs: &[],
+            terminais: &[terminal(json!({"name": "login-back-claude"}))],
+            pendentes: &[],
+            agora: agora(),
+        };
+        let so_a_pasta = json!({"run": "login", "dir": login});
+        let motivo = quem_trabalha(&so_a_pasta, &sabido);
+        assert_eq!(motivo.as_deref(), Some("back está trabalhando nela."));
+    }
+
+    #[test]
+    fn na_duvida_entre_dois_projetos_recusa() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let padaria = raiz.join("padaria");
+        let mut outra = run(&padaria.join(".herdr/runs/login"));
+        let com = |cwd: Option<&Path>, outra: &Value| {
+            let runs = [run(&login), outra.clone()];
+            let t =
+                json!({"name": "login-back-claude", "cwd": cwd, "status": {"state": "working"}});
+            let sabido = Sabido {
+                runs: &runs,
+                terminais: &[terminal(t)],
+                pendentes: &[],
+                agora: agora(),
+            };
+            quem_trabalha(&runs[0], &sabido).is_some()
+        };
+        assert!(!com(Some(&padaria), &outra), "é da padaria");
+        assert!(!com(Some(&padaria.join("src")), &outra), "é da padaria");
+        assert!(com(None, &outra), "sem a pasta");
+        assert!(com(Some(&raiz.join("loja")), &outra), "é da loja");
+        assert!(
+            com(Some(&raiz.join("solta")), &outra),
+            "de nenhuma das duas"
+        );
+        outra["archived"] = json!(true);
+        assert!(com(Some(&padaria), &outra), "a da padaria já foi arquivada");
+        outra = run(&raiz.join("loja/marketing/.herdr/runs/login"));
+        let marketing = raiz.join("loja/marketing");
+        assert!(com(Some(&marketing), &outra), "a frente fica na loja");
+    }
+
+    #[test]
+    fn ja_existe_no_destino() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let guardada = arquivar(&uma(&login)).unwrap().remove(0);
+        tarefa(&raiz, "login");
+        gravar(login.join("back.md"), "Outra.");
+        let antes = (dentro_de(&login), dentro_de(&guardada));
+        let motivo = "Já existe uma tarefa com esse nome no arquivo.";
+        assert_eq!(arquivar(&uma(&login)), Err(motivo.into()));
+        let motivo = "Já existe uma tarefa com esse nome em andamento.";
+        assert_eq!(restaurar(&uma(&guardada)), Err(motivo.into()));
+        assert_eq!((dentro_de(&login), dentro_de(&guardada)), antes);
+    }
+
+    /// O `herdr-role` cria a pasta vazia e só depois escreve nela, e o `fs::rename` trocaria uma pasta vazia.
+    #[test]
+    fn nem_uma_pasta_vazia_e_trocada() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let vazia = raiz.join("vazia");
+        fs::create_dir(&vazia).unwrap();
+        let erro = renomear(&login, &vazia).unwrap_err();
+        assert_eq!(erro.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!((dentro_de(&login).len(), dentro_de(&vazia).len()), (3, 0));
+    }
+
+    #[test]
+    fn alguem_moveu_antes() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let guardada = no_arquivo(&login);
+        assert_eq!(restaurar(&uma(&guardada)), Err(MUDOU.into()));
+        fs::remove_dir_all(&login).unwrap();
+        assert_eq!(arquivar(&uma(&login)), Err(MUDOU.into()));
+        assert_eq!(MUDOU, "A tarefa mudou de lugar. Confira a lista.");
+        assert!(!login.exists() && !guardada.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn arquivo_aberto_nao_deixa_metade() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let antes = dentro_de(&login);
+        let motivo =
+            "Um arquivo desta tarefa está aberto em outro programa. Feche e tente de novo.";
+        let aberto = File::open(login.join("back.md")).unwrap();
+        assert_eq!(arquivar(&uma(&login)), Err(motivo.into()));
+        assert_eq!(dentro_de(&login), antes);
+        assert!(!no_arquivo(&login).exists());
+        drop(aberto);
+        let guardada = arquivar(&uma(&login)).unwrap();
+        let _aberto = File::open(guardada[0].join("back.md")).unwrap();
+        assert_eq!(restaurar(&guardada), Err(motivo.into()));
+        assert_eq!((dentro_de(&guardada[0]), login.exists()), (antes, false));
+    }
+
+    #[test]
+    fn todas_ou_nenhuma() {
+        let raiz = Pasta::nova();
+        let tres = ["login", "login2", "login3"].map(|nome| tarefa(&raiz, nome));
+        gravar(no_arquivo(&tres[2]).join("back.md"), "A velha.");
+        let antes = tres.each_ref().map(|t| dentro_de(t));
+        let motivo = "Já existe uma tarefa com esse nome no arquivo.";
+        assert_eq!(arquivar(&tres), Err(motivo.into()));
+        assert_eq!(tres.each_ref().map(|t| dentro_de(t)), antes);
+        assert!(!no_arquivo(&tres[0]).exists() && !no_arquivo(&tres[1]).exists());
+        assert_eq!(dentro_de(&no_arquivo(&tres[2])).len(), 1);
+
+        fs::remove_dir_all(no_arquivo(&tres[2])).unwrap();
+        let foram = arquivar(&tres).unwrap();
+        assert_eq!(foram, tres.each_ref().map(|t| no_arquivo(t)));
+        assert_eq!(restaurar(&foram).unwrap(), tres);
+        // A mesma duas vezes é uma que já não está no lugar.
+        let duas = [tres[0].clone(), tres[0].clone()];
+        assert_eq!(arquivar(&duas), Err(MUDOU.into()));
+        assert_eq!(dentro_de(&tres[0]), antes[0]);
+    }
+
+    /// Entre a ida e a volta, o líder chama uma tarefa com o mesmo nome.
+    #[test]
+    fn se_a_volta_falha_diz_onde_ficou() {
+        let raiz = Pasta::nova();
+        let tres = ["login", "login2", "login3"].map(|nome| tarefa(&raiz, nome));
+        gravar(no_arquivo(&tres[2]).join("back.md"), "A velha.");
+        let antes = dentro_de(&tres[1]);
+        let vezes = RefCell::new(0);
+        let fim = mover_todas(&tres, true, |de, para| {
+            renomear(de, para)?;
+            *vezes.borrow_mut() += 1;
+            if *vezes.borrow() == 2 {
+                gravar(tres[1].join("nova.md"), "Outra.");
+            }
+            Ok(())
+        });
+        let ficou = no_arquivo(&tres[1]);
+        let motivo = "Já existe uma tarefa com esse nome no arquivo.";
+        let onde = ficou.display();
+        let espera = format!("{motivo} A tarefa login2 não voltou ao lugar e está em {onde}.");
+        assert_eq!(fim, Err(espera));
+        assert_eq!(dentro_de(&ficou), antes);
+        assert_eq!(dentro_de(&tres[1]).len(), 1);
+        assert!(tres[0].exists() && !no_arquivo(&tres[0]).exists());
+    }
+
+    fn atalho(de: &Path, para: &Path) {
+        let mut mklink = std::process::Command::new("cmd");
+        let mklink = mklink.args(["/c", "mklink", "/J"]).args([de, para]);
+        assert!(mklink.output().unwrap().status.success());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn so_o_que_o_dux_leu() {
+        let raiz = Pasta::nova();
+        let [login, pix] = ["login", "pix"].map(|nome| tarefa(&raiz, nome));
+        let guardada = arquivar(&uma(&pix)).unwrap().remove(0);
+        let runs = login.parent().unwrap().to_path_buf();
+        let torta = runs.join("pix").join("..").join("login");
+        let desvio = runs.join("desvio");
+        atalho(&desvio, &login);
+        let antes = (dentro_de(&login), dentro_de(&guardada));
+        let clicar = |dir: &Path, lidas: &[&Path], arquiva: bool| {
+            let lidas: Vec<_> = lidas.iter().map(|d| json!({"dir": d})).collect();
+            let dirs = [dir.to_str().unwrap().to_owned()];
+            let dirs = conhecidas(&dirs, &lidas, &HashSet::new())?;
+            if arquiva {
+                arquivar(&dirs)
+            } else {
+                restaurar(&dirs)
+            }
+        };
+        let fora = Err("Esta tarefa não está na lista do Dux.".to_owned());
+        for arquiva in [true, false] {
+            assert_eq!(clicar(&login, &[&pix], arquiva), fora);
+            // Mesmo que a leitura os trouxesse.
+            for dir in [&runs, &runs.join("_arquivo"), &torta, &desvio] {
+                assert_eq!(clicar(dir, &[dir], arquiva), fora, "{}", dir.display());
+            }
+        }
+        // Uma ordem não vale pela outra.
+        assert_eq!(clicar(&login, &[&login], false), fora);
+        assert_eq!(clicar(&guardada, &[&guardada], true), fora);
+        assert_eq!((dentro_de(&login), dentro_de(&guardada)), antes);
+
+        // O `_arquivo` que é um atalho levaria a tarefa para outro lugar.
+        let padaria = Pasta::nova();
+        let pao = tarefa(&padaria, "pao");
+        let fora_dali = padaria.join("fora");
+        fs::create_dir(&fora_dali).unwrap();
+        atalho(&pao.parent().unwrap().join("_arquivo"), &fora_dali);
+        assert_eq!(clicar(&pao, &[&pao], true), fora);
+        assert_eq!((pao.exists(), dentro_de(&fora_dali).len()), (true, 0));
+        tarefa(&padaria, "bolo");
+        fs::rename(pao.with_file_name("bolo"), fora_dali.join("bolo")).unwrap();
+        let bolo = no_arquivo(&pao).with_file_name("bolo");
+        assert_eq!(clicar(&bolo, &[&bolo], false), fora);
+
+        // Escrito de outro jeito, é o mesmo.
+        let outro = login.to_str().unwrap().replace('\\', "/").to_uppercase();
+        let lidas = [json!({"dir": login})];
+        assert!(conhecidas(&[outro], &lidas, &HashSet::new()).is_ok());
+    }
+
+    /// Só a cópia roda, e com as pastas da pessoa trocadas pela do teste.
+    #[tokio::test]
+    #[ignore = "usa uma cópia do script de verdade"]
+    async fn o_arquivo_com_uma_copia_do_script() {
+        let raiz = Pasta::nova();
+        fs::copy(herdr_runs(), raiz.join("copia.py")).unwrap();
+        let codigo = "import os, runpy, sys
+pasta = os.path.dirname(os.path.abspath(sys.argv[0]))
+for v in ['HERDR_CORE_DIR', 'APPDATA', 'USERPROFILE', 'HOME']:
+    os.environ[v] = pasta
+runpy.run_path(pasta + '/copia.py', run_name='__main__')";
+        let script = raiz.join("herdr-runs");
+        gravar(script.clone(), codigo);
+        let login = tarefa(&raiz, "login");
+        let loja = [raiz.join("loja").to_str().unwrap().to_owned()];
+        // O que a cópia lista: o `dir` e se está arquivada. A primeira leitura guarda a sigla dentro da pasta.
+        let lista = async || {
+            let vez = VezDeDatar::default();
+            let lido = runs_por(&script, &loja, &[], &vez).await.unwrap();
+            let runs = lido["runs"].as_array().unwrap().clone();
+            assert_eq!(runs.len(), 1, "{runs:?}");
+            let dir = PathBuf::from(runs[0]["dir"].as_str().unwrap());
+            (dir, runs[0]["archived"].as_bool().unwrap())
+        };
+        let pela_copia = async |ordem: &str, dir: &Path| {
+            let mut python = crate::processo::comando("python");
+            let python = python.arg(&script).arg(ordem).arg(dir);
+            assert!(python.status().await.unwrap().success(), "{ordem}");
+        };
+        assert_eq!(lista().await, (login.clone(), false));
+        let antes = dentro_de(&login);
+
+        let guardada = arquivar(&uma(&login)).unwrap().remove(0);
+        assert_eq!(lista().await, (guardada.clone(), true));
+        pela_copia("--restore", &guardada).await;
+        assert_eq!(lista().await, (login.clone(), false));
+
+        pela_copia("--archive", &login).await;
+        let (guardada, arquivada) = lista().await;
+        assert!(arquivada);
+        assert_eq!(restaurar(&uma(&guardada)).unwrap(), uma(&login));
+        assert_eq!(lista().await, (login.clone(), false));
+        assert_eq!(dentro_de(&login), antes);
+    }
+}

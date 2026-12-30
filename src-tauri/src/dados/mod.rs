@@ -1,5 +1,6 @@
 //! O que a interface mostra além dos terminais: projetos, tarefas dos times e limites dos modelos.
 
+pub mod arquivo;
 pub mod estado;
 pub mod fila;
 pub mod modelos;
