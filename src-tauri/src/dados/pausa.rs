@@ -37,12 +37,18 @@ pub async fn mudar(m: MudancaDaPausa, script: &Path, core: &Path) -> Result<bool
         ("semana", _) => ("semana", vec!["semana", &para]),
         _ => return Err("Esta mudança na pausa não existe.".into()),
     };
+    let arquivo = core.join("pausas.json");
     let _minha = VEZ.lock().await;
     let lidas = pausas_por(script).await;
-    conferir_arquivo(&core.join("pausas.json"))?;
+    let guardadas = conferir_arquivo(&arquivo)?;
     let lidas = lidas.map_err(|e| format!("Não deu para conferir a pausa. {e}"))?;
-    let pausa = lidas.get(&m.modelo).ok_or("Este modelo não tem pausa.")?;
-    if pausa[campo] != m.de {
+    let padrao = lidas.get(&m.modelo).ok_or("Este modelo não tem pausa.")?;
+    // Vale o arquivo: o script responde o padrão, sem erro, quando não consegue lê-lo.
+    let guardada = guardadas.get(&m.modelo).and_then(|p| p.get(campo));
+    let atual = guardada.unwrap_or(&padrao[campo]);
+    // Escrito à mão, 80 pode ser 80.0.
+    let mesmo_numero = atual.is_number() && atual.as_f64() == m.de.as_f64();
+    if *atual != m.de && !mesmo_numero {
         return Ok(false);
     }
     // shortcut: o script não tem trava. Se o painel do Herdr gravar neste mesmo instante, vale a última gravação; só
@@ -52,21 +58,22 @@ pub async fn mudar(m: MudancaDaPausa, script: &Path, core: &Path) -> Result<bool
     if let Err(ErroScript::Tempo) = gravou {
         return Err(INCERTO.into());
     }
-    let agora = pausas_por(script).await.map_err(|_| INCERTO)?;
-    if agora[&m.modelo][campo] == m.para {
+    let agora = conferir_arquivo(&arquivo).map_err(|_| INCERTO)?;
+    if agora.get(&m.modelo).is_some_and(|p| p[campo] == m.para) {
         return Ok(true);
     }
     let nao_guardou = "O Herdr não guardou a mudança. Tente de novo.";
     Err(gravou.map_or_else(|e| e.to_string(), |_| nao_guardou.into()))
 }
 
-/// O script lê como vazio o arquivo que não entende ou não consegue abrir, e gravaria por cima só o modelo mudado.
-fn conferir_arquivo(arquivo: &Path) -> Result<(), String> {
+/// O que a pessoa mudou, sem o padrão; sem o arquivo, nada. O script lê como vazio o que não entende ou não consegue
+/// abrir, e gravaria por cima só o modelo mudado.
+fn conferir_arquivo(arquivo: &Path) -> Result<Map<String, Value>, String> {
     match fs::read(arquivo) {
-        Ok(bytes) => serde_json::from_slice::<Map<String, Value>>(&bytes)
-            .map(drop)
-            .map_err(|_| "O arquivo das pausas está estragado, e gravar apagaria as dos outros modelos. Abra o Herdr e confira.".into()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
+            "O arquivo das pausas está estragado, e gravar apagaria as dos outros modelos. Abra o Herdr e confira.".into()
+        }),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Map::new()),
         Err(e) => Err(format!("Não deu para ler o arquivo das pausas: {e}.")),
     }
 }
@@ -85,6 +92,7 @@ mod tests {
     use crate::dados::teste::{Pasta, gravar};
 
     /// Um `herdr-uso` com o `pausas.json` ao lado. Anota o que recebe para gravar e, antes de gravar, faz o `antes`.
+    /// Um `depois.json` é o que o painel do Herdr grava logo depois de ele ler.
     fn falso(pausas: Option<&str>, antes: &str) -> Pasta {
         let pasta = Pasta::nova();
         let codigo = format!(
@@ -99,6 +107,8 @@ args = sys.argv[1:]
 if args == ['pausas']:
     padrao = {{'on': True, '5 horas': 80, 'semana': 80}}
     print(json.dumps({{m: {{**padrao, **pausas.get(m, {{}})}} for m in ['claude', 'codex']}}))
+    if os.path.exists(pasta + '/depois.json'):
+        os.replace(pasta + '/depois.json', arquivo)
     sys.exit()
 open(pasta + '/chamadas', 'a').write(' '.join(args) + ';')
 {antes}
@@ -162,6 +172,25 @@ json.dump(pausas, open(arquivo, 'w', encoding='utf-8'))"
     }
 
     #[tokio::test]
+    async fn o_que_mudou_durante_a_leitura_nao_e_pisado() {
+        let pasta = falso(Some(DOIS), "");
+        let depois = r#"{"claude": {"5 horas": 70}}"#;
+        gravar(pasta.join("depois.json"), depois);
+        let fim = mudar_em(&pasta, "5h", json!(80), json!(90)).await;
+        assert_eq!(fim, Ok(false));
+        assert_eq!(chamadas(&pasta), "");
+        assert_eq!(guardado(&pasta)["claude"]["5 horas"], 70);
+    }
+
+    #[tokio::test]
+    async fn um_numero_com_casa_decimal_e_o_mesmo() {
+        let pasta = falso(Some(r#"{"claude": {"5 horas": 80.0}}"#), "");
+        let fim = mudar_em(&pasta, "5h", json!(80), json!(90)).await;
+        assert_eq!(fim, Ok(true));
+        assert_eq!(guardado(&pasta), json!({"claude": {"5 horas": 90}}));
+    }
+
+    #[tokio::test]
     async fn outro_campo_mudou_no_herdr() {
         let pasta = falso(Some(DOIS), "");
         // Depois de a tela ler 75.
@@ -185,7 +214,8 @@ json.dump(pausas, open(arquivo, 'w', encoding='utf-8'))"
 
     #[tokio::test]
     async fn arquivo_estragado_nao_e_gravado() {
-        for estragado in [r#"{"claude": "#, "[]", ""] {
+        let com_bom = "\u{feff}{\"claude\": {\"5 horas\": 80}}";
+        for estragado in [r#"{"claude": "#, "[]", "", com_bom] {
             let pasta = falso(Some(estragado), "");
             let fim = mudar_em(&pasta, "5h", json!(80), json!(90)).await;
             let motivo = "O arquivo das pausas está estragado, e gravar apagaria as dos outros modelos. Abra o Herdr e confira.";
@@ -245,9 +275,10 @@ json.dump(pausas, open(arquivo, 'w', encoding='utf-8'))"
     async fn demora_nao_e_certeza() {
         let motivo =
             "Não deu para saber se gravou. Confira o número antes de tentar de novo.".to_owned();
-        // Gravou, e a leitura de depois falhou.
-        let pasta = falso(Some(DOIS), "open(arquivo, 'w').write('[]'); sys.exit()");
-        let fim = mudar_em(&pasta, "5h", json!(80), json!(90)).await;
+        // O arquivo estragou no meio. O script o lê como o padrão, que é o número pedido.
+        let noventa = r#"{"claude": {"5 horas": 90}}"#;
+        let pasta = falso(Some(noventa), "open(arquivo, 'w').write('{'); sys.exit()");
+        let fim = mudar_em(&pasta, "5h", json!(90), json!(80)).await;
         assert_eq!(fim, Err(motivo.clone()));
 
         let pasta = falso(Some(DOIS), "time.sleep(60)");
