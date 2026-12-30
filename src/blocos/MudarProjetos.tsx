@@ -140,6 +140,7 @@ export function useMudarProjetos(todas = false) {
     foi: foiPara ? foi : undefined,
     /** Onde está o "Desfazer". */
     lugar,
+    temDesfazer: !!(foiPara || nomeTirado),
     /** Por que a última tentativa nele não deu, enquanto ele continua onde estava. */
     recusaDe: (chave: string) => (tentativa?.chave === chave && orgDaPasta(tentativa.pasta, orgs) === tentativa.de ? tentativa.recusa : undefined),
     aviso: naoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={naoSalvou} />,

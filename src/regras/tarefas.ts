@@ -88,21 +88,24 @@ export function vivosDoRun(all: Terminal[], run: Run): Record<string, PapelVivo>
   return roleTerminals(all.filter((t) => t.name?.startsWith(comeca) && !deOutro(t)), run.run, run.roles);
 }
 
+/** As perguntas de modelo que seguram um papel. */
+export function seguradas(run: Run, x: Papel, pendentes: Pendente[]): Pendente[] {
+  const nome = `${run.run}-${x.role}`;
+  return pendentes.filter((p) => p.terminal === nome || knownAgents().some((a) => p.terminal === `${nome}-${a}`));
+}
+
 /** A primeira regra que vale decide. */
 export function estadoTarefa(run: Run, all: Terminal[], ctx: ContextoTarefa): SituacaoTarefa {
   const vivos = vivosDoRun(all, run);
-  const seguradas = (x: Papel) => {
-    const nome = `${run.run}-${x.role}`;
-    return ctx.pendentes.filter((p) => p.terminal === nome || knownAgents().some((a) => p.terminal === `${nome}-${a}`));
-  };
+  const presas = (x: Papel) => seguradas(run, x, ctx.pendentes);
 
-  const sumiu = (x: Papel) => ctx.agora - run.mtime > FOLGA && !vivos[x.role] && !seguradas(x).length;
+  const sumiu = (x: Papel) => ctx.agora - run.mtime > FOLGA && !vivos[x.role] && !presas(x).length;
   const semEntregar = (xs: Papel[]): SituacaoTarefa => ({ estado: "Falhou", motivo: `parou sem entregar: ${xs.map(roleLabel).join(", ")}` });
 
   const parado = all.find((t) => (t.status === "blocked" || t.status === "error" || ctx.esperando.has(t.address))
     && run.roles.some((x) => vivos[x.role]?.address === t.address));
   if (parado) return { estado: "Esperando você", motivo: motivoDoTerminal(parado) };
-  const segurada = run.roles.flatMap(seguradas).find(semEscolha);
+  const segurada = run.roles.flatMap(presas).find(semEscolha);
   if (segurada) return { estado: "Esperando você", motivo: motivoDoPendente(segurada, ctx.uso) };
 
   const reprovou = run.roles.filter(failWord);
@@ -125,7 +128,7 @@ export function estadoTarefa(run: Run, all: Terminal[], ctx: ContextoTarefa): Si
   const mortos = run.roles.filter((x) => !x.fresh && sumiu(x));
   if (mortos.length) return semEntregar(mortos);
 
-  const espera = run.roles.flatMap(seguradas).some((p) => p.escolha === "esperar") ? { motivo: "esperando o limite voltar" } : {};
+  const espera = run.roles.flatMap(presas).some((p) => p.escolha === "esperar") ? { motivo: "esperando o limite voltar" } : {};
   const falta = run.roles.filter((x) => revisa(x) && semVeredito(x));
   if (falta.length && run.roles.every((x) => revisa(x) || x.fresh)) {
     const calado = falta.find((x) => x.fresh && !x.verdict);
@@ -153,11 +156,13 @@ export function estadoPapel(x: Papel, vivo: PapelVivo | undefined, esperando: Se
 /** A mesma para todos os runs de um cartão. */
 export const chaveDoCartao = (r: Run) => `${norm(r.project ?? r.folder)}|${r.grupo ?? r.run}`;
 
-/** Um cartão por tarefa: os runs do mesmo projeto e `grupo`, com a base primeiro e o resto do mais novo ao mais velho. */
-export function cartoes(runs: Run[]): Run[][] {
+/** Um cartão por tarefa aberta. */
+export const cartoes = (runs: Run[]) => agrupar(runs.filter((r) => !r.archived));
+
+/** Os runs do mesmo projeto e `grupo`, com a base primeiro e o resto do mais novo ao mais velho. */
+export function agrupar(runs: Run[]): Run[][] {
   const grupos = new Map<string, Run[]>();
   for (const r of runs) {
-    if (r.archived) continue;
     const chave = chaveDoCartao(r);
     grupos.set(chave, [...(grupos.get(chave) ?? []), r]);
   }

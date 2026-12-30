@@ -108,8 +108,41 @@
   flex: 1 1 calc(8rem * var(--tamanho));
 }
 
-.bloco.times :is(.lista, .papeis) button[data-quieto] {
+.bloco.times :is(.lista, .papeis, .arquivar) button[data-quieto] {
   font-size: var(--t-detalhe);
+}
+
+/* Depois de tudo o que espera a pessoa: a lista das arquivadas só abre se ela quiser. */
+.times .arquivadas {
+  border-top: var(--traco) solid var(--linha);
+  padding-top: var(--e1);
+}
+
+.bloco.times .arquivadas:not(:first-child) {
+  margin-top: var(--e3);
+}
+
+.arquivadas li {
+  align-items: center;
+  display: flex;
+  gap: var(--e1);
+  padding: calc(var(--e1) / 2) var(--e2) calc(var(--e1) / 2) var(--e3);
+}
+
+.arquivadas:focus-visible,
+.arquivadas li:focus-visible {
+  outline-offset: calc(-1 * var(--anel));
+}
+
+.arquivadas li > p {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.arquivadas li b {
+  display: block;
+  font-weight: inherit;
 }
 
 /* Uma linha: o ícone, o nome e a hora; embaixo do nome, o que está acontecendo. */
@@ -306,6 +339,30 @@
 
 .detalhe .papeis > li:last-child {
   border-bottom: var(--traco) solid var(--linha);
+}
+
+/* O motivo de estar preso vem ao lado, e a recusa embaixo. */
+.arquivar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
+  margin-top: var(--e3);
+}
+
+.bloco .arquivar > .menor {
+  flex: 1 1 calc(12rem * var(--tamanho));
+  margin: 0;
+}
+
+.arquivar > [role="alert"] {
+  flex-basis: 100%;
+  margin-top: var(--e1);
+}
+
+/* Sem fundo, o que se vê é o texto: ele alinha com o que está em cima. Preso, tem fundo. */
+.arquivar > button:not([aria-disabled="true"]) {
+  margin-inline-start: calc(-1 * var(--e1));
 }
 
 .detalhe > .volta {

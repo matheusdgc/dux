@@ -197,7 +197,9 @@ export function useFocoQueFica(chaves: string[]) {
     const i = chave === undefined ? velhas.length : velhas.indexOf(chave);
     const alvo = chave && [...velhas.slice(i), ...velhas.slice(0, i).reverse()].find((c) => chaves.includes(c));
     const itens = [...raiz.current.querySelectorAll<HTMLElement>("[data-chave]")];
-    (itens.find((li) => li.dataset.chave === alvo) ?? raiz.current).focus();
+    itens.find((li) => li.dataset.chave === alvo)?.focus();
+    // Onde só cabe um dos dois, o vizinho pode ser o detalhe, escondido.
+    if (document.activeElement === document.body) raiz.current.focus();
   });
   return {
     ref: raiz,
