@@ -125,8 +125,15 @@ impl Console {
 
     /// Encerra quem mais estiver no terminal. A saída chega ao fim depois que todos saem.
     pub fn fechar(&self) {
-        self.pseudo.lock().unwrap().take();
+        esvaziar(&self.pseudo);
     }
+}
+
+/// Solta a trava antes de fechar. Até o Windows 11 23H2, fechar o terminal espera alguém ler a saída toda, e quem lê
+/// pode estar esperando uma mudança de tamanho, que espera esta trava.
+fn esvaziar<T>(guardado: &Mutex<Option<T>>) {
+    let tirado = guardado.lock().unwrap().take();
+    drop(tirado);
 }
 
 fn tamanho(cols: u16, rows: u16) -> COORD {
@@ -599,13 +606,16 @@ pub mod prova {
         }
     }
 
-    /// Um grupo que não deixa sair e que, ao fechar, encerra todos dentro dele.
+    /// Um grupo que, ao fechar, encerra todos dentro dele.
     pub struct Grupo(OwnedHandle);
 
     impl Grupo {
-        pub fn prender(filho: &std::process::Child) -> io::Result<Grupo> {
+        pub fn prender(filho: &std::process::Child, deixa_sair: bool) -> io::Result<Grupo> {
             let mut limites = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
             limites.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if deixa_sair {
+                limites.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            }
             // SAFETY: o grupo é novo e tem um dono só; `limites` tem o tipo e o tamanho ditos; o filho está aberto.
             unsafe {
                 let h = CreateJobObjectW(null(), null());
@@ -623,5 +633,27 @@ pub mod prova {
                 Ok(grupo)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static TRAVA: Mutex<Option<Espia>> = Mutex::new(None);
+
+    struct Espia;
+
+    impl Drop for Espia {
+        fn drop(&mut self) {
+            assert!(TRAVA.try_lock().is_ok(), "fechou com a trava presa");
+        }
+    }
+
+    #[test]
+    fn fecha_sem_segurar_a_trava() {
+        *TRAVA.lock().unwrap() = Some(Espia);
+        esvaziar(&TRAVA);
+        assert!(TRAVA.lock().unwrap().is_none());
     }
 }

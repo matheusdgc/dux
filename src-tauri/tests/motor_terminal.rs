@@ -84,9 +84,8 @@ fn sobrevive_a_quem_abriu() {
     );
 }
 
-#[test]
-fn sem_saida_do_grupo_avisa() {
-    let b = BancaMotor::nova();
+/// Abre a partir de um processo preso num grupo, e diz também o que quem abriu leu de aviso.
+fn abrir_num_grupo(b: &BancaMotor, deixa_sair: bool) -> (ficha::Ficha, String, prova::Grupo) {
     let mut hc = b.comando("cmd.exe");
     // Espera uma linha antes de abrir, para já estar no grupo.
     hc.raw_arg(format!(
@@ -98,16 +97,36 @@ fn sem_saida_do_grupo_avisa() {
     .stderr(Stdio::piped());
     fs::write(b.pasta.join("pedido.json"), b.pedido(&b.linha_do_agente())).unwrap();
     let mut preso = hc.spawn().unwrap();
-    let grupo = prova::Grupo::prender(&preso).unwrap();
+    let grupo = prova::Grupo::prender(&preso, deixa_sair).unwrap();
     std::io::Write::write_all(&mut preso.stdin.take().unwrap(), b"\r\n").unwrap();
     let saida = preso.wait_with_output().unwrap();
-    let f: ficha::Ficha = serde_json::from_slice(&saida.stdout).unwrap();
+    let f = serde_json::from_slice(&saida.stdout).unwrap();
+    (
+        f,
+        String::from_utf8_lossy(&saida.stderr).into_owned(),
+        grupo,
+    )
+}
+
+#[test]
+fn sai_do_grupo_que_deixa() {
+    let b = BancaMotor::nova();
+    let (f, _, grupo) = abrir_num_grupo(&b, true);
+    b.ate_mostrar(&f.address, "PRONTO");
+    drop(grupo);
+    // O agente responde depois de o grupo fechar.
+    b.digitar(&f.address, "oi\r");
+    b.ate_mostrar(&f.address, "RECEBI");
+    assert_eq!(b.ficha(&f.address).state, Estado::Live);
+}
+
+#[test]
+fn sem_saida_do_grupo_avisa() {
+    let b = BancaMotor::nova();
+    let (f, aviso, grupo) = abrir_num_grupo(&b, false);
     assert!(!f.solto);
     assert!(!b.ficha(&f.address).solto);
-    assert!(
-        String::from_utf8_lossy(&saida.stderr).contains("fecha junto"),
-        "quem abriu precisa saber"
-    );
+    assert!(aviso.contains("fecha junto"), "quem abriu precisa saber");
 
     // O aviso diz a verdade: fechado o grupo, o terminal cai.
     drop(grupo);

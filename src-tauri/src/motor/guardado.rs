@@ -53,8 +53,13 @@ impl Guardado {
         }
         if ultimo != b'\n' {
             // Uma sequência tem no máximo 4 KB; se não há outra por perto, não há onde cortar melhor.
-            let ate_a_proxima = self.bytes.iter().take(8192).position(|b| *b == 0x1b);
-            let resto = self.bytes.drain(..ate_a_proxima.unwrap_or(0));
+            let mut perto = self.bytes.iter().take(8192);
+            let corte = perto
+                .clone()
+                .position(|b| *b == 0x1b)
+                // Sem ela, ao menos pula o resto de uma letra cortada.
+                .or_else(|| perto.position(|b| b & 0xC0 != 0x80));
+            let resto = self.bytes.drain(..corte.unwrap_or(0));
             self.linhas -= resto.filter(|b| *b == b'\n').count();
         }
         self.descartados += (antes - self.bytes.len()) as u64;
@@ -121,6 +126,17 @@ mod tests {
             g.guardar(&[b'a'; 16_384]);
         }
         assert_eq!(g.bytes.len(), TETO);
+    }
+
+    #[test]
+    fn nao_corta_uma_letra() {
+        // Uma linha enorme sem cor nem posição: não há sequência onde cortar.
+        let mut g = Guardado::novo(120, 40);
+        for pedaco in "ação🚀".repeat(500_000).as_bytes().chunks(16_381) {
+            g.guardar(pedaco);
+            assert_ne!(g.bytes[0] & 0xC0, 0x80, "começa no meio de uma letra");
+        }
+        assert!(g.descartados > 0 && g.bytes.len() > TETO - 4);
     }
 
     #[test]

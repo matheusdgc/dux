@@ -146,10 +146,14 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
     };
     ficha::gravar(&f)?;
     let pronto = Console::abrir(&p.linha, Path::new(&f.cwd), &p.ambiente, f.cols, f.rows).and_then(
-        |aberto| {
+        |(console, saida)| {
             f.state = Estado::Live;
-            ficha::gravar(&f)?;
-            Ok(aberto)
+            if let Err(e) = ficha::gravar(&f) {
+                // Antes do console: fechar o terminal pode esperar por quem leia a saída, e aqui ninguém lê.
+                drop(saida);
+                return Err(e);
+            }
+            Ok((console, saida))
         },
     );
     let (console, saida) = match pronto {
@@ -267,6 +271,7 @@ impl Terminal {
     /// Um quadro no canal 0 com as contas, e depois, no canal 1, a tela de partida seguida dos bytes.
     fn mandar_saida(&self, quem: &mut File) -> io::Result<()> {
         // Copia e solta: quem lê devagar não pode parar o agente.
+        // shortcut: quem pede e não lê prende uma cópia (até 4 MB) enquanto ficar ligado, pôr prazo na etapa do `assistir`.
         let (cabeca, tudo) = {
             let g = self.guardado.lock().unwrap();
             let (a, b) = g.bytes.as_slices();

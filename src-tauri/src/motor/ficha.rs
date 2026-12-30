@@ -1,6 +1,7 @@
 //! A ficha de cada terminal, em `terminais/d12.json`. Só o segurador dono escreve; qualquer um lê.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io, thread, time::Duration};
 
@@ -124,7 +125,11 @@ pub fn gravar(f: &Ficha) -> io::Result<()> {
 
 fn trocar(destino: &Path, bytes: &[u8]) -> io::Result<()> {
     let novo = destino.with_extension("novo");
-    fs::write(&novo, bytes)?;
+    let mut arquivo = fs::File::create(&novo)?;
+    arquivo.write_all(bytes)?;
+    // Sem isto, uma queda de energia logo depois da troca pode deixar a ficha vazia.
+    arquivo.sync_all()?;
+    drop(arquivo);
     // Um leitor que não divide o arquivo, como o Python, impede a troca enquanto lê.
     let mut tentativas = 0;
     loop {
