@@ -32,7 +32,7 @@
 ## Nas siglas e na árvore do time
 
 - A sigla precisa dos scripts do Dux Herdr que a escrevem. Sem eles, a tarefa aparece com o nome de antes.
-- O modelo do líder só aparece para Claude, Codex e Antigravity.
+- O modelo do líder só aparece para Claude, Codex e Antigravity. O de um Antigravity some depois de o núcleo reiniciar.
 - Se você sair do agente e ficar no mesmo terminal, o modelo continua na linha até o Dux se ligar de novo ao Herdr.
 - No menu estreito, "não voltou", "voltando…" e "sem líder" somem quando não cabem junto do nome. Ficam o sinal e o texto com o mouse em cima.
 

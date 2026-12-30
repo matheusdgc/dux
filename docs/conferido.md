@@ -12,12 +12,14 @@ Com o app compilado, num núcleo separado, com um `claude` falso e projetos inve
 - Um pedido com um líder de outra organização marcado: ele não recebe, e a tela diz.
 - O tamanho do texto do terminal: as colunas e linhas novas chegaram ao programa de dentro. Num terminal atrás de outra aba, quando ele aparece.
 - A árvore acompanhou líder, tarefa e papel mudando de estado, e um ramo fechado continuou fechado depois de fechar o Dux e de o núcleo reiniciar.
+- O modelo do líder continuou à vista depois de o núcleo reiniciar.
+- Duas tarefas de mesmo nome em projetos diferentes, com o endereço de um terminal reusado de propósito: nenhuma mostrou o agente da outra.
 - Fechar o Dux não mexeu no núcleo nem nos agentes.
 - Os dados da 0.7.0 abertos na 0.6.0: os projetos continuam; as organizações e o arranjo se perdem.
 
 A escolha da pasta na janela do Windows não foi feita até o fim: só o pedido que sai dela.
 
-Os testes automáticos, com as organizações, as Configurações, a árvore e as siglas juntas: 1505 da tela e 318 do Rust passaram, e o clippy não apontou nada.
+Os testes automáticos, com as organizações, as Configurações, a árvore e as siglas juntas: 1514 da tela e 319 do Rust passaram, e o clippy não apontou nada.
 
 Num navegador sem janela, com núcleo falso e dados inventados, antes de entrarem as siglas:
 
@@ -114,6 +116,7 @@ Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr se
 
 - As organizações, as Configurações, a árvore e as siglas com um leitor de tela de verdade.
 - A 0.7.0 com a escala do Windows acima de 100%.
+- O modelo de um líder do Codex ou do Antigravity na 0.7.0.
 - Atualizar da 0.2.0 até a 0.5.1 pelo botão.
 - Na 0.6.0, abrir um líder com o Claude de verdade numa pasta nova, confiar nela e ver a primeira mensagem seguir. E a volta dos líderes depois de desligar o PC de verdade.
 - Escolher uma pasta de verdade pela janela do Windows em "Outra pasta".

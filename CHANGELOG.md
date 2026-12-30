@@ -18,7 +18,7 @@ A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto
 
 Também corrigido:
 
-- Depois de o núcleo reiniciar, Times podia mostrar uma tarefa com o líder errado.
+- Depois de o núcleo reiniciar, Times podia mostrar uma tarefa com o líder errado, ou o agente de outro projeto numa tarefa de mesmo nome.
 
 **Se você já usava o Dux:**
 
