@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
-import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
+import { entregou, papel, pendente, run, terminal, usoDe } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
 import App from "../App";
@@ -430,6 +430,12 @@ describe("quem trabalha em cada tarefa", () => {
     expect([quem("Arrumar o login"), quem("Trocar a vitrine")]).toEqual([[], ["Back, entregou"]]);
   });
 
+  test("uma tarefa que espera a pessoa mostra os papéis mesmo sem ser a escolhida", async () => {
+    await montar({ runs: [falhou, frete], terminais: [cto, vivo("frete-qa-antigravity", parou)] });
+    await escolher("Arrumar o login");
+    expect([nome(), quem("Calcular o frete")]).toEqual(["Arrumar o login", ["QA espera você, Antigravity"]]);
+  });
+
   test("um papel abre o terminal dele ou, sem um, a tarefa", async () => {
     await montar({ runs: [falhou, pix], terminais: [cto, vivo("pix-front-claude")] });
     await escolher("Arrumar o login");
@@ -439,6 +445,73 @@ describe("quem trabalha em cada tarefa", () => {
     expect(nome()).toBe("Pagar com Pix");
     await act(async () => { fireEvent.click(papelDe("Front, Claude, trabalhando")); });
     expect(screen.getAllByRole("tab").some((t) => t.textContent!.includes("Front"))).toBe(true);
+  });
+
+  describe("com o mouse", () => {
+    const abas = () => screen.getAllByRole("tab").map((t) => t.textContent).join();
+    const doMouse = (el: Element, detail: number) => act(async () => {
+      const clique = createEvent.click(el, { detail });
+      // No jsdom a hora de um evento conta de outra origem.
+      Object.defineProperty(clique, "timeStamp", { value: performance.now() });
+      fireEvent(el, clique);
+    });
+    const daTarefa = (nome: string) => linha(nome).querySelector("button")!;
+    const doFront = () => within(linha("Pagar com Pix")).getByRole("button", { name: /^Front/ });
+    const aviso = () => bloco().queryByText("Espere um instante e clique de novo.");
+    const cena = { runs: [falhou, pix], terminais: [cto, vivo("pix-front-claude")] };
+    /** Cada linha ocupa 30 px, na ordem da tela, a partir de `topo`. */
+    function medidas() {
+      const onde = { topo: 0 };
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        return DOMRect.fromRect({ y: onde.topo + 30 * [...document.querySelectorAll(".lista button")].indexOf(this as HTMLButtonElement), width: 200, height: 30 });
+      });
+      return onde;
+    }
+
+    test("o segundo de um clique duplo não escolhe nem abre o que veio para debaixo do mouse, nem leva o foco", async () => {
+      await montar(cena);
+      await passar(600);
+      await doMouse(daTarefa("Arrumar o login"), 1);
+      expect(nome()).toBe("Arrumar o login");
+      for (const el of [daTarefa("Pagar com Pix"), doFront()]) {
+        expect(fireEvent.mouseDown(el, { detail: 2 })).toBe(false);
+        await passar(600);
+        for (const detail of [2, 3]) await doMouse(el, detail);
+      }
+      expect([nome(), aviso(), abas().includes("Front")]).toEqual(["Arrumar o login", null, false]);
+      expect(fireEvent.mouseDown(doFront(), { detail: 1 })).toBe(true);
+      await doMouse(doFront(), 1);
+      expect(abas()).toContain("Front");
+    });
+
+    test("uma linha que um dado novo acabou de mover espera um instante; a que não saiu do lugar, não", async () => {
+      medidas();
+      const { emitir } = await montar(cena);
+      await passar(600);
+      const nova = { ...pix, run: "aviso", grupo: "aviso", objetivo: "Avisar o cliente", mtime: SEG - 1 };
+      await emitir("terminais", [...cena.terminais, vivo("aviso-front-claude", parou)]);
+      await emitir("tarefas", { runs: [nova, falhou, pix], lido_em: SEG });
+      expect(linhas()[0]).toBe("Avisar o cliente");
+      await escolher("Avisar o cliente");
+      for (const el of [doFront(), daTarefa("Arrumar o login")]) await doMouse(el, 1);
+      expect([nome(), abas().includes("Front"), !!aviso()]).toEqual(["Avisar o cliente", false, true]);
+      await passar(600);
+      // Outra palavra na mesma linha não a move.
+      await emitir("limites", { ...semLimites, uso: [usoDe("claude", "Claude da casa")] });
+      expect(doFront().textContent).toContain("Claude da casa");
+      await doMouse(doFront(), 1);
+      expect(abas()).toContain("Front");
+    });
+
+    test("rolar a lista não faz esperar: quem a moveu foi a pessoa", async () => {
+      const onde = medidas();
+      await montar(cena);
+      await passar(600);
+      onde.topo = -60;
+      fireEvent.scroll(document.querySelector(".bloco.times > .lista")!);
+      await doMouse(daTarefa("Pagar com Pix"), 1);
+      expect([nome(), aviso()]).toEqual(["Pagar com Pix", null]);
+    });
   });
 
   test("uma entrega já vista continua só com o nome, também escolhida", async () => {

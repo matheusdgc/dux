@@ -103,9 +103,10 @@ describe("a árvore", () => {
     expect(montar({ all: [cto("loja"), front("loja", "login-2")], runs: [base, depois] })[0].tarefas.map((t) => t.papeis.map((p) => p.estado))).toEqual([["trabalhando"]]);
   });
 
-  test("o pedido do próprio líder é uma linha sem papéis", () => {
-    const [{ tarefas: [{ linha, papeis }] }] = montar({ all: [cto("loja", parou)] });
-    expect([nomeDaLinha(linha), papeis]).toEqual(["Pedido do líder", []]);
+  test("a pergunta do próprio líder fica na linha dele, e nenhuma linha entra na árvore por ela", () => {
+    const cena = { all: [cto("loja", parou)], runs: [nova("loja", "vitrine")] };
+    expect(montar(cena).map((n) => [n.doLider, n.tarefas.map((t) => nomeDaLinha(t.linha))])).toEqual([["esperando você", ["vitrine"]]]);
+    expect(montar({ ...cena, busca: "pedido do" })).toEqual([]);
   });
 
   test("times e tarefas ficam em ordem alfabética: ninguém muda de lugar quando passa a esperar", () => {
@@ -128,6 +129,17 @@ describe("a linha do líder", () => {
     expect(doLider({ all: [cto("loja"), front("loja", "login")], runs })).toEqual([["trabalhando", "parado", "Claude"]]);
     expect(doLider({ all: [cto("loja", parou)] })).toEqual([["esperando você", "esperando você", "Claude"]]);
     expect(doLider({ all: [cto("loja", parou)], depois: ["cto-loja"] })).toEqual([["parado", "parado", "Claude"]]);
+  });
+
+  test("o modelo é o do agente que roda nele; sem saber qual, nenhum", () => {
+    const com = (agente: string | null, uso?: unknown) => doLider({ all: [cto("loja", { agente })], uso })[0][2];
+    expect([com("codex"), com("claude", [usoDe("claude", "Claude da casa")]), com(null)]).toEqual(["Codex", "Claude da casa", undefined]);
+  });
+
+  test("a pergunta dele vence \"voltando…\" e \"não voltou\"", () => {
+    for (const estado of ["voltando…", "não voltou"] as const) {
+      expect(doLider({ all: [cto("loja", parou)], semAgente: new Map([["cto-loja", estado]]) })[0].slice(0, 2)).toEqual(["esperando você", "esperando você"]);
+    }
   });
 
   test("sem o agente, ou sem líder, diz isso e não tem modelo", () => {
@@ -154,6 +166,16 @@ describe("o modelo de um papel", () => {
 });
 
 describe("o estado de uma tarefa e de um papel deixado para depois", () => {
+  test("o mesmo papel em duas rodadas: quem espera, depois quem trabalha, e só então quem ficou para depois", () => {
+    const runs = [tarefa("loja", "login", { roles: [papel("front")] }), tarefa("loja", "login-2", { grupo: "login", mtime: AGORA - 100, roles: [papel("front")] })];
+    const velho = front("loja", "login", parou), novo = (t: Partial<Terminal>) => front("loja", "login-2", { address: "novo", ...t });
+    const doFront = (t: Partial<Terminal>, depois: string[]) => montar({ all: [cto("loja"), velho, novo(t)], runs, depois })[0].tarefas[0].papeis.map((p) => [p.estado, p.terminal?.address]);
+    expect(doFront(parou, ["novo"])).toEqual([["esperando você", "front-loja"]]);
+    expect(doFront({}, ["front-loja"])).toEqual([["trabalhando", "novo"]]);
+    expect(doFront({ status: "idle" }, ["front-loja"])).toEqual([["para depois", "front-loja"]]);
+    expect(doFront(parou, ["novo", "front-loja"])).toEqual([["para depois", "novo"]]);
+  });
+
   test("a tarefa tem o dela, com as palavras de Times", () => {
     const runs = [tarefa("loja", "login", { roles: [papel("front")] }), nova("loja", "vitrine")];
     expect(montar({ all: [cto("loja"), front("loja", "login")], runs })[0].tarefas.map((t) => t.estado)).toEqual(["rodando", "entregue"]);
@@ -212,6 +234,20 @@ describe("o ramo de um time", () => {
     expect(ramos([outro, cto("loja", { address: "t9" })])).toEqual(antes);
   });
 
+  test("não passa a ser de outro quando um líder igual termina, com ou sem as tarefas dele", () => {
+    const outro = cto("loja", { address: "t2", name: "cto-loja-2" }), doOutro = { ...nova("loja", "frete"), cto: { address: "t2", name: "cto-loja-2" } };
+    for (const runs of [[], [nova("loja", "vitrine")], [doOutro, nova("loja", "vitrine")]]) {
+      const [um, dois] = ramos([cto("loja"), outro], runs);
+      expect([ramos([cto("loja")], runs), ramos([outro], runs)]).toEqual([[um], [dois]]);
+    }
+    // Um time sozinho com o nome "-2" também fecha e volta sem perder o dele.
+    expect(ramos([], [doOutro])).toEqual(ramos([outro], [doOutro]));
+  });
+
+  test("sem nome, ou com o mesmo nome, ainda é um para cada time", () => {
+    expect(new Set(ramos([cto("loja", { name: null }), cto("loja", { address: "t2", name: null }), cto("loja", { address: "t3" }), cto("loja", { address: "t4" })])).size).toBe(4);
+  });
+
   test("separa os tipos e os projetos", () => {
     expect(new Set(ramos([cto("loja"), cto("loja", { address: "m", name: "cmo-loja", template: "cmo" }), cto("horta")])).size).toBe(3);
   });
@@ -249,11 +285,10 @@ describe("um time montado e sem líder", () => {
     expect(montar({ ...iguais, busca: "em b" }).map((n) => n.nome)).toEqual(["site, em b (CTO)"]);
   });
 
-  test("o pedido de um líder com tarefas em dois projetos continua no time dele, e não no primeiro", () => {
+  test("o pedido de um líder com tarefas em dois projetos não vira linha em nenhum dos dois", () => {
     const all = [cto("a/site", { name: "cto-site", ...parou }), cto("b/site", { name: "cto-site-2" })];
     const daHorta = { ...nova("horta", "canteiro"), cto: { address: "cto-a/site", name: "cto-site" }, mtime: AGORA - 5 };
-    const nos = montar({ all, runs: [daHorta, nova("a/site", "vitrine")], comTime: ["a/site", "b/site"] });
-    expect(nos.find((n) => n.nome === "site, em a (CTO)")!.tarefas.map(({ linha }) => nomeDaLinha(linha))).toContain("Pedido do líder");
+    expect(tarefas(montar({ all, runs: [daHorta, nova("a/site", "vitrine")], comTime: ["a/site", "b/site"] }))).toEqual([["canteiro"], ["vitrine"], []]);
   });
 
   test("o ramo é o mesmo quando o líder abre", () => {

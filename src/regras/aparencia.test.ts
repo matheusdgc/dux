@@ -4,7 +4,7 @@ import { citar, INICIAL, MAXIMO_DE_RAMOS, normalizar, TODOS, type Aparencia } fr
 const escolhida: Aparencia = {
   tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", cantos: "redondos", movimento: "reduzido", terminal: "18",
   cor: "#12ab9f", nomeDaLetra: "Georgia", mapaParados: false, mapaModelos: false,
-  menuFoco: true, menuRecolhido: true, menuFechados: ["telas", "limites"], ramosFechados: ["c:/projetos/loja|CTO|0", "login"],
+  menuFoco: true, menuRecolhido: true, menuFechados: ["telas", "limites"], ramosFechados: ["c:/projetos/loja|CTO|cto-loja", "login"],
 };
 
 test("o que foi guardado volta igual, também depois de ir e vir do arquivo", () => {

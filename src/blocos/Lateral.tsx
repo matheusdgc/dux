@@ -5,10 +5,10 @@ import simbolo from "../../marca/SVG/Dux-Simbolo-Claro.svg";
 import { useAparencia } from "../estado/aparencia";
 import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useCartoesDePedido, useDux } from "../estado/useDux";
-import { MAXIMO_DE_RAMOS, type GrupoDoMenu } from "../regras/aparencia";
+import { comRamo, type GrupoDoMenu } from "../regras/aparencia";
 import { linhasDeUso } from "../regras/limites";
 import { listaDeTimes, nomeDaLinha } from "../regras/lista";
-import { achaTime, arvore, tipoDoLider } from "../regras/menu";
+import { achaTime, arvore, ramosDosTimes, tipoDoLider } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Amparo, Aviso, Botao, Contagem, LetraDoProjeto, Sinal, ULTIMO_ESTADO, UmaLinha } from "./comum";
@@ -77,7 +77,7 @@ function Itens({ faixa }: { faixa: boolean }) {
   const { abrirBloco, novoLider } = useArranjo();
   const { equipes, motivo } = useAbrirLider();
   const irAosPedidos = useIrAosPedidos(), irALinha = useIrALinha(), irAoTime = useIrAoTime();
-  const times = useTimesDaTela();
+  const { times, todos } = useTimesDaTela();
   const cartoes = useCartoesDePedido();
   // Também os concluídos: uma resposta tardia não reabre o pedido, e só aqui a pessoa ficaria sabendo.
   const respondidos = cartoes ? [...cartoes.abertos, ...cartoes.concluidos].filter((c) => c.novo).length : 0;
@@ -87,10 +87,12 @@ function Itens({ faixa }: { faixa: boolean }) {
   const busca = faixa ? "" : escrita.trim();
   /** O que a pessoa abriu ou fechou durante cada busca: não é guardado. */
   const [naBusca, setNaBusca] = useState<Record<string, boolean>>({});
+  /** Os ramos que existem, também fora da tela. Sem o Herdr, não se sabe. */
+  const existem = () => new Set(conexao?.ok && todos ? [...ramosDosTimes(todos).values(), ...todos.flatMap((t) => [...t.cartoes, ...t.vistas]).map((c) => c.chave)] : []);
   /** `achado`: a busca o achou por dentro, e o que ela acha tem de estar à vista. */
   const ramo = (chave: string, achado = false) => {
     const fechado = ramosFechados.includes(chave);
-    if (!busca) return { aberto: !fechado, aoAbrir: () => mudar({ ramosFechados: fechado ? ramosFechados.filter((r) => r !== chave) : [...ramosFechados, chave].slice(-MAXIMO_DE_RAMOS) }) };
+    if (!busca) return { aberto: !fechado, aoAbrir: () => mudar({ ramosFechados: fechado ? ramosFechados.filter((r) => r !== chave) : comRamo(ramosFechados, chave, existem()) }) };
     const nesta = `${busca}|${chave}`, aberto = naBusca[nesta] ?? (achado || !fechado);
     return { aberto, aoAbrir: () => setNaBusca({ ...naBusca, [nesta]: !aberto }) };
   };

@@ -70,13 +70,13 @@ export const Sinal = ({ estado, escrito }: { estado: string; escrito?: boolean }
 const SEM_MODELO = /^(não voltou|voltando…|abrindo…|líder fechado|sem líder)$/;
 /**
  * Um líder ou um papel numa linha só, no menu e em Times: o nome, o modelo e o sinal. Sem lugar, o modelo some antes de
- * o nome ser cortado; "fechado" não, porque o sinal dele é o de quem está parado. `terminal`: no lugar do modelo, o que separa dois líderes iguais, e esse fica. `como`: onde cabe um título.
+ * o nome ser cortado; "fechado" não, porque o sinal dele é o de quem está parado. `terminal`: no lugar do modelo, o que separa dois líderes iguais, e esse só some se ele espera a pessoa: aí o lugar é do nome do projeto, e o `title` diz o terminal. `como`: onde cabe um título.
  */
 export function UmaLinha({ children, estado, modelo, terminal, conta, inteiro, como: Tag = "span" }: { children: ReactNode; estado: string; modelo?: string; terminal?: string; conta?: ReactNode; /** O nome quebra a linha em vez de ser cortado. */ inteiro?: boolean; como?: "span" | "div" }) {
   const espera = estado === "esperando você", sem = SEM_MODELO.test(estado), virgula = <><span className="so-leitor">,</span> </>;
   return (
     <>
-      <Tag className="uma-linha" data-fica={!!terminal || estado === "líder fechado" || undefined} data-inteiro={inteiro || undefined}>
+      <Tag className="uma-linha" data-fica={(!!terminal && !espera) || estado === "líder fechado" || undefined} data-inteiro={inteiro || undefined}>
         <Tag className="quem-e">{children}{espera && <>{" "}<Estado texto="espera você" /></>}</Tag>
         {(terminal ?? modelo) && <span className="com-que">{virgula}{terminal ?? modelo}</span>}
         {sem && <span className="com-que">{virgula}<Estado texto={estado.replace("líder ", "")} /></span>}

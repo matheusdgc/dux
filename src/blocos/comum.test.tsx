@@ -8,7 +8,7 @@ import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
 import { Arranjo } from "./Arranjo";
-import { Botao, IconeDoEstado, LetraDoProjeto } from "./comum";
+import { Botao, IconeDoEstado, LetraDoProjeto, Sinal, UmaLinha } from "./comum";
 
 const limites = vi.hoisted(() => ({ quebrado: true }));
 vi.mock("./Limites", () => ({
@@ -45,6 +45,23 @@ test.each([
 test.each(["sem relatório", "reprovou na rodada anterior", "rodada anterior", "parado", "para depois", "não voltou", "um estado que ninguém previu"])("%s não tem ícone: nenhum seria verdade", (estado) => {
   const { container } = render(<IconeDoEstado estado={estado} />);
   expect(container.querySelector("svg")).toBeNull();
+});
+
+test("o sinal de um líder que não voltou é o X; o de qualquer outro sem ícone próprio, o de parado", () => {
+  render(<>{["não voltou", "líder fechado", "sem relatório"].map((estado) => <Sinal key={estado} estado={estado} />)}</>);
+  expect([...document.querySelectorAll<HTMLElement>("[data-icone]")].map((e) => e.dataset.icone)).toEqual(["erro", "parado", "parado"]);
+});
+
+test("numa linha apertada só ficam o terminal, que separa dois líderes iguais, e \"fechado\": o sinal dele é o de quem está parado", () => {
+  const fica = (estado: string, terminal?: string) => {
+    const { container, unmount } = render(<UmaLinha estado={estado} modelo="Claude" terminal={terminal}>loja</UmaLinha>);
+    const ficou = container.querySelector(".uma-linha")!.hasAttribute("data-fica");
+    unmount();
+    return ficou;
+  };
+  expect([fica("líder fechado"), fica("parado", "cto-loja-2"), fica("não voltou"), fica("voltando…"), fica("parado")]).toEqual([true, true, false, false, false]);
+  // "espera você" fica sempre: com o terminal também, não sobraria nada para o nome do projeto.
+  expect(fica("esperando você", "cto-loja-2")).toBe(false);
 });
 
 /** Uma animação no ar, até `acabar` ou `interromper`, como ao sair da vista no meio. */

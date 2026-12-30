@@ -77,8 +77,8 @@ export function estadoDoLider(t: Time, ctx: ContextoTarefa): string {
   return vivo === "esperando você" ? vivo : ctx.semAgente?.get(t.lider.address) ?? vivo;
 }
 
-/** Nada sem líder, ou enquanto ele não tem o agente. shortcut: os três líderes do Herdr abrem no Claude; ler do terminal quando um puder abrir noutro agente. */
-export const modeloDoLider = ({ lider }: Time, ctx: ContextoTarefa) => (lider && !ctx.semAgente?.has(lider.address) ? nomeDoModelo("claude", ctx.uso) : undefined);
+/** Nada sem líder, enquanto ele não tem o agente, ou se não se sabe qual é. */
+export const modeloDoLider = ({ lider }: Time, ctx: ContextoTarefa) => (lider?.agente && !ctx.semAgente?.has(lider.address) ? nomeDoModelo(lider.agente, ctx.uso) : undefined);
 
 /** O estado de um time inteiro, no menu, em Times e no Mapa. O pedido que ficou para depois não conta. */
 export function estadoDoTime({ time: t, linhas }: GrupoDaLista, ctx: ContextoTarefa): string {

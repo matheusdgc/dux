@@ -152,10 +152,13 @@ export function useAbrirLider(): AbrirLider {
   return abrir;
 }
 
-/** Os times da organização da tela, com os que estão montados e sem líder: a lista de Times e a árvore do menu. */
-export function useTimesDaTela(): Time[] | null {
+/** Os times da organização da tela e os de todas (`todos`), com os que estão montados e sem líder: a lista de Times e a árvore do menu. */
+export function useTimesDaTela(): { times: Time[] | null; todos: Time[] | null } {
   const { terminais, tirados, pastas, orgs } = useDux();
   const { equipes } = useAbrirLider();
-  const times = useTodosTimes();
-  return useMemo(() => times && comSemLider(times, semLider(equipes, terminais ?? [], tirados, pastas)).filter((t) => pastaNaTela(t.pasta, orgs)), [times, equipes, terminais, tirados, pastas, orgs]);
+  const lidos = useTodosTimes();
+  return useMemo(() => {
+    const todos = lidos && comSemLider(lidos, semLider(equipes, terminais ?? [], tirados, pastas));
+    return { times: todos && todos.filter((t) => pastaNaTela(t.pasta, orgs)), todos };
+  }, [lidos, equipes, terminais, tirados, pastas, orgs]);
 }

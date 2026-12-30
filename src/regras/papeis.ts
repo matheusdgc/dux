@@ -21,13 +21,13 @@ export const papeisDe = (runs: Run[], all: Terminal[]): PapelDoCartao[] =>
     return run.roles.map((papel) => ({ role: papel.role, phase: papel.phase, papel, run, vivo: vivos[papel.role] }));
   });
 
-/** Um papel que está em mais de um run aparece uma vez: onde espera a pessoa; senão, onde trabalha; senão, no mais novo. `papeis`: os de `papeisDe`. */
-export const umPorPapel = (papeis: PapelDoCartao[], all: Terminal[], ctx: ContextoTarefa): PapelDoCartao[] =>
+/** Um papel que está em mais de um run aparece uma vez: onde espera a pessoa; senão, onde trabalha, onde ficou para depois (`ficou`) ou no mais novo. `papeis`: os de `papeisDe`. */
+export const umPorPapel = (papeis: PapelDoCartao[], all: Terminal[], ctx: ContextoTarefa, ficou: (p: PapelDoCartao) => boolean = () => false): PapelDoCartao[] =>
   [...new Set(papeis.map((p) => p.role))].map((role) => {
     const dele = papeis.filter((p) => p.role === role);
     if (dele.length === 1) return dele[0];
     const cores = dele.map((p) => faseDoPapel(p, all, ctx)[0]);
-    return dele[cores.indexOf("espera")] ?? dele[cores.indexOf("roda")] ?? dele[0];
+    return dele.find((p, i) => cores[i] === "espera" && !ficou(p)) ?? dele[cores.indexOf("roda")] ?? dele[cores.indexOf("espera")] ?? dele[0];
   });
 
 /** A cor do traço de um papel e o estado dele por escrito. */

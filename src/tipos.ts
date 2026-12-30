@@ -23,6 +23,8 @@ export interface Terminal {
   rows: number | null;
   /** Vivo mas sem programa: o hc espera poder abrir outro no lugar. */
   lost: boolean;
+  /** O agente que roda nele ("claude"), com o nome que o modelo tem em Limites; `null` se não se sabe. */
+  agente: string | null;
 }
 
 /** Espelho de `dados::estado::EstadoDux`, o que o Dux guarda entre uma abertura e outra. */

@@ -5,7 +5,7 @@ import { destino, duasOrganizacoes, entregou, mensagem, papel, pedido, run, term
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
 import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
-import { INICIAL, normalizar, type Aparencia } from "../regras/aparencia";
+import { INICIAL, MAXIMO_DE_RAMOS, normalizar, type Aparencia } from "../regras/aparencia";
 import * as regras from "../regras/times";
 import type { PedidoDaCentral, Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
@@ -152,7 +152,7 @@ const loja = { terminais: [cto, front()], runs: [pronta, doLogin] };
 
 /** A loja inteira, na ordem da tela. */
 const INTEIRA = ["loja, CTO, Claude, 1 retorno novo, parado", "Arrumar o login, esperando você", "Back, entregou", "Front espera você, Claude", "Trocar a vitrine, entregue", "Back, entregou"];
-const LOJA = "c:/projetos/loja|CTO|0", nomesNaArvore = () => times().map((linha) => linha!.split(",")[0].replace(" espera você", ""));
+const LOJA = "c:/projetos/loja|CTO|cto-loja", nomesNaArvore = () => times().map((linha) => linha!.split(",")[0].replace(" espera você", ""));
 
 test("a árvore vem aberta até os papéis, com o modelo de quem está aberto e quem espera a pessoa por escrito", async () => {
   await montar(loja);
@@ -184,6 +184,20 @@ test("o que a pessoa fecha, pelo teclado, continua fechado quando o Dux abre de 
   expect(nomesNaArvore()).toEqual(["loja", "padaria", "Forno novo", "Back", "Front"]);
   await clicar("Tarefas: loja (CTO)");
   expect(nomesNaArvore().slice(0, 4)).toEqual(["loja", "Arrumar o login", "Trocar a vitrine", "Back"]);
+});
+
+test("passando do teto, saem primeiro os ramos que não existem mais; sem o Herdr, não se sabe quais, e sai o mais velho", async () => {
+  const VITRINE = "c:/projetos/loja|vitrine", PADARIA = "c:/projetos/padaria|CMO|cmo-padaria", mortos = Array.from({ length: MAXIMO_DE_RAMOS - 2 }, (_, i) => `morto${i}`);
+  // A Padaria é da outra organização: não está na tela, e existe.
+  const cena = { ...loja, terminais: [...loja.terminais, cmo], organizacoes: duasOrganizacoes("pessoal"), aparencia: { ramosFechados: [VITRINE, PADARIA, ...mortos] } };
+  const nucleo = await montar(cena);
+  await clicar("Tarefas: loja (CTO)");
+  expect(salvas(nucleo)[0].ramosFechados).toEqual([...mortos.slice(1), VITRINE, PADARIA, LOJA]);
+  cleanup();
+  const parado = await montar(cena);
+  await parado.emitir("conexao", { ok: false, erro: null });
+  await clicar("Tarefas: loja (CTO)");
+  expect(salvas(parado)[0].ramosFechados).toEqual([PADARIA, ...mortos, LOJA]);
 });
 
 test("a tarefa leva à linha, e o papel ao terminal ou, sem ele, à linha", async () => {
@@ -436,6 +450,15 @@ test("o que chega não abre nem fecha um ramo, não troca ninguém de lugar e n�
   await emitir("tarefas", { runs: [], lido_em: SEG });
   await emitir("terminais", [cmo]);
   expect(document.activeElement).toBe(botao(/^padaria/).closest("li"));
+});
+
+test("a pergunta de um líder não põe linha nenhuma na árvore: a dele diz que espera e abre o terminal", async () => {
+  const { emitir } = await montar({ terminais: [cto, cmo], runs: [doLogin, pronta] });
+  const antes = nomesNaArvore();
+  await emitir("terminais", [{ ...cto, status: "blocked", status_msg: "answer: Pode? (Sim · Não)", status_ms: AGORA, turn: 2 }, cmo]);
+  expect([botao(/^Esperando você/).textContent, nomesNaArvore()]).toEqual(["Esperando você1, 1 pedido", antes]);
+  await clicar(/^loja, CTO espera você/);
+  expect(abas().slice(-1)).toEqual(["Terminal: CTO, cto-loja"]);
 });
 
 test("o foco de um time que sumiu vai para o time vizinho, e não para uma tarefa dobrada dentro dele", async () => {

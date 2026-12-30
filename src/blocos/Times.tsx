@@ -87,7 +87,7 @@ export function LinhaDoPapel({ papel: { nome, estado, modelo, terminal }, verTar
   const { abrirBloco } = useArranjo();
   return (
     <li>
-      <button type="button" data-item title={`${[nome, modelo].filter(Boolean).join(", ")}: ${terminal ? "abrir terminal" : "ver a tarefa"}`} onClick={terminal ? () => abrirBloco("terminal", alvoDe(terminal)) : verTarefa}>
+      <button type="button" data-item data-linha title={`${[nome, modelo].filter(Boolean).join(", ")}: ${terminal ? "abrir terminal" : "ver a tarefa"}`} onClick={terminal ? () => abrirBloco("terminal", alvoDe(terminal)) : verTarefa}>
         <UmaLinha estado={estado} modelo={modelo}><span className="texto">{nome}</span></UmaLinha>
       </button>
     </li>
@@ -105,7 +105,7 @@ function LinhaDaLista({ linha, atual, solta, vista, escolher }: { linha: Linha; 
   return (
     // O foco de uma linha que sumiu vem para a vizinha, e não para o botão dela.
     <li className="linha-do-time" data-chave={chave} data-pedidos={pedidos.map((i) => i.chave).join("\n")} data-estado={estado.toLowerCase()} tabIndex={-1}>
-      <button type="button" aria-current={atual || undefined} onClick={() => escolher(chave)}>
+      <button type="button" data-linha aria-current={atual || undefined} onClick={() => escolher(chave)}>
         <span className="lugar-do-icone"><IconeDoEstado estado={estado} /></span>
         <b>{nomeDaLinha(linha, solta)}</b>{" "}
         {em !== null && <span className="menor hora">{ha(agora - em)}</span>}{" "}
@@ -178,7 +178,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
   const [abriu, setAbriu] = useState(false);
   const separado = useNoArranjo(containerApi, (api) => !!api.getPanel("esperando"));
   const { novoLider } = useArranjo();
-  const lista = useTimesDaTela();
+  const { times: lista } = useTimesDaTela();
   const faltam = ausentes.filter((p) => !(norm(p) in tirados) && pastaNaTela(p, orgs));
   const cortou = !!runs && listaCortada(runs);
   const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false);

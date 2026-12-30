@@ -3,7 +3,7 @@ import { ROLE } from "../src/regras/painel";
 
 export const terminal = (t: Partial<Terminal> = {}): Terminal => ({
   address: "t1", name: null, template: null, state: "live", status: null, status_msg: null, status_kind: null, status_ms: null,
-  turn: 1, cwd: "C:/projetos/loja", labels: {}, parent: null, created_ms: 1, cols: 80, rows: 24, lost: false, ...t,
+  turn: 1, cwd: "C:/projetos/loja", labels: {}, parent: null, created_ms: 1, cols: 80, rows: 24, lost: false, agente: "claude", ...t,
 });
 
 export const papel = (role: string, p: Partial<Papel> = {}): Papel => ({

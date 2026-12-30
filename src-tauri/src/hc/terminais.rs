@@ -39,6 +39,8 @@ pub struct Terminal {
     pub rows: Option<u16>,
     /// Vivo mas sem programa: o hc espera poder abrir outro shell nele, e recusa o attach até lá.
     pub lost: bool,
+    /// O agente que roda nele: ver `agente_de`.
+    pub agente: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -87,9 +89,33 @@ pub(super) fn ler_terminal(r: &Value) -> Option<Terminal> {
         cols: tamanho("cols"),
         rows: tamanho("rows"),
         lost: r["state"] == "live" && r["reason"].is_string(),
+        // Quem voltou com o núcleo tem no registro um shell vazio: o agente é o que roda agora na frente dele.
+        agente: agente_de(&r["foreground"]).or_else(|| agente_de(r)),
     };
     t.por_status(r);
     Some(t)
+}
+
+/// Os programas que só rodam o próprio modelo, e o nome dele em Limites. Na tela, um palpite não é um modelo: os outros
+/// ficam sem, e o `opencode`, que roda qualquer um, também.
+const AGENTES: [(&str, &str); 3] = [
+    ("claude", "claude"),
+    ("codex", "codex"),
+    ("agy", "antigravity"),
+];
+
+/// O agente de um `argv`: o programa ou, de um `sh -c`, a primeira palavra do comando. Só o nome vai para a tela: o resto
+/// traz a mensagem da pessoa.
+fn agente_de(programa: &Value) -> Option<String> {
+    let argv = |i: usize| programa["argv"][i].as_str();
+    let do_shell = argv(2).filter(|_| argv(1) == Some("-c"));
+    let do_shell = do_shell.and_then(|c| c.split_whitespace().find(|p| !p.contains('=')));
+    [argv(0), do_shell].into_iter().flatten().find_map(|p| {
+        let arquivo = p.trim_matches('"').rsplit(['/', '\\']).next()?;
+        let nome = arquivo.split('.').next()?.to_lowercase();
+        let (_, modelo) = AGENTES.iter().find(|(programa, _)| *programa == nome)?;
+        Some((*modelo).to_owned())
+    })
 }
 
 fn ler_rotulos(r: &Value) -> BTreeMap<String, String> {
@@ -163,6 +189,8 @@ impl Terminais {
             ("turn", Some(t)) => t.turn = dados["turn"].as_u64().unwrap_or(t.turn),
             ("finished", Some(t)) => (t.state, t.lost) = ("finished".into(), false),
             ("lost", Some(t)) => t.lost = true,
+            // Um comando que o agente roda passa na frente dele: o agente continua lá.
+            ("foreground", Some(t)) => t.agente = agente_de(dados).or(t.agente.take()),
             ("labels", Some(t)) => t.labels = ler_rotulos(&dados["labels"]),
             ("size", Some(t)) => {
                 let lado = |campo: &str| dados[campo].as_u64().and_then(|n| n.try_into().ok());
@@ -398,6 +426,68 @@ mod tests {
             Aplicado::Mudou
         );
         assert_eq!(terminais.lista()[0].status_ms, Some(20));
+    }
+
+    #[test]
+    fn agente_pelo_programa() {
+        let lider = r#"claude --settings "$APPDATA/x.json" "$1""#;
+        let casos = [
+            (json!(["claude"]), Some("claude")),
+            (json!(["C:\\bin\\claude.EXE", "--continue"]), Some("claude")),
+            // Como o Dux abre um líder: a mensagem da pessoa vem depois, e não conta.
+            (
+                json!(["C:/Git/bin/sh.exe", "-c", lider, "claude", "codex"]),
+                Some("claude"),
+            ),
+            (
+                json!(["sh", "-c", "A=1 B=2 codex -m x \"$1\"", "claude", "oi"]),
+                Some("codex"),
+            ),
+            (json!(["codex", "-c", "model=x"]), Some("codex")),
+            (
+                json!(["agy", "--mode", "accept-edits"]),
+                Some("antigravity"),
+            ),
+            // Quem não se conhece não tem modelo: nem um shell, nem um agente que roda o modelo de outro.
+            (json!(["sh", "-c", "outro \"$1\"", "claude", "oi"]), None),
+            (json!(["bash", "-i"]), None),
+            (json!(["opencode", "--standalone"]), None),
+            (json!([]), None),
+            (Value::Null, None),
+        ];
+        for (argv, agente) in casos {
+            let mut r = registro("t1", "cto-loja");
+            r["argv"] = argv.clone();
+            let t = Terminais::da_foto(&foto(10, &[r])).lista().remove(0);
+            assert_eq!(t.agente.as_deref(), agente, "{argv}");
+        }
+    }
+
+    #[test]
+    fn agente_de_quem_voltou() {
+        let na_frente = |argv: Value| json!({"argv": argv, "name": "x.exe", "pid": 7});
+        let mut r = registro("t1", "cto-loja");
+        r["argv"] = json!(["bash", "-i"]);
+        let mut terminais = Terminais::da_foto(&foto(10, &[r.clone()]));
+        let agente = |t: &Terminais| t.lista()[0].agente.clone();
+        assert_eq!(agente(&terminais), None);
+        let claude = na_frente(json!(["C:\\bin\\claude.exe", "--continue"]));
+        let aviso = evento(11, "foreground", claude.clone());
+        assert_eq!(terminais.aplicar(&aviso), Aplicado::Mudou);
+        assert_eq!(agente(&terminais).as_deref(), Some("claude"));
+        // Um comando que o agente roda passa na frente dele, que continua lá.
+        let comando = evento(12, "foreground", na_frente(json!(["node", "teste.js"])));
+        assert_eq!(terminais.aplicar(&comando), Aplicado::Igual);
+        assert_eq!(
+            terminais.aplicar(&evento(13, "foreground", Value::Null)),
+            Aplicado::Igual
+        );
+        assert_eq!(agente(&terminais).as_deref(), Some("claude"));
+        r["foreground"] = claude;
+        assert_eq!(
+            agente(&Terminais::da_foto(&foto(14, &[r]))).as_deref(),
+            Some("claude")
+        );
     }
 
     #[test]

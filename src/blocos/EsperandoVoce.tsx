@@ -213,30 +213,41 @@ const AVISOS = ["scroll", "resize", "toggle", "pointerdown"];
  * quadro que o mostrou assim até a hora em que o clique foi feito: numa página travada, ele só é visto depois. Quem
  * recusa é a medida feita no próprio clique; os avisos só acertam desde quando. Os botões não são desligados, para o
  * foco ficar, e o teclado (`detail` 0) segue o foco, não o lugar.
+ *
+ * Uma linha que leva a outro lugar (`data-linha`) só não pode ter acabado de sair do dela por um dado novo: rolar a lista
+ * não conta, porque quem a moveu foi a pessoa. O segundo clique de um duplo não faz nada: o primeiro já mudou a lista.
  */
 export function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
-  const medir = useRef(() => {});
+  const medir = useRef((_rolou?: boolean) => {});
   const parado = useRef(new WeakMap<Element, { como: string; desde: number }>());
   const [recusa, setRecusa] = useState<{ embaixo: boolean }>();
   useEffect(() => {
     const bloco = raiz.current!;
     const tamanhos = new ResizeObserver(() => medir.current());
-    medir.current = () => {
+    const conferir = (b: Element, como: string, rolou?: boolean) => {
+      const antes = parado.current.get(b);
+      if (antes?.como === como) return;
+      if (antes && rolou) return void (antes.como = como);
+      const novo = { como, desde: Infinity };
+      parado.current.set(b, novo);
+      // O segundo quadro prova que o primeiro foi pintado. Outra mudança troca o `novo`, e este não vale mais nada.
+      // `performance.now`: a origem de `timeStamp`, e o relógio do Windows pode ser acertado para trás.
+      requestAnimationFrame(() => requestAnimationFrame(() => { novo.desde = performance.now(); }));
+    };
+    medir.current = (rolou) => {
       const tela = [bloco.clientWidth, bloco.clientHeight, window.screenX, window.screenY];
       bloco.querySelectorAll<HTMLElement>("[data-escreve]").forEach((b, i) => {
         const cartao = b.closest<HTMLElement>("[data-pedido]") ?? b;
         const { left, top, width, height } = b.getBoundingClientRect();
         const aVista = PONTOS.map(([x, y]) => +b.contains(document.elementFromPoint(left + x * width, top + y * height)));
-        const como = [cartao.dataset.pedido, b.textContent, i, left, top, width, height, ...tela, ...aVista].join(" ");
-        if (parado.current.get(b)?.como !== como) {
-          const novo = { como, desde: Infinity };
-          parado.current.set(b, novo);
-          // O segundo quadro prova que o primeiro foi pintado. Outra mudança troca o `novo`, e este não vale mais nada.
-          // `performance.now`: a origem de `timeStamp`, e o relógio do Windows pode ser acertado para trás.
-          requestAnimationFrame(() => requestAnimationFrame(() => { novo.desde = performance.now(); }));
-        }
+        conferir(b, [cartao.dataset.pedido, b.textContent, i, left, top, width, height, ...tela, ...aVista].join(" "));
         tamanhos.observe(b);
         tamanhos.observe(cartao);
+      });
+      // Podem ser centenas no menu: só o lugar.
+      bloco.querySelectorAll("[data-linha]").forEach((b) => {
+        const { left, top } = b.getBoundingClientRect();
+        conferir(b, [left, top, ...tela].join(" "), rolou);
       });
     };
     medir.current();
@@ -248,7 +259,7 @@ export function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
     vigia.observe(document.documentElement, { attributes: true });
     const avisado = ({ type, target }: Event) => {
       // Os terminais rolam sem parar, e não mexem aqui.
-      if (type !== "scroll" || (target as Node).contains(bloco) || bloco.contains(target as Node)) medir.current();
+      if (type !== "scroll" || (target as Node).contains(bloco) || bloco.contains(target as Node)) medir.current(type === "scroll");
     };
     for (const aviso of AVISOS) window.addEventListener(aviso, avisado, true);
     // A janela não avisa que mudou de lugar: mede quando o mouse volta.
@@ -261,12 +272,16 @@ export function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
       medir.current();
     };
     bloco.addEventListener("pointerover", entrou);
+    // O segundo de um clique duplo também levaria o foco.
+    const apertou = (e: globalThis.MouseEvent) => { if (e.detail > 1 && (e.target as Element).closest("[data-linha]")) e.preventDefault(); };
+    bloco.addEventListener("mousedown", apertou);
     return () => {
       vigia.disconnect();
       tamanhos.disconnect();
       for (const aviso of AVISOS) window.removeEventListener(aviso, avisado, true);
       bloco.removeEventListener("pointerenter", avisado);
       bloco.removeEventListener("pointerover", entrou);
+      bloco.removeEventListener("mousedown", apertou);
     };
   }, [raiz]);
   useEffect(() => {
@@ -275,7 +290,7 @@ export function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
     return () => clearTimeout(relogio);
   }, [recusa]);
   function aoClicar(e: MouseEvent) {
-    const botao = (e.target as Element).closest("[data-escreve]");
+    const botao = (e.target as Element).closest("[data-escreve], [data-linha]");
     // Num que já respondeu, "clique de novo" seria um convite a responder duas vezes.
     if (!botao || botao.ariaDisabled === "true") return;
     medir.current();
@@ -285,6 +300,7 @@ export function useCliqueCerto(raiz: RefObject<HTMLElement | null>) {
     e.stopPropagation();
     // O de enviar ainda enviaria o formulário.
     e.preventDefault();
+    if (e.detail > 1 && botao.hasAttribute("data-linha")) return;
     // Do lado oposto ao do clique, para não cobrir o botão que a pessoa vai clicar de novo.
     const { top, height } = raiz.current!.getBoundingClientRect();
     setRecusa({ embaixo: e.clientY < top + height / 2 });

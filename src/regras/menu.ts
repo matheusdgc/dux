@@ -2,7 +2,7 @@
 import type { Terminal } from "../tipos";
 import { nomeDoModelo, type ItemEspera } from "./espera";
 import { estadoDoLider, estadoDoTime, modeloDoLider, nomeDaLinha, paraDepoisNa, situacaoDaLinha, type GrupoDaLista, type Linha } from "./lista";
-import { norm, phases, roleLabel, runOrder } from "./painel";
+import { leaderStart, norm, phases, roleLabel, runOrder } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel } from "./papeis";
 import { estadoSemLider } from "./projetos";
 import type { ContextoTarefa } from "./tarefas";
@@ -24,7 +24,7 @@ export interface NoDoTime {
   nome: string;
   /** Só com outro time de mesmo nome, como no Mapa. */
   terminal?: string;
-  /** O mesmo com o líder aberto, fechado e de volta. A `chave` do time tem o endereço dele, e muda. */
+  /** Ver `ramosDosTimes`. */
   ramo: string;
   /** O do time inteiro, para quando as tarefas dele não estão à vista. */
   estado: string;
@@ -50,7 +50,7 @@ export function papeisDaLinha(linha: Linha, adiados: ItemEspera[], all: Terminal
   const { cartao } = linha, ficou = paraDepoisNa(linha, adiados);
   if (!cartao) return [];
   // Os runs vêm do mais novo ao mais velho, e essa ordem muda sozinha.
-  const papeis = umPorPapel(papeisDe(cartao.runs, all), all, ctx).sort((a, b) => alfabetica(roleLabel(a.papel), roleLabel(b.papel)));
+  const papeis = umPorPapel(papeisDe(cartao.runs, all), all, ctx, ficou).sort((a, b) => alfabetica(roleLabel(a.papel), roleLabel(b.papel)));
   return phases(papeis, [], runOrder(cartao.runs[0])).flatMap(([, daEtapa]) => daEtapa).map((p) => {
     const [cor, estado] = faseDoPapel(p, all, ctx), terminal = p.vivo && all.find((t) => t.address === p.vivo!.address);
     // Chamado de novo, o registro ainda é o da rodada anterior.
@@ -63,22 +63,40 @@ export function papeisDaLinha(linha: Linha, adiados: ItemEspera[], all: Terminal
 export const terminalQueSepara = (time: Time, grupos: GrupoDaLista[]) =>
   time.lider && grupos.some((g) => g.time !== time && g.time.nome === time.nome) ? time.lider.name ?? time.lider.address : undefined;
 
-/** Em ordem alfabética, e não na de Times, que muda quando alguém passa a esperar; os sem líder, no fim. A busca vale mais que o Foco. */
+/** O nome do terminal do líder, também do que fechou: o da tarefa mais nova que ele delegou. Numa vaga, o que o próximo vai ter. */
+function nomeDoLider({ lider, cartoes, vistas, vaga }: Time): string {
+  if (lider) return lider.name ?? "";
+  const [novo] = [...cartoes, ...vistas].flatMap((c) => c.runs).filter((r) => r.cto?.name).sort((a, b) => b.mtime - a.mtime);
+  // shortcut: numa frente dentro de outro projeto, o nome é o da pasta dela, e não o do projeto; `alvoDoTime`, se perder o foco ao abrir incomodar.
+  return novo?.cto?.name ?? (vaga ? leaderStart(vaga.tipo, vaga.pasta, "", vaga.frente).stem : "");
+}
+
+/**
+ * A chave de cada time na árvore, que a pessoa pode ter fechado: a mesma com o líder aberto, fechado e de volta, e nunca a
+ * de outro líder igual. A `chave` do time tem o endereço dele, e muda. A posição só separa os sem nome ou de mesmo nome.
+ */
+export function ramosDosTimes(times: Time[]): Map<Time, string> {
+  const iguais = new Map<string, number>();
+  return new Map([...times].sort((a, b) => alfabetica(a.chave, b.chave)).map((time) => {
+    const ramo = [norm(time.pasta), tipoDoLider(time), nomeDoLider(time)].join("|"), n = iguais.get(ramo) ?? 0;
+    iguais.set(ramo, n + 1);
+    return [time, n ? `${ramo}|${n}` : ramo];
+  }));
+}
+
+/** Só as tarefas: a pergunta do próprio líder está na linha dele. Em ordem alfabética, e não na de Times, que muda quando alguém passa a esperar; os sem líder, no fim. A busca vale mais que o Foco. */
 export function arvore(grupos: GrupoDaLista[], adiados: ItemEspera[], all: Terminal[], ctx: ContextoTarefa, { busca, foco }: { busca: string; foco: boolean }): NoDoTime[] {
   const noFim = (t: Time) => +(!t.lider && estadoSemLider(t) === "sem líder");
-  const procura = busca.trim(), iguais = new Map<string, number>();
+  const procura = busca.trim(), ramos = ramosDosTimes(grupos.map((g) => g.time));
   return grupos.map(({ time, linhas }) => {
     const { nome } = time, terminal = terminalQueSepara(time, grupos);
     return { time, linhas, terminal, nome: terminal ? `${nome}, ${terminal}` : nome };
   }).sort((a, b) => noFim(a.time) - noFim(b.time) || alfabetica(a.nome, b.nome) || alfabetica(a.time.chave, b.time.chave)).flatMap(({ time, linhas, nome, terminal }) => {
-    // Contados antes de o Foco e a busca tirarem alguém.
-    const igual = `${norm(time.pasta)}|${tipoDoLider(time)}`, n = iguais.get(igual) ?? 0;
-    iguais.set(igual, n + 1);
     const estado = estadoDoTime({ time, linhas }, ctx), novos = time.cartoes.flatMap((c) => c.retornos).filter((r) => r.novo).length;
     if (!procura && foco && !novos && ["parado", "líder fechado", "sem líder"].includes(estado)) return [];
-    const inteiro = achaTime(time, procura), achadas = linhas.filter((l) => inteiro || tem(nomeDaLinha(l), procura));
+    const inteiro = achaTime(time, procura), achadas = linhas.filter((l) => l.cartao && (inteiro || tem(nomeDaLinha(l), procura)));
     if (!inteiro && !achadas.length) return [];
-    return [{ time, nome, ...(terminal && { terminal }), ramo: `${igual}|${n}`, estado, doLider: estadoDoLider(time, ctx), modelo: modeloDoLider(time, ctx), novos, tarefas: achadas
+    return [{ time, nome, ...(terminal && { terminal }), ramo: ramos.get(time)!, estado, doLider: estadoDoLider(time, ctx), modelo: modeloDoLider(time, ctx), novos, tarefas: achadas
       .map((linha) => ({ linha, estado: situacaoDaLinha(linha, adiados, all, ctx).estado.toLowerCase(), papeis: papeisDaLinha(linha, adiados, all, ctx) }))
       .sort((a, b) => alfabetica(nomeDaLinha(a.linha), nomeDaLinha(b.linha)) || alfabetica(a.linha.chave, b.linha.chave)) }];
   });

@@ -42,8 +42,12 @@ export const INICIAL: Aparencia = {
   cor: "#fd5d01", nomeDaLetra: "", mapaParados: true, mapaModelos: true, menuFoco: false, menuRecolhido: false, menuFechados: [], ramosFechados: [],
 };
 
-/** As tarefas acabam e as chaves delas ficam: passando disto, saem as mais velhas. */
+/** As tarefas acabam e as chaves delas ficam: passando disto, saem as mais velhas, e antes as que não existem mais. */
 export const MAXIMO_DE_RAMOS = 200;
+
+/** Com mais um fechado. `existem`: só do que já se leu; vazio, ninguém sai por não existir. */
+export const comRamo = (fechados: string[], ramo: string, existem: Set<string>) =>
+  [...fechados.filter((r) => !existem.has(r)), ...fechados.filter((r) => existem.has(r)), ramo].slice(-MAXIMO_DE_RAMOS);
 
 export const MAXIMO_DO_NOME = 100;
 

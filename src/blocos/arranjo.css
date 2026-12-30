@@ -276,7 +276,11 @@
   white-space: nowrap;
 }
 
-/* "espera você" vem logo depois do nome. */
+/* "espera você" vem logo depois do nome. Perto dele: ao lado de uma contagem, cada ponto a mais cortaria o nome. */
+.arvore .quem-e {
+  column-gap: calc(var(--e1) / 2);
+}
+
 .arvore .quem-e > .texto {
   flex: 0 1 auto;
 }
