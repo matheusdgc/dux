@@ -52,7 +52,7 @@ Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a úl
 
 ## Feito em Tauri e Rust, para ser leve
 
-O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **8 MB** (medido na 0.5.1).
+O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **9 MB** (medido na 0.6.0).
 
 | Parte | Tecnologia | O que faz |
 |---|---|---|
