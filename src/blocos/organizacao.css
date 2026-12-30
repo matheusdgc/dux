@@ -1,0 +1,151 @@
+/* A troca de organização: uma linha do menu, e a caixa que ela abre. A cor é só um ponto ao lado do nome. */
+.troca {
+  flex: none;
+  margin: 0 var(--e1) var(--e1);
+}
+
+.troca > button {
+  anchor-name: --troca;
+}
+
+.lateral .troca > button[data-item] {
+  color: var(--tinta);
+}
+
+/* O nome inteiro está no `title` e na caixa. */
+.lateral .troca > button > .texto {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.troca > button > .icone {
+  color: var(--tinta-2);
+  height: var(--t-detalhe);
+  transform: rotate(90deg);
+  width: var(--t-detalhe);
+}
+
+.troca small {
+  color: var(--tinta-2);
+  flex: none;
+  font-size: var(--t-detalhe);
+}
+
+.ponto {
+  border-radius: 50%;
+  box-sizing: border-box;
+  flex: none;
+  height: 8px;
+  width: 8px;
+}
+
+/* Todas não tem cor. */
+.ponto:not([style*="--projeto"]) {
+  border: var(--traco) solid var(--borda);
+}
+
+/* Sem o nome ao lado, é ele que mostra o botão: no claro, só a cor tem pouco contraste. */
+.lateral[data-faixa] .troca > button > .ponto[style*="--projeto"] {
+  outline: var(--traco) solid var(--borda);
+}
+
+/* Embaixo do botão, para a direita dele. O que não couber rola. */
+#menu-organizacoes {
+  background: var(--fundo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
+  box-sizing: border-box;
+  color: var(--tinta);
+  inset: auto;
+  margin: calc(var(--e1) / 2) var(--e1) 0 0;
+  max-height: calc(100% - var(--e1));
+  max-width: calc(100% - var(--e1));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--e1);
+  position-anchor: --troca;
+  position-area: bottom span-right;
+  width: calc(20rem * var(--tamanho));
+}
+
+/* Quem recebe o foco é a caixa inteira, quando some o botão que o tinha: o anel fica por dentro. */
+#menu-organizacoes:focus-visible {
+  outline-offset: calc(-1 * var(--anel));
+}
+
+#menu-organizacoes ul + ul {
+  border-top: var(--traco) solid var(--linha);
+  margin-top: var(--e1);
+  padding-top: var(--e1);
+}
+
+#menu-organizacoes li > button {
+  border-color: transparent;
+  gap: var(--e1);
+  padding-inline: var(--e1);
+  width: 100%;
+}
+
+#menu-organizacoes .nome {
+  flex: 1;
+  min-width: 0;
+}
+
+#menu-organizacoes h2:not(.so-leitor) {
+  font-size: var(--t-menu);
+  font-weight: var(--peso-forte);
+  padding: calc(var(--e1) / 2) var(--e1) var(--e1);
+}
+
+#menu-organizacoes form,
+#menu-organizacoes .botoes {
+  padding: 0 var(--e1) var(--e1);
+}
+
+#menu-organizacoes form p,
+#menu-organizacoes form .botoes {
+  padding: 0;
+}
+
+#menu-organizacoes > .botoes {
+  margin-top: var(--e1);
+}
+
+#menu-organizacoes .escrito {
+  margin-bottom: 0;
+}
+
+#menu-organizacoes .escrito > input {
+  width: 100%;
+}
+
+#menu-organizacoes form > .menor {
+  margin-block: var(--e1) var(--e2);
+}
+
+/* Junto do campo de que ele fala. */
+#menu-organizacoes [role="alert"]:not(:empty) {
+  color: var(--ruim);
+  margin: calc(var(--e1) / 2) 0 0;
+}
+
+#menu-organizacoes .ajuste {
+  margin-block: var(--e2);
+}
+
+#menu-organizacoes .opcoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(5.5rem * var(--tamanho)), 1fr));
+}
+
+#menu-organizacoes .apagar {
+  border-top: var(--traco) solid var(--linha);
+  margin-top: var(--e2);
+  padding-top: var(--e1);
+}
+
+#menu-organizacoes .apagar > button {
+  margin-inline-start: calc(-1 * var(--e1));
+}

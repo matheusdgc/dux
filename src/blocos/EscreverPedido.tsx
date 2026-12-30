@@ -133,7 +133,7 @@ const certas = (para: string[]) => para.filter((marca) => /\|\d+$/.test(marca));
 
 /** `rascunho`: só o do primeiro momento em que o quadro aparece. Depois, quem manda é o que a pessoa escreveu. */
 export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) {
-  const { lideresDaTela: lideres, terminais, conexao, ctx, enviarPedido, salvarRascunho } = useDux();
+  const { lideres: abertos, lideresDaTela: lideres, terminais, conexao, ctx, enviarPedido, salvarRascunho } = useDux();
   const { novoLider } = useArranjo();
   useState(() => escritas.has(NOVO) || escritas.set(NOVO, { ...rascunho }));
   const { texto, para, enviando, naoGuardou } = useEscrita(NOVO);
@@ -161,17 +161,19 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
   const semAgente = ({ terminal }: (typeof lideres)[number]) => ctx.semAgente?.get(terminal.address);
   // A marca de um líder que ainda volta fica em `para`: o destino do rascunho vale de novo quando ele chega.
   const escolhidos = lideres.filter(({ terminal }) => para.includes(marcaDe(terminal))), marcados = escolhidos.filter((l) => !semAgente(l));
+  // A marca de quem está em outra organização também fica: ele não fechou.
+  const vivos = abertos.filter(({ terminal }) => para.includes(marcaDe(terminal))), deOutra = vivos.filter((l) => !escolhidos.includes(l));
   const semAgentes = lideres.flatMap((l) => semAgente(l) ?? []);
-  const repetido = (nome: string) => lideres.filter((l) => l.nome === nome).length > 1;
+  const repetido = (nome: string) => abertos.filter((l) => l.nome === nome).length > 1;
   const rotuloDe = ({ terminal, nome }: (typeof lideres)[number]) => (repetido(nome) ? `${nome}, ${terminal.name}` : nome);
   useEffect(() => {
-    for (const l of lideres) nomes.set(marcaDe(l.terminal), rotuloDe(l));
+    for (const l of abertos) nomes.set(marcaDe(l.terminal), rotuloDe(l));
   });
   const fora = (de: typeof lideres) => para.filter((marca) => !de.some((l) => marcaDe(l.terminal) === marca));
   const vazio = !texto.trim();
   const motivo = conexao?.ok === false ? `${SEM_CONEXAO}.`
     : !conexao || !terminais ? "Conectando ao Herdr…"
-    : !lideres.length ? "Nenhum líder aberto no Herdr."
+    : !lideres.length ? `Nenhum líder aberto ${abertos.length ? "nesta organização" : "no Herdr"}.`
     : semAgentes.length === lideres.length ? motivoSemAgente(semAgentes)
     : vazio && !marcados.length ? "Escreva o pedido e marque um líder."
     : !marcados.length ? "Marque pelo menos um líder."
@@ -179,14 +181,16 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
     : undefined;
 
   // Durante um envio, quem fecha pode já ter recebido; sem texto, "não vai receber" pareceria falar do que já saiu.
-  const semReceber = motivo || enviando ? [] : fora(escolhidos).flatMap((marca) => nomes.get(marca) ?? []);
+  const semReceber = motivo || enviando ? [] : fora(vivos).flatMap((marca) => nomes.get(marca) ?? []);
   const naoProntos = motivo || enviando ? [] : escolhidos.filter(semAgente).map(rotuloDe);
+  // Também com o Enviar preso por falta de outro marcado.
+  const deFora = vazio || enviando || !conexao?.ok ? [] : deOutra.map(rotuloDe);
   const juntos = (quais: string[]) => new Intl.ListFormat("pt-BR").format(quais);
 
   async function enviar(limpo: string) {
     await enviarPedido(limpo, marcados.map(destinoDe));
-    // Quem já tinha fechado, ou ainda voltava, não recebeu este, e não pode voltar marcado para o próximo. O que mudou durante o envio fica.
-    const semEste = fora(marcados);
+    // Quem já tinha fechado, ou ainda voltava, não recebeu este, e não pode voltar marcado para o próximo. O de outra organização fica, como o que mudou durante o envio.
+    const semEste = fora([...marcados, ...deOutra]);
     mudar({ texto: "", para: escritas.get(NOVO)!.para.filter((marca) => !semEste.includes(marca)) });
     guardar();
   }
@@ -204,8 +208,8 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
                     type="checkbox"
                     aria-disabled={!!semAgente({ terminal, nome })}
                     checked={marcados.some((l) => l.terminal === terminal)}
-                    // A partir dos escolhidos, e não de `para`: as marcas de quem já fechou saem.
-                    onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...escolhidos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
+                    // A partir dos vivos, e não de `para`: as marcas de quem já fechou saem.
+                    onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...vivos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
                   />
                   {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
                 </label>
@@ -218,6 +222,7 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
       <p role="status">
         {[
           semReceber.length > 0 && `${juntos(semReceber)} ${semReceber.length > 1 ? "fecharam e não vão" : "fechou e não vai"} receber.`,
+          deFora.length > 0 && `${juntos(deFora)} ${deFora.length > 1 ? "são de outra organização e não vão" : "é de outra organização e não vai"} receber.`,
           naoProntos.length > 0 && `${juntos(naoProntos)} ainda não ${naoProntos.length > 1 ? "estão prontos: só recebem se voltarem" : "está pronto: só recebe se voltar"} antes de você enviar.`,
         ].filter(Boolean).join(" ")}
       </p>

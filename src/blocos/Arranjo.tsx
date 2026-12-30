@@ -239,7 +239,7 @@ export function Arranjo({ salvo, aoMudar }: { salvo: unknown | null; aoMudar(arr
     api?.fromJSON(arranjoInicial());
   }
   /** De um botão do rodapé que some com o aviso dele. */
-  const focarOMenu = () => raiz.current?.querySelector<HTMLElement>("[popovertarget]")?.focus();
+  const focarOMenu = () => raiz.current?.querySelector<HTMLElement>("[popovertarget=menu-blocos]")?.focus();
   function desfazer() {
     api?.fromJSON(antes!);
     setAntes(undefined);

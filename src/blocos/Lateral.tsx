@@ -11,26 +11,16 @@ import { listaDeTimes, nomeDaLinha } from "../regras/lista";
 import { achaTime, arvore, tipoDoLider } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Amparo, Aviso, Botao, Estado, LetraDoProjeto, ULTIMO_ESTADO } from "./comum";
+import { Amparo, Aviso, Botao, Contagem, Estado, LetraDoProjeto, ULTIMO_ESTADO } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { Icone } from "./Icone";
 import { AbrirLider, Andamento } from "./NovoLider";
+import { temProjeto, TrocaDeOrganizacao } from "./Organizacao";
 import { alvoDe, BLOCOS, UNICOS } from "./registro";
 import { useIrALinha, useIrAoTime } from "./Times";
 
 /** Times usa as mesmas chaves nas linhas dele. */
 const noMenu = (chave: string) => `menu:${chave}`;
-
-/** O número à vista e, para leitores de tela, com o que ele conta. */
-function Contagem({ n, um, varios, espera }: { n: number; um: string; varios: string; espera?: boolean }) {
-  if (!n) return null;
-  return (
-    <>
-      <span className="conta" data-espera={espera} aria-hidden="true">{n}</span>
-      <span className="so-leitor">, {n} {n === 1 ? um : varios}</span>
-    </>
-  );
-}
 
 /** Um bloco no menu, marcado enquanto está à vista. */
 function Item({ bloco, aoClicar, children }: { bloco: (typeof UNICOS)[number]; aoClicar?(): void; children?: ReactNode }) {
@@ -82,7 +72,7 @@ function Ramo({ chave, seta, aberto, aoAbrir, item, children }: { chave: string;
 }
 
 function Itens({ faixa }: { faixa: boolean }) {
-  const { itens, adiados, runs, terminais, conexao, ctx, limites, erro, erroTarefas, agora, escolhida } = useDux();
+  const dux = useDux(), { itens, adiados, runs, terminais, conexao, ctx, limites, erro, erroTarefas, agora, escolhida, orgs } = dux;
   const { atual: { menuFoco, menuFechados }, mudar } = useAparencia();
   const { abrirBloco, novoLider } = useArranjo();
   const { equipes, motivo } = useAbrirLider();
@@ -123,6 +113,8 @@ function Itens({ faixa }: { faixa: boolean }) {
   const completo = useRef<HTMLButtonElement>(null);
   // Com `erro`, só abrir o Dux de novo resolve, e a tela já diz isso.
   const naoLeu = (bloco: string) => `Não deu para ler agora.${erro ? "" : ` Abra ${bloco} para tentar de novo.`}`;
+  // Com uma organização só, o menu é o de sempre.
+  const semProjeto = orgs.lista.length > 1 && orgs.na_tela !== null && !times?.length && !temProjeto(dux, orgs.na_tela);
   const presos = useId(), abrirNovo = <Botao nome="Novo líder" de="Times" quieto icone="mais" aoClicar={novoLider} />;
 
   return (
@@ -200,7 +192,7 @@ function Itens({ faixa }: { faixa: boolean }) {
               {conexao?.ok === false && terminais && <p>{ULTIMO_ESTADO}</p>}
               {motivo && nos.some((no) => no.time.vaga) && <p id={presos}>{motivo}</p>}
               <p aria-live="polite">{times && busca && !nos.length ? "Nada com esse nome." : ""}</p>
-              {times && !busca && !nos.length && (menuFoco
+              {times && !busca && !nos.length && (semProjeto ? <p>Nenhum projeto aqui ainda. Abra um líder no “+” ou mova um projeto em Times.</p> : menuFoco
                 // O botão some com o clique, e o foco vai para o que ele fez.
                 ? <p>Ninguém trabalhando agora. <Botao nome="Ver todos" de="times" aoClicar={() => { completo.current!.focus(); mudar({ menuFoco: false }); }} /></p>
                 : <p>Nenhum time ainda. Abra um líder no “+”.</p>)}
@@ -256,6 +248,7 @@ export function Lateral({ children }: { children: ReactNode }) {
         </h1>
         {!estreita && <button type="button" data-quieto data-so-icone aria-label={recolher} title={recolher} onClick={() => mudar({ menuRecolhido: !menuRecolhido })}><Icone nome="recolher" /></button>}
       </div>
+      <TrocaDeOrganizacao faixa={faixa} />
       <Amparo falhou={(erro, tentar) => <Aviso titulo="O menu falhou." erro={erro} tentar={tentar} />}><Itens faixa={faixa} /></Amparo>
       <ul className="rodape">
         <li>{children}</li>

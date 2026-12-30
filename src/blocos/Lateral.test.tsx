@@ -304,7 +304,7 @@ test("recolher deixa os ícones e as letras, com o nome de cada um, fica guardad
   expect(screen.getByRole("navigation", { name: "Menu" }).hasAttribute("data-faixa")).toBe(true);
   expect(menu().queryByRole("searchbox")).toBeNull();
   // Sem os títulos não haveria como abrir um grupo: na faixa, tudo aparece.
-  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Central", "Esperando você", "Times", "Mapa", "Novo líder", "loja (CTO), esperando você", "Limites", "Blocos", "Aparência"]);
+  expect(menu().getAllByRole("button").map((b) => b.title)).toEqual(["Abrir o menu", "Todas", "Central", "Esperando você", "Times", "Mapa", "Novo líder", "loja (CTO), esperando você", "Limites", "Blocos", "Aparência"]);
   await clicar("Limites");
   expect(abas()).toContain("Limites");
   await comTeclado("Abrir o menu");

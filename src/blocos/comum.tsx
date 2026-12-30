@@ -85,6 +85,18 @@ export function LetraDoProjeto({ pasta, nome }: { pasta: string; nome: string })
   return <span className="letra-do-projeto" style={{ background: `var(--projeto-${corDoProjeto(pasta, conhecidos)})` }} aria-hidden="true">{[...nome][0]?.toUpperCase()}</span>;
 }
 
+/** O número à vista e, para leitores de tela, com o que ele conta. `depois`: a palavra que quem vê lê ao lado dele. */
+export function Contagem({ n, um, varios, espera, depois }: { n: number; um: string; varios: string; espera?: boolean; depois?: string }) {
+  if (!n) return null;
+  return (
+    <>
+      <span className="conta" data-espera={espera} aria-hidden="true">{n}</span>
+      {depois && <small aria-hidden="true">{depois}</small>}
+      <span className="so-leitor">, {n} {n === 1 ? um : varios}</span>
+    </>
+  );
+}
+
 /** Ao lado do que chegou depois da última visita. */
 export const Novo = () => <><span className="novo">Novo</span>{" "}</>;
 
