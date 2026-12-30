@@ -367,3 +367,19 @@ export interface Pedidos {
   /** `para`: "endereço|created_ms" de cada líder. */
   rascunho: { texto: string; para: string[] };
 }
+
+/** Um grupo de projetos; a "pessoal" é a de quem não foi posto em nenhuma. */
+export interface Organizacao {
+  id: string;
+  nome: string;
+  cor: number;
+}
+
+/** O `dux://organizacoes`. */
+export interface Organizacoes {
+  lista: Organizacao[];
+  /** O `norm` da pasta → o id. */
+  projetos: Record<string, string>;
+  /** `null`: todas. */
+  na_tela: string | null;
+}
