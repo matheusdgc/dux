@@ -93,6 +93,11 @@
   order: 1;
 }
 
+/* Como a de um pedido: uma linha vazia ainda abriria espaço. */
+p.nao-voltou:empty {
+  position: absolute;
+}
+
 /* O estado sempre está escrito: a cor só reforça. */
 .estado {
   color: var(--tinta-2);
@@ -713,6 +718,19 @@
 .opcoes {
   gap: 0 var(--e1);
   margin-inline-start: calc(-1 * var(--e1));
+}
+
+/* Um líder e, se ele não voltou, o botão que o traz: os dois mudam de linha juntos. */
+.opcoes > div {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.opcoes > div > :not(label) {
+  margin-block: calc(var(--e1) / 2);
+  margin-inline-start: var(--e1);
 }
 
 .opcoes label {

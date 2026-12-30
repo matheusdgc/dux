@@ -4,7 +4,8 @@ import { useDux } from "../estado/useDux";
 import { destinoDe } from "../regras/pedidos";
 import { motivoSemAgente } from "../regras/volta";
 import type { Pedidos, Terminal } from "../tipos";
-import { Aviso, Botao, SEM_CONEXAO } from "./comum";
+import { useArranjo } from "./Arranjo";
+import { Aviso, Botao, SEM_CONEXAO, TrazerLider } from "./comum";
 
 /** O que está escrito num campo e o envio dele. */
 interface Escrita {
@@ -133,6 +134,7 @@ const certas = (para: string[]) => para.filter((marca) => /\|\d+$/.test(marca));
 /** `rascunho`: só o do primeiro momento em que o quadro aparece. Depois, quem manda é o que a pessoa escreveu. */
 export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) {
   const { lideres, terminais, conexao, ctx, enviarPedido, salvarRascunho } = useDux();
+  const { novoLider } = useArranjo();
   useState(() => escritas.has(NOVO) || escritas.set(NOVO, { ...rascunho }));
   const { texto, para, enviando, naoGuardou } = useEscrita(NOVO);
   const porGuardar = useRef(false);
@@ -196,16 +198,19 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
           <legend>Para</legend>
           <div className="opcoes">
             {lideres.map(({ terminal, nome }) => (
-              <label key={terminal.address}>
-                <input
-                  type="checkbox"
-                  aria-disabled={!!semAgente({ terminal, nome })}
-                  checked={marcados.some((l) => l.terminal === terminal)}
-                  // A partir dos marcados, e não de `para`: as marcas de quem já fechou, ou ainda volta, saem.
-                  onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...marcados.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
-                />
-                {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
-              </label>
+              <div key={terminal.address}>
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-disabled={!!semAgente({ terminal, nome })}
+                    checked={marcados.some((l) => l.terminal === terminal)}
+                    // A partir dos escolhidos, e não de `para`: as marcas de quem já fechou saem.
+                    onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...escolhidos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
+                  />
+                  {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
+                </label>
+                <TrazerLider lider={terminal} de={`${rotuloDe({ terminal, nome })}, novo pedido`} />
+              </div>
             ))}
           </div>
         </fieldset>
@@ -226,6 +231,7 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
         pronto="Pedido criado. O cartão dele mostra quando chegar."
         enviar={enviar}
       />
+      {conexao?.ok && terminais && !lideres.length && <Botao nome="Novo líder" de="Central" aoClicar={novoLider} />}
       {naoGuardou && <Aviso titulo="Não deu para guardar o que você escreveu. O texto vale até o Dux fechar." erro={naoGuardou} />}
     </section>
   );

@@ -1,5 +1,5 @@
 /** Um pedido da Central: o que a pessoa mandou, o que cada líder respondeu e as tarefas que ele abriu. */
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDux } from "../estado/useDux";
 import { ha, quando } from "../regras/datas";
 import { norm, roleLabel } from "../regras/painel";
@@ -11,7 +11,7 @@ import { faltaResumo, vivosDoRun } from "../regras/tarefas";
 import { motivoSemAgente } from "../regras/volta";
 import type { Copia, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, IconeDoEstado, Novo, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, IconeDoEstado, Novo, SEM_CONEXAO, TrazerLider } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { useIrAosPedidos } from "./EsperandoVoce";
 import { Fases } from "./Fases";
@@ -33,8 +33,8 @@ const Cortado = ({ quem, texto }: { quem: string; texto: string }) =>
   <p className="cortado retorno"><b>{quem}</b> {corrido(texto.slice(0, 2 * COMECO).split("\n")) || comeco(texto)}</p>;
 
 /** Dois líderes de mesmo nome num cartão se distinguem pelo terminal, como nas caixas de "Para". */
-const nomeDe = ({ destino: { nome, terminal }, lider }: ParteDoLider, partes: ParteDoLider[]) =>
-  (partes.filter((p) => p.destino.nome === nome).length > 1 ? `${nome}, ${lider?.name ?? terminal}` : nome);
+const nomeDe = ({ nome, destino: { terminal }, lider }: ParteDoLider, partes: ParteDoLider[]) =>
+  (partes.filter((p) => p.nome === nome).length > 1 ? `${nome}, ${lider?.name ?? terminal}` : nome);
 
 /** Quem espera a pessoa por causa desta parte: a pergunta com o código dela ou, sem ela, um papel de uma tarefa. */
 function esperaDaParte({ destino, runs }: ParteDoLider, itens: ItemEspera[], terminais: Terminal[]) {
@@ -156,6 +156,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
         </p>
         {varios && <Estado texto={estado} />}
         {varios && lider && <Botao nome="Terminal" de={de} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
+        {varios && lider && <TrazerLider lider={lider} de={de} />}
       </div>
       {dito && <p className={estado === "Esperando você" ? "pergunta" : undefined}>{dito}</p>}
       {recusadas.map((m, i) => (
@@ -302,8 +303,11 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
       <div className="botoes">
         {temMais && <Botao nome={aberto ? "Mostrar menos" : "Mostrar tudo"} de={titulo} quieto expandido={aberto} aoClicar={alternar} />}
         <Botao nome="Falar deste pedido" de={titulo} preso={!!semQuem && !falando} porque={semQuem && motivo} expandido={falando} quieto aoClicar={() => { setPediu(true); anotar(id, { falando: !falando }); }} />
-        {partes.length === 1 && abertas.map(({ destino, lider }) => (
-          <Botao key={destino.codigo} nome="Terminal" de={`${destino.nome}, ${titulo}`} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
+        {partes.length === 1 && abertas.map(({ destino, nome, lider }) => (
+          <Fragment key={destino.codigo}>
+            <Botao nome="Terminal" de={`${nome}, ${titulo}`} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />
+            <TrazerLider lider={lider} de={`${nome}, ${titulo}`} />
+          </Fragment>
         ))}
         <Botao nome={concluido ? "Desfazer" : "Concluir"} de={titulo} escreve quieto aoClicar={concluir} />
       </div>

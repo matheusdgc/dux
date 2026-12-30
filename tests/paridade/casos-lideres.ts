@@ -105,4 +105,19 @@ export function casos(m: typeof Painel) {
     expect(sub.stem, "o nome vem do projeto, não de marketing/").toBe("cmo-loja");
     expect(sub.prompt).toMatch(/dentro de C:\/x\/loja/);
   });
+
+  test("o que o Dux usa para dizer onde o líder abre", () => {
+    const T = m.leaderTarget, JARDIM = "C:/x/jardim";
+    expect(T([], JARDIM, null, "cto"), "pasta livre").toEqual({ folder: JARDIM, kind: "cto", front: "", label: "criar CTO" });
+    expect(T([], JARDIM, { kind: "cmo" }, "cto"), "pasta de outra frente: o CTO vai para dev/")
+      .toEqual({ folder: `${JARDIM}/dev`, kind: "cto", front: "", label: "criar CTO em dev/", parent: JARDIM });
+    expect(T([], `${JARDIM}/`, m.frontOfTeam("\uFEFF---\r\narea: marketing\r\n---\r\n"), "lider", " Jurídico e Ação "), "frente livre com acento, team.md com BOM")
+      .toEqual({ folder: `${JARDIM}/juridico-e-acao`, kind: "lider", front: "Jurídico e Ação", label: "criar líder de Jurídico e Ação em juridico-e-acao/", parent: `${JARDIM}/` });
+    const cmo = { address: "t2", name: "cmo-jardim", template: "cmo", state: "live", labels: { "herdr.project": `${JARDIM}/marketing` } };
+    expect(T([cmo], JARDIM, { kind: "cto" }, "cto"), "líder vivo só na subpasta: a pasta é do time dela").toEqual({ folder: JARDIM, kind: "cto", front: "", label: "criar CTO" });
+    expect(T([{ ...cmo, state: "exited" }], JARDIM, { kind: "cto" }, "cmo").parent, "um que fechou não conta").toBe(JARDIM);
+    const sul = m.leaderStart("lider", `${JARDIM}/juridico-e-acao`, "rever os contratos", "Jurídico e Ação", JARDIM);
+    expect(sul.stem).toBe("lider-jardim");
+    expect(sul.prompt).toMatch(/frente Jurídico e Ação em .*dentro de C:\/x\/jardim.*rever os contratos/);
+  });
 }

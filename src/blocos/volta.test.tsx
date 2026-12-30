@@ -1,4 +1,6 @@
 /** O que cada bloco diz de um líder que está aberto e ainda não tem o agente. */
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { destino, entregou, mensagem, papeisDoTime, papeisLidos, pedido, run, terminal } from "../../tests/exemplos";
@@ -7,6 +9,7 @@ import { workerFalso } from "../../tests/worker";
 import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
+import { DEMORANDO } from "../regras/volta";
 import type { PedidoDaCentral, Terminal, Volta } from "../tipos";
 import { Arranjo } from "./Arranjo";
 import { esquecerEscritas } from "./EscreverPedido";
@@ -20,7 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null }, RODANDO = { ...PARADA, rodando: true };
+const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null }, RODANDO = { ...PARADA, rodando: true };
 /** O núcleo guarda o `turn` de antes do reinício. */
 const semStatus = { status: null, turn: 13, created_ms: AGORA - HORA };
 const loja = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", cwd: "C:/projetos/loja", ...semStatus, ...t });
@@ -104,6 +107,18 @@ describe.each(["Times", "Mapa"])("Trazer de volta, em %s", (nome) => {
     expect([preso(botao()), time(bloco).queryByText("Sem conexão com o Herdr.")]).toEqual([false, null]);
   });
 
+  test("sem conexão, um líder que tinha o agente não vira \"não voltou\"", async () => {
+    const { emitir } = await montar({ terminais: [loja({ status: "idle" })] });
+    const bloco = await abrir(nome);
+    expect(doTime(bloco)).toBe("parado");
+    // O núcleo que para tira o agente de todos.
+    await emitir("terminais", [loja()]);
+    await emitir("conexao", { ok: false, erro: "parado" });
+    expect([doTime(bloco), time(bloco).queryByRole("button", { name: TRAZER })]).toEqual(["parado", null]);
+    await emitir("conexao", conectado);
+    expect(doTime(bloco)).toBe("não voltou");
+  });
+
   test("quando o agente chega, o estado é o dele, o botão some e o foco fica no time", async () => {
     const { emitir } = await montar();
     const bloco = await abrir(nome);
@@ -115,13 +130,55 @@ describe.each(["Times", "Mapa"])("Trazer de volta, em %s", (nome) => {
   });
 });
 
-test("o motivo de os líderes não voltarem fica no alto de Times, sem botão, enquanto falta algum", async () => {
+test("o motivo de os líderes não voltarem fica no alto de Times, sem botão, enquanto falta algum; só demorar não é falhar", async () => {
   const { emitir } = await montar({ volta: { ...PARADA, erro: "O Herdr está demorando para trazer os líderes." } });
   const times = await abrir("Times"), aviso = times.getByRole("alert");
-  expect(aviso.textContent).toBe("Não deu para trazer os líderes de voltaO Herdr está demorando para trazer os líderes.");
+  // Enquanto o script roda, o núcleo recusa o Trazer de volta.
+  expect(aviso.textContent).toBe("Os líderes estão demorando a voltar");
+  await emitir("volta", { ...PARADA, erro: "O Herdr fechou com erro." });
+  expect(times.getByRole("alert").textContent).toBe("Não deu para trazer os líderes de voltaUse “Trazer de volta” em cada time.O Herdr fechou com erro.");
   expect(within(aviso).queryByRole("button")).toBeNull();
   await emitir("terminais", [loja({ status: "idle" })]);
   expect(times.queryByRole("alert")).toBeNull();
+});
+
+test("o aviso de demora é o que o núcleo manda", () => {
+  expect(readFileSync("src-tauri/src/volta.rs", "utf8")).toContain(`"${DEMORANDO}"`);
+});
+
+describe("quem não consegue escrever a um líder que não voltou tem o Trazer de volta ao lado", () => {
+  const clicar = (b: HTMLElement) => act(async () => { fireEvent.click(b); });
+
+  test("na Central, na linha dele em Para, e some quando ele volta", async () => {
+    const { de, emitir } = await montar({ terminais: [loja(), padaria] });
+    const central = await abrir("Central"), para = within(central.getByRole("group", { name: "Para" }));
+    expect(para.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Trazer de volta: o líder, loja (CTO), novo pedido"]);
+    await clicar(para.getByRole("button"));
+    expect(de("retomar_lider")).toEqual([{ terminal: "t1", createdMs: AGORA - HORA }]);
+    await emitir("terminais", [loja({ status: "idle" }), padaria]);
+    expect(para.queryByRole("button")).toBeNull();
+  });
+
+  test("no detalhe de uma tarefa, junto do campo", async () => {
+    const { de } = await montar();
+    const times = await abrir("Times"), pe = times.getByRole("textbox").closest<HTMLElement>(".pe")!;
+    await clicar(within(pe).getByRole("button", { name: "Trazer de volta: o líder, Trocar a vitrine, loja (CTO)" }));
+    expect(de("retomar_lider")).toHaveLength(1);
+  });
+
+  test("no cartão de um pedido; com dois líderes, na parte de cada um", async () => {
+    const cartao = pedido({ destinos: [destino("p3x9")], mensagens: [mensagem(1, AGORA, ["p3x9"])] });
+    const { de, emitir } = await montar({ terminais: [loja({ created_ms: 1 })], lista: [cartao] });
+    const central = await abrir("Central"), doCartao = () => [...document.querySelectorAll<HTMLElement>(".do-pedido button")].filter((b) => b.textContent === "Trazer de volta");
+    expect(doCartao()).toHaveLength(1);
+    await clicar(doCartao()[0]);
+    expect(de("retomar_lider")).toEqual([{ terminal: "t1", createdMs: 1 }]);
+    const dois = pedido({ destinos: [destino("p3x9"), destino("q4y8", { nome: "padaria (CTO)", terminal: "t5", created_ms: 2, pastas: ["C:/projetos/padaria"] })], mensagens: [mensagem(1, AGORA, ["p3x9", "q4y8"])] });
+    await emitir("terminais", [loja({ created_ms: 1, status: "idle" }), { ...padaria, status: null, created_ms: 2 }]);
+    await emitir("pedidos", { lista: [dois], rascunho: { texto: "", para: [] }, erro: null });
+    expect(doCartao().map((b) => b.closest("[role=group]")?.getAttribute("aria-label"))).toEqual(["padaria (CTO)"]);
+    expect(central.getAllByRole("button", { name: /^Falar deste pedido/ })).toHaveLength(1);
+  });
 });
 
 test("o campo do detalhe fica preso, com o motivo, e guarda o texto", async () => {
@@ -169,6 +226,17 @@ describe("na Central", () => {
     expect([caixa(central, /^loja/).checked, preso(enviar)]).toEqual([true, false]);
   });
 
+  test("mexer em outra caixa não apaga a marca de quem ainda volta", async () => {
+    const { emitir } = await montar({ terminais: [loja(), padaria], para: [marca(loja())], volta: RODANDO });
+    const central = await abrir("Central"), marcas = () => [/^loja/, /^padaria/].map((n) => caixa(central, n).checked);
+    for (const depois of [true, false]) {
+      await act(async () => { fireEvent.click(caixa(central, /^padaria/)); });
+      expect(marcas()).toEqual([false, depois]);
+    }
+    await emitir("terminais", [pronta, padaria]);
+    expect(marcas()).toEqual([true, false]);
+  });
+
   test("num cartão, a mensagem e o Tentar de novo esperam o líder, com o estado escrito", async () => {
     const { de, emitir } = await montar({ terminais: [loja({ created_ms: 1 })], lista: [pedido({ destinos: [destino("p3x9")], mensagens: [mensagem(1, AGORA, ["p3x9"], { estado: "recusado", motivo: "O líder está ocupado." })] })] });
     const central = await abrir("Central"), tentar = central.getByRole("button", { name: /^Tentar de novo/ });
@@ -189,4 +257,61 @@ test("o que o tempo muda não tira o foco de onde a pessoa está", async () => {
   botao.focus();
   await passar(10_000);
   expect([doTime(times), document.activeElement]).toEqual(["não voltou", botao]);
+});
+
+describe("depois de um reinício, a hora de um pedido", () => {
+  const MIN = 60_000, CONFIA = "Do you trust this folder?";
+  const outra = { ...padaria, status: "blocked", status_kind: "permission", status_msg: "Bash: npm test", status_ms: AGORA - 5 * MIN };
+  const papel = (t: Partial<Terminal> = {}) => terminal({ address: "t7", name: "vitrine-back-claude", parent: "t1", ...semStatus, turn: 0, ...t });
+  const comTela = (tela: string) => ({ ler_tela: ({ terminal }: { terminal: string }) => (terminal === "t5" ? "" : tela) });
+  const NOVO = AGORA - 10 * MIN;
+  /** Os títulos e as horas em Esperando você, na ordem, e a hora da linha dele em Times. */
+  async function horas() {
+    await passar(0);
+    await act(async () => { fireEvent.click(menu().getByTitle("Esperando você")); });
+    const itens = [...document.querySelectorAll(".grupo .pedido")].map((li) => [li.querySelector("h3")!.textContent!.split(" ")[0], li.querySelector(".hora")?.textContent]);
+    await act(async () => { fireEvent.click(menu().getByTitle("Times")); });
+    const linha = [...document.querySelectorAll<HTMLElement>(".linha-do-time")].find((li) => li.dataset.pedidos === "t1");
+    return { itens, emTimes: linha?.querySelector(".hora")?.textContent };
+  }
+
+  test.each([
+    ["com a hora do núcleo", { created_ms: AGORA - 29 * 24 * HORA }, NOVO],
+    ["que nunca trabalhou", { created_ms: AGORA - 29 * 24 * HORA, turn: 0 }, NOVO],
+    ["sem a hora do núcleo, pelo que ele já trabalhou", { created_ms: AGORA - 29 * 24 * HORA }, null],
+  ])("a de um líder que voltou não é a do terminal, e ele vai para o fim: %s", async (_, t, nucleo_ms) => {
+    await montar({ terminais: [loja(t), outra], volta: { ...PARADA, nucleo_ms }, ...comTela(CONFIA) });
+    expect(await horas()).toEqual({ itens: [["padaria", "há 5 min"], ["loja", undefined]], emTimes: undefined });
+  });
+
+  test("enquanto a idade do núcleo não chega, nem a hora de um que nunca trabalhou nem o pedido de um papel vazio", async () => {
+    const { emitir, respostas } = await montar({ terminais: [loja({ turn: 0, created_ms: AGORA - 29 * 24 * HORA }), outra], volta: null, ...comTela(CONFIA) });
+    expect((await horas()).itens).toEqual([["padaria", "há 5 min"], ["loja", undefined]]);
+    respostas.ler_tela = "PS>";
+    await emitir("terminais", [loja({ status: "idle" }), papel()]);
+    expect((await horas()).itens).toEqual([]);
+  });
+
+  test("a hora do núcleo, que varia um pouco a cada conexão, não faz de um terminal novo um velho", async () => {
+    await montar({ terminais: [loja({ turn: 0, created_ms: AGORA - 8 * MIN }), outra], volta: { ...PARADA, nucleo_ms: AGORA - 8 * MIN + 40 }, ...comTela(CONFIA) });
+    expect((await horas()).itens[0]).toEqual(["loja", "há 8 min"]);
+  });
+
+  test("um aberto depois do núcleo diz há quanto tempo", async () => {
+    await montar({ terminais: [loja({ turn: 0, created_ms: AGORA - 8 * MIN }), outra], volta: { ...PARADA, nucleo_ms: NOVO }, ...comTela(CONFIA) });
+    expect(await horas()).toEqual({ itens: [["loja", "há 8 min"], ["padaria", "há 5 min"]], emTimes: "há 8 min" });
+  });
+
+  test("um papel interrompido que voltou como um terminal vazio não é um pedido; com uma pergunta na tela, é", async () => {
+    const nucleo = await montar({ terminais: [loja({ status: "idle" }), papel()], volta: { ...PARADA, nucleo_ms: NOVO } });
+    expect((await horas()).itens).toEqual([]);
+    nucleo.respostas.ler_tela = CONFIA;
+    await passar(3_000);
+    expect((await horas()).itens).toEqual([["loja", undefined]]);
+  });
+
+  test("um papel aberto depois do núcleo que não começa é um pedido, como sempre", async () => {
+    await montar({ terminais: [loja({ status: "idle" }), papel({ created_ms: AGORA - 8 * MIN })], volta: { ...PARADA, nucleo_ms: NOVO } });
+    expect((await horas()).itens).toEqual([["loja", "há 8 min"]]);
+  });
 });

@@ -105,7 +105,7 @@ describe("a escolha é da pessoa", () => {
 
   test("antes de as tarefas chegarem, um pedido já aparece e se responde, mas não vira a escolha", async () => {
     const { emitir } = await montar({ terminais: [cto, front(pergunta)], estado_atual: { ...tudoLido, terminais: [cto, front(pergunta)], tarefas: null } });
-    expect([bloco().getByRole("region", { name: "Outros agentes" }).textContent, atuais()]).toEqual([expect.stringContaining("espera você"), []]);
+    expect([bloco().getByRole("region", { name: "Outros agentes" }).textContent, atuais()]).toEqual([expect.stringContaining("esperando você"), []]);
     await emitir("tarefas", { runs: [login], lido_em: SEG });
     expect([chaves(), atuais()]).toEqual([[LOGIN], [LOGIN]]);
   });
@@ -160,7 +160,7 @@ describe("o pedido no detalhe", () => {
     expect([linha(LOGIN).dataset.estado, linha(LOGIN).querySelector(".dito")!.textContent, nome()]).toEqual(["para depois", "para depois", "Arrumar o login"]);
     expect(linha(LOGIN).querySelector("svg")).toBeNull();
     expect(detalhe().getByText("Qual cor?")).toBeTruthy();
-    await clicar(/^Trazer de volta/);
+    await clicar(/^Voltar para a lista: o pedido/);
     expect(linha(LOGIN).textContent).toContain("Front espera você");
     expect([de("responder_depois").length, de("trazer_de_volta")]).toEqual([1, [{ chave: "t2" }]]);
   });

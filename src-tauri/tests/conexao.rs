@@ -17,9 +17,12 @@ const PRAZO: Duration = Duration::from_secs(5);
 
 async fn falso(roteiro: Value) -> Result<HcConexao, ErroHc> {
     let roteiro = roteiro.to_string();
-    timeout(PRAZO, conectar(OsStr::new("python"), &[FALSO, &roteiro]))
-        .await
-        .expect("conectar demorou")
+    timeout(
+        PRAZO,
+        conectar(OsStr::new("python"), &[FALSO, &roteiro], PRAZO),
+    )
+    .await
+    .expect("conectar demorou")
 }
 
 #[tokio::test]
@@ -152,7 +155,7 @@ async fn canal_nao_lido_nao_trava() {
 
 #[tokio::test]
 async fn hc_inexistente() {
-    let r = conectar(OsStr::new("nao-existe-dux"), &["connect"]).await;
+    let r = conectar(OsStr::new("nao-existe-dux"), &["connect"], PRAZO).await;
     assert!(matches!(r, Err(ErroHc::NaoEncontrado)), "{:?}", r.err());
 }
 
@@ -161,7 +164,7 @@ async fn hc_inexistente() {
 async fn hc_real_attach() {
     let nome = format!("duxteste-{}", std::process::id());
     let _limpeza = Limpeza(nome.clone());
-    let hc = timeout(PRAZO, conectar(OsStr::new("hc"), &["connect"]))
+    let hc = timeout(PRAZO, conectar(OsStr::new("hc"), &["connect"], PRAZO))
         .await
         .unwrap()
         .unwrap();
@@ -220,7 +223,7 @@ async fn hc_real_terminais() {
     let _limpeza = Limpeza(nome.clone());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let vigia = tokio::spawn(async move {
-        let fabrica = |_| conectar(OsStr::new("hc"), &["connect"]);
+        let fabrica = |_| conectar(OsStr::new("hc"), &["connect"], PRAZO);
         let emitir = move |n| {
             let _ = tx.send(n);
         };
@@ -242,7 +245,9 @@ async fn hc_real_terminais() {
     };
     ate(false).await;
 
-    let hc = conectar(OsStr::new("hc"), &["connect"]).await.unwrap();
+    let hc = conectar(OsStr::new("hc"), &["connect"], PRAZO)
+        .await
+        .unwrap();
     let argv = if cfg!(windows) {
         json!(["cmd", "/c", "ping -n 20 127.0.0.1 >nul"])
     } else {

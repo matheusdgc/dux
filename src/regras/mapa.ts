@@ -1,6 +1,6 @@
 /** Quem fica em cada faixa do Mapa, e em que estado. */
 import type { Papel, PapeisDoTime, PapeisLidos, PapelDoTime, Pendente, Run, Terminal } from "../tipos";
-import { lideresVivos, nomeDaTarefa, nomeDoTime, pastaDe, semEscolha, type ItemEspera } from "./espera";
+import { lideresVivos, nomeDaTarefa, pastaDe, semEscolha, type ItemEspera } from "./espera";
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
 import { dentro, estadoCartao, estadoLider, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
@@ -87,8 +87,7 @@ interface Cartao {
 interface Parte { cartao: Cartao; run: Run; papel: Papel }
 
 const pedidoDoLider = (t: Terminal) => ({ pasta: pastaDe(t), tipo: leaderType(t)! });
-const pedidoDoFechado = ({ pasta, projeto, nome }: Time) =>
-  ({ pasta, tipo: ["cto", "cmo"].find((tipo) => nome === nomeDoTime(projeto, LEADERS[tipo])) ?? "lider" });
+const pedidoDoFechado = ({ pasta, tipo }: Time) => ({ pasta, tipo: ["cto", "cmo"].find((t) => LEADERS[t] === tipo) ?? "lider" });
 
 function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[]): Equipe[] {
   function nova(e: Pick<Equipe, "chave" | "nome" | "lider" | "pedido">, dela: Time[]): Equipe {
@@ -285,7 +284,7 @@ export function mapa(d: Dados): Mapa {
     return {
       chave, nome, lider, etapas, pasta: e.pedido.pasta,
       terminal: repetido ? lider && (lider.name ?? lider.address) : undefined,
-      estado: lider ? estadoLider(lider, ctx) : "líder fechado",
+      estado: !lider ? "líder fechado" : ctx.adiados?.has(lider.address) ? "parado" : estadoLider(lider, ctx),
       pedido: pedidoEm(itens, lider?.address),
       avulsos,
       resumo: resumir([...etapas.flatMap((x) => x.papeis), ...avulsos], lido, e.espera),

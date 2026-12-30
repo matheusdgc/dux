@@ -88,8 +88,8 @@ export function LetraDoProjeto({ pasta, nome }: { pasta: string; nome: string })
 /** Ao lado do que chegou depois da última visita. */
 export const Novo = () => <><span className="novo">Novo</span>{" "}</>;
 
-/** Uma falha, com "Tentar de novo" se há o que tentar. */
-export function Aviso({ titulo, erro, tentar }: { titulo: string; erro: string | null; tentar?(): void }) {
+/** Uma falha, com "Tentar de novo" se há o que tentar. `saida`: o que mais a pessoa pode fazer. */
+export function Aviso({ titulo, erro, tentar, saida }: { titulo: string; erro: string | null; tentar?(): void; saida?: string }) {
   const [tentando, setTentando] = useState(false);
   // O mesmo erro de novo não traz evento: o próprio botão mostra que o clique valeu.
   useEffect(() => {
@@ -100,6 +100,7 @@ export function Aviso({ titulo, erro, tentar }: { titulo: string; erro: string |
   return (
     <div role="alert">
       <p className="titulo">{titulo}</p>
+      {saida && <p>{saida}</p>}
       {erro && <p>{erro}</p>}
       {tentar && (
         <Botao
@@ -139,6 +140,7 @@ export class Amparo extends Component<{ falhou(erro: string, tentar: () => void)
 
 const pedir = (qual: string) => () => void invoke("tentar_de_novo", { qual });
 export const SEM_CONEXAO = "Sem conexão com o Herdr";
+export const ULTIMO_ESTADO = "O estado dos agentes é o último que se sabia.";
 export const PERGUNTAS_VOLTAM = "As perguntas dos agentes voltam quando a conexão voltar.";
 /** O "Tentar de novo" do que o núcleo lê. */
 export const lerDeNovo = { conexao: pedir("conexao"), tarefas: pedir("tarefas"), limites: pedir("limites") };

@@ -123,6 +123,8 @@ describe("escrever", () => {
     expect([preso(enviar), porque(enviar)]).toEqual([false, "Enter envia. Shift+Enter pula uma linha."]);
     await emitir("terminais", []);
     expect([preso(enviar), porque(enviar)]).toEqual([true, "Nenhum líder aberto no Herdr."]);
+    await clicar("Novo líder: Central");
+    expect(screen.getByRole("dialog", { name: "Novo líder" })).toBeTruthy();
   });
 
   test("dois cliques seguidos, ou Enter segurado, enviam uma vez", async () => {

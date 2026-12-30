@@ -57,8 +57,8 @@ describe("Arranjo", () => {
   test("um arranjo de antes, com os três blocos, abre como estava", () => {
     montar();
     expect(abas()).toEqual(TRES);
-    expect(screen.getByRole("tabpanel", { name: "Esperando você" }).textContent).toBe("Carregando…");
-    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^(?!.*Carregando…).*Lendo as tarefas dos times…/);
+    expect(screen.getByRole("tabpanel", { name: "Esperando você" }).textContent).toBe("Lendo…");
+    expect(screen.getByRole("tabpanel", { name: "Times" }).textContent).toMatch(/^(?!.*Lendo…).*Lendo as tarefas dos times…/);
     expect(screen.getByRole("tabpanel", { name: "Limites" }).textContent).toBe("Lendo os limites…");
   });
 

@@ -157,6 +157,16 @@ export function nomeDoProjeto(pasta: string, tipo: string | null, conhecidas: Se
     || ["marketing", "dev", slug(tipo ?? "")].includes(partes[partes.length - 1]);
   return partes.slice(dentro ? -2 : -1).join("/");
 }
+/** "site, em clienteB" se outra de `todas` também se chama "site": sobe até a pasta que as separa. */
+export function comACima(nome: string, pasta: string, todas: string[]): string {
+  const partes = pasta.split(/[\\/]/).filter(Boolean), n = nome.split("/").length;
+  const fim = (p: string, k: number) => norm(p).split("/").filter(Boolean).slice(-k).join("/");
+  const repete = (k: number) => todas.some((outra) => norm(outra) !== norm(pasta) && fim(outra, k) === fim(pasta, k));
+  if (partes.length <= n || !repete(n)) return nome;
+  let k = n + 1;
+  while (k < partes.length && repete(k)) k++;
+  return `${nome}, em ${partes.slice(-k, -n).join("/")}`;
+}
 export const nomeDoTime = (projeto: string, tipo: string | null) => (tipo ? `${projeto} (${tipo})`.trim() : projeto);
 
 /** Um líder vivo, com o nome que o time dele tem em Times. */
@@ -164,15 +174,15 @@ export interface Lider { terminal: Terminal; nome: string }
 
 /**
  * "loja (CTO)"; só a pasta sem um líder. O líder é quem o abriu ou, como em `times`, o da mesma pasta.
- * `projetos`: as pastas das tarefas, e `lideres`: os de `lideresComNome`, para o nome sair igual ao de `times`.
+ * `projetos`: as pastas das tarefas, `lideres`: os de `lideresComNome`, e `pastas`: ver `times`, para o nome sair igual ao de lá.
  */
-export function time(t: Terminal, all: Terminal[], projetos: string[], lideres: Lider[] = []): string {
+export function time(t: Terminal, all: Terminal[], projetos: string[], lideres: Lider[] = [], pastas: string[] = []): string {
   const conhecidas = new Set([...projetos, ...lideresVivos(all).map(pastaDe)].map(norm));
   const pasta = pastaDe(t);
   const lider = isCto(t) ? t : all.find((c) => c.address === t.parent && isCto(c))
     ?? lideresVivos(all).find((c) => pasta && norm(pastaDe(c)) === norm(pasta));
-  const tipo = lider ? leaderKind(lider) : null;
-  return lideres.find((l) => l.terminal.address === lider?.address)?.nome ?? nomeDoTime(nomeDoProjeto((lider && pastaDe(lider)) || pasta, tipo, conhecidas), tipo);
+  const tipo = lider ? leaderKind(lider) : null, dele = (lider && pastaDe(lider)) || pasta;
+  return lideres.find((l) => l.terminal.address === lider?.address)?.nome ?? nomeDoTime(comACima(nomeDoProjeto(dele, tipo, conhecidas), dele, [...projetos, ...pastas]), tipo);
 }
 
 /** Uma caixa com mais de um código não diz qual parte do texto é de qual pedido. */
@@ -192,7 +202,7 @@ function tipoDoBloqueio(t: Terminal): TipoEspera {
  *
  * `travados`: líder ou papel sem status 20 s depois de abrir; um líder, só com um diálogo na tela: sem ele, é o agente que ainda não chegou (`semAgente`). `telas`: endereço → a tela, dos que foram
  * lidos; um paralelo com um diálogo nela (`onDialog`) espera a pessoa. `perguntas`: endereço de um líder → a pergunta no fim da resposta (`lastQuestion`).
- * `projetos` e `lideres`: ver `time`. `uso`: ver `nomeDoModelo`. Chame `rememberAgents(run.models)` antes, ou os papéis de um modelo registrado não aparecem.
+ * `projetos`, `lideres` e `pastas`: ver `time`. `uso`: ver `nomeDoModelo`. Chame `rememberAgents(run.models)` antes, ou os papéis de um modelo registrado não aparecem.
  */
 export function esperando(
   all: Terminal[],
@@ -204,6 +214,7 @@ export function esperando(
   projetos: string[] = [],
   uso?: unknown,
   lideres?: Lider[],
+  pastas?: string[],
 ): ItemEspera[] {
   const itens: ItemEspera[] = [];
   for (const t of all) {
@@ -228,7 +239,7 @@ export function esperando(
       terminal: t,
       titulo: titulo(t),
       ...(dele && { papel: nomeDoPapel(dele.role), tarefa: dele.run }),
-      time: time(t, all, projetos, lideres),
+      time: time(t, all, projetos, lideres, pastas),
       motivo,
       opcoes: pergunta ? [] : separarOpcoes(partir(t.status_msg).options),
       codigos: [...new Set(dasPerguntas.flatMap((p) => p.codigos))],

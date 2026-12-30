@@ -5,7 +5,7 @@ import { estadoLider, type ContextoTarefa } from "./tarefas";
 import { semAgente, voltando } from "./volta";
 
 const AGORA = 1_766_400_000_000, MIN = 60_000;
-const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null };
+const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
 const cto = (t: Partial<Terminal> = {}) => terminal({ address: "t1", name: "cto-loja", template: "cto", created_ms: AGORA - 10 * MIN, ...t });
 
 interface Extra { esperando?: string[]; volta?: Volta | null; retomando?: string[]; agora?: number }
@@ -41,6 +41,11 @@ test("um prazo que vence entre dois tiques de 5 s muda o estado uma vez só, sem
   const tiques = [0, 5_000, 10_000, 15_000].map((ms) => ver(cto(), { volta, agora: AGORA + ms }));
   expect(tiques).toEqual(["voltando…", "voltando…", "não voltou", "não voltou"]);
   expect([voltando(volta, AGORA + 6_999), voltando(volta, AGORA + 7_000), voltando(null, AGORA)]).toEqual([true, false, true]);
+});
+
+test("um prazo a mais de 3 minutos de agora é de antes de acertarem o relógio, e não conta", () => {
+  const com = (ate_ms: number, rodando = false) => voltando({ ...PARADA, ate_ms, rodando }, AGORA);
+  expect([com(AGORA + 3 * MIN), com(AGORA + 3 * MIN + 1), com(AGORA + 60 * MIN), com(AGORA + 60 * MIN, true)]).toEqual([true, false, false, true]);
 });
 
 test("estadoLider diz o de quem não tem agente, e o de estadoVivo para os outros", () => {

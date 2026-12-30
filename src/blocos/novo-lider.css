@@ -1,0 +1,126 @@
+/* A caixa de Novo líder. O alto fica, e o resto rola. */
+.novo-lider {
+  background: var(--fundo);
+  border: var(--traco) solid var(--linha);
+  border-radius: var(--canto);
+  box-sizing: border-box;
+  color: var(--tinta);
+  max-height: calc(100% - 2 * var(--e2));
+  max-width: none;
+  overflow: hidden;
+  padding: var(--e2) 0 0;
+  width: min(calc(40rem * var(--tamanho)), 100% - 2 * var(--e2));
+}
+
+.novo-lider[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.novo-lider::backdrop {
+  background: var(--veu);
+}
+
+.novo-lider > .cabecalho {
+  flex: none;
+  margin: 0;
+  padding-inline: var(--e3) var(--e2);
+}
+
+.novo-lider > .cabecalho > h2 {
+  font-size: var(--t-pergunta);
+  font-weight: var(--peso-forte);
+  line-height: var(--altura-titulo);
+  margin: 0;
+}
+
+.novo-lider > .bloco {
+  height: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  position: relative;
+}
+
+.novo-lider > .bloco:focus-visible {
+  outline-offset: calc(-1 * var(--anel));
+}
+
+/* Uma por linha: o ícone, o nome e a frase. */
+.novo-lider .opcoes {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.novo-lider .opcoes label > .icone {
+  color: var(--tinta-2);
+}
+
+.novo-lider .opcoes label:has(:checked) {
+  background: var(--destaque-leve);
+}
+
+.novo-lider .opcoes b {
+  font-weight: var(--peso-forte);
+  margin-inline-end: calc(var(--e1) / 2);
+}
+
+.escrito {
+  display: block;
+  margin-bottom: var(--e2);
+}
+
+.escrito > .menor {
+  display: block;
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.escrito > :is(input, textarea) {
+  background: var(--campo);
+  border: var(--traco) solid var(--borda);
+  border-radius: var(--canto);
+  box-sizing: border-box;
+  color: var(--tinta);
+  display: block;
+  field-sizing: content;
+  font: inherit;
+  max-height: 8lh;
+  min-height: var(--controle);
+  padding: calc(var(--e1) / 2) var(--e2);
+  resize: none;
+  width: 100%;
+}
+
+.escrito > textarea {
+  min-height: calc(2lh + var(--e1) + 2 * var(--traco));
+}
+
+.escrito > :read-only {
+  color: var(--tinta-2);
+}
+
+.novo-lider > .bloco > :is(.cabecalho, p) {
+  margin-bottom: calc(var(--e1) / 2);
+}
+
+.novo-lider li {
+  align-items: center;
+  border-top: var(--traco) solid var(--linha);
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--e1) / 2) var(--e1);
+  min-height: calc(var(--controle) + 2 * var(--e1));
+  padding-block: calc(var(--e1) / 2);
+}
+
+.novo-lider li > .projeto {
+  min-width: 0;
+}
+
+.novo-lider li > .projeto + .menor {
+  min-width: 0;
+}
+
+/* Os botões ficam no fim da linha. */
+.novo-lider li > button:nth-child(1 of button) {
+  margin-inline-start: auto;
+}

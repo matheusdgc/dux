@@ -700,7 +700,7 @@ mod tests {
             assert_eq!(pedida, primeira, "um pedido velho ligaria o core");
             conexoes.set(conexoes.get() + 1);
             let roteiro = roteiro.clone();
-            async move { conectar(OsStr::new("python"), &[FALSO, &roteiro]).await }
+            async move { conectar(OsStr::new("python"), &[FALSO, &roteiro], PRAZO).await }
         };
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut vistas = Vec::new();
@@ -758,7 +758,7 @@ mod tests {
         let fabrica = |pedida: bool| {
             tx.send(pedida).unwrap();
             let roteiro = roteiro.clone();
-            async move { conectar(OsStr::new("python"), &[FALSO, &roteiro]).await }
+            async move { conectar(OsStr::new("python"), &[FALSO, &roteiro], PRAZO).await }
         };
         let de_novo = Notify::new();
         de_novo.notify_one();
@@ -777,7 +777,7 @@ mod tests {
     async fn derruba_o_hc_que_falhou() {
         let erro = json!({"code": -32000, "message": "ocupado", "data": {"kind": "busy"}});
         let roteiro = json!({"respostas": {"events.subscribe": {"error": erro}}}).to_string();
-        let hc = conectar(OsStr::new("python"), &[FALSO, &roteiro]).await;
+        let hc = conectar(OsStr::new("python"), &[FALSO, &roteiro], PRAZO).await;
         let hc = hc.unwrap();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let emitir = |_| tx.send(*hc.fechada().borrow()).unwrap();

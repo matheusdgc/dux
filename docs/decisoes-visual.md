@@ -1,4 +1,17 @@
-# Decisões do visual da 0.2.0
+# Decisões do visual
+
+## Na 0.6.0: lista e detalhe
+
+O visual das versões 0.2 a 0.5 foi trocado. Três versões foram postas lado a lado, e ficou a de lista e detalhe. Os motivos:
+
+1. **Os retornos se perdiam.** Com vários times, um cartão por tarefa obrigava a rolar e abrir um por um. Numa lista, cada tarefa é uma linha, e a inteira fica ao lado. Custo: numa janela estreita, lista e detalhe se revezam.
+2. **Blocos grandes de cor, caixa em volta de tudo e letra própria** davam cara de modelo pronto. Agora é texto, linha fina e a letra do Windows; a cor fica em pontos pequenos e sempre com a palavra ao lado. Custo: menos personalidade à primeira vista.
+3. **A forma dos cartões saiu de Aparência,** porque não há mais cartões em Times. Custo: quem tinha escolhido uma forma perde essa escolha.
+4. **A linha escolhida em Times não muda sozinha** quando chega um dado novo, e nada toma o foco. Custo: um pedido novo pode chegar sem abrir; o menu conta.
+
+## Na 0.2.0
+
+Alguns itens valem só até a 0.5: o 3, o 4 e o 9 falam dos cartões e do ponto do menu, que não existem mais.
 
 O guia está em `MASTER.md`. Aqui fica o que foi decidido na construção, com o custo se a decisão estiver errada.
 

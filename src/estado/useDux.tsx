@@ -2,13 +2,13 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { esperando, idDoPedido, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
+import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { cartoesDePedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
-import { estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
+import { comOutras, estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
-import { semAgente } from "../regras/volta";
+import { deAntes, mesmaVolta, semAgente } from "../regras/volta";
 import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
@@ -88,6 +88,8 @@ export interface Dux extends Dados, AcoesDosPedidos {
   itens: ItemEspera[];
   /** As pastas das tarefas: ver `time`. */
   projetos: string[];
+  /** As de todos os projetos que o Dux conhece, e as dos líderes: ver `times`. */
+  pastas: string[];
   /** Os vivos, com o nome que têm em Times. */
   lideres: Lider[];
   /** Os que ela deixou para depois, enquanto o pedido é o mesmo. */
@@ -203,6 +205,7 @@ function ligar(mudou: (dados: Dados) => void): () => void {
         rememberAgents(runs[0]?.models);
         rememberRoles(runs);
         seguir(dados.terminais ?? []);
+        runs = comOutras(runs);
       }
       publicar({ ...(runs && { runs: runs.filter((r) => !r.fora_do_limite), todosRuns: runs, ausentes, lidoEm: lido_em ?? null }), erroTarefas: erro ?? null });
     },
@@ -216,7 +219,7 @@ function ligar(mudou: (dados: Dados) => void): () => void {
     },
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
     projetos: (conhecidos: string[]) => publicar({ conhecidos }),
-    volta: (volta: Volta) => publicar({ volta }),
+    volta: (volta: Volta) => mesmaVolta(dados.volta, volta) || publicar({ volta }),
     pedidos(valor: (Pedidos & { erro: string | null }) | null) {
       const { lista, rascunho, erro = null } = valor ?? {};
       if (!Array.isArray(lista) || !lista.every(ePedido) || typeof rascunho?.texto !== "string" || !Array.isArray(rascunho.para)) {
@@ -270,7 +273,9 @@ const pedeAtencao = (t: Terminal) => t.status === "blocked" || t.status === "err
 const semComeco = (t: Terminal) => !t.status && (!t.turn || isCto(t)) && t.created_ms !== null;
 /** Travado, ou bloqueado por um registro filho, que não mexe no `status_ms`: outro diálogo só muda a tela. */
 const soATelaDiz = (t: Terminal) => semComeco(t) || (t.status_ms === null && pedeAtencao(t));
-const naoComecou = (t: Terminal, agora: number) => t.state === "live" && semComeco(t) && agora - t.created_ms! > COMECO && daEquipe(t);
+/** Um papel interrompido volta do reinício como um terminal vazio: ele, como um líder, só espera a pessoa com um diálogo na tela. */
+const naoComecou = (t: Terminal, agora: number, { volta, telas }: Dados) =>
+  t.state === "live" && semComeco(t) && agora - t.created_ms! > COMECO && daEquipe(t) && (isCto(t) || !deAntes(t, volta) || onDialog(telas.get(t.address)));
 
 /** Esquece os pedidos que sumiram, menos os que ainda esperam o núcleo: se o mesmo voltar, continua preso. */
 function soOsQueExistem(respostas: Record<string, Resposta>, { terminais, limites }: Dados): Record<string, Resposta> {
@@ -366,19 +371,25 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const ler = useCallback((novas: Record<string, number>) => setLidas((l) => ({ ...l, ...novas })), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
+  const comAgente = useRef(new Set<string>());
   const dux = useMemo<Dux>(() => {
     const all = dados.terminais ?? [];
     const pendentes = dados.limites?.pendentes ?? [];
-    const travados = new Set(all.filter((t) => naoComecou(t, agora)).map((t) => t.address));
+    const travados = new Set(all.filter((t) => naoComecou(t, agora, dados)).map((t) => t.address));
     const projetos = (dados.runs ?? []).filter((r) => !r.archived).map((r) => r.project || r.folder);
-    const lideres = lideresComNome(dados.runs ?? [], all);
+    const pastas = [...dados.conhecidos, ...projetos, ...lideresVivos(all).map(pastaDe)];
+    const lideres = lideresComNome(dados.runs ?? [], all, pastas);
     const lista = (terminais: Terminal[], adiados: Record<string, number>) =>
-      esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso, lideres);
-    const semAdiar = lista(all, {});
+      esperando(terminais, pendentes, travados, dados.telas, dados.perguntas, adiados, projetos, dados.limites?.uso, lideres, pastas);
+    const semAdiar = lista(all, {}), comAdiar = lista(all, depois);
+    const ficou = semAdiar.filter(({ chave }) => !comAdiar.some((i) => i.chave === chave));
     const comPedido = new Set(semAdiar.flatMap((i) => i.terminal?.address ?? []));
+    // Com o núcleo parado, todos ficam sem agente: quem tinha um não deixou de voltar, só não se sabe dele.
+    all.filter((t) => t.status).forEach((t) => comAgente.current.add(idDoLider(t)));
+    const naoSei = dados.conexao?.ok === false ? comAgente.current : new Set<string>();
     const retomando = new Set(all.filter((t) => voltas[idDoLider(t)] === true).map((t) => t.address));
     const ctx: ContextoTarefa = {
-      esperando: comPedido, semAgente: semAgente(all, comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
+      esperando: comPedido, adiados: new Set(ficou.flatMap((i) => i.terminal?.address ?? [])), semAgente: semAgente(all.filter((t) => !naoSei.has(idDoLider(t))), comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
       perguntas: perguntasDosPedidos(semAdiar),
     };
     const abertas = (dados.runs ?? []).filter((r) => !r.archived);
@@ -389,16 +400,17 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       const [ultimo] = retornos([r], desde, ctx.agora), em = ultimo?.em ?? 0;
       return (ultimo?.novo || visto.emAndamento.includes(r.dir)) && !(lidas[r.dir] >= em) ? [[r.dir, em]] : [];
     }));
-    const visiveis = dados.conexao?.ok === false ? [] : all;
-    const itens = lista(visiveis, depois);
+    // Uma tarefa segurada se responde sem o Herdr.
+    const aVista = (itens: ItemEspera[]) => (dados.conexao?.ok === false ? itens.filter((i) => !i.terminal) : itens);
     return {
       ...dados,
       agora,
       travados,
-      itens,
+      itens: aVista(comAdiar),
       projetos,
+      pastas,
       lideres,
-      adiados: lista(visiveis, {}).filter(({ chave }) => !itens.some((i) => i.chave === chave)),
+      adiados: aVista(ficou),
       ctx,
       responderDepois,
       trazerDeVolta,
@@ -445,8 +457,8 @@ export function useDux(): Dux {
 
 /** Os times, na ordem da tela. Sem os terminais, toda tarefa em andamento pareceria parada, e todo líder, fechado. */
 export function useTimes(): Time[] | null {
-  const { runs, terminais, desde, ctx, emAndamento, tirados } = useDux();
-  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados), [runs, terminais, desde, ctx, emAndamento, tirados]);
+  const { runs, terminais, desde, ctx, emAndamento, tirados, pastas } = useDux();
+  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados, pastas), [runs, terminais, desde, ctx, emAndamento, tirados, pastas]);
 }
 
 /**
@@ -454,9 +466,9 @@ export function useTimes(): Time[] | null {
  * `lugares`: ver `cartoesDePedido`.
  */
 export function useCartoesDePedido(lugares?: Record<string, number>) {
-  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx } = useDux();
+  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lideres, pastas } = useDux();
   return useMemo(() => {
     const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
-    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, lugares);
-  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares]);
+    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, lugares, lideres, pastas);
+  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares, lideres, pastas]);
 }

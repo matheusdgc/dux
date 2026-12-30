@@ -2,6 +2,25 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.6.0
+
+Comece o dia pelo Dux: ele liga tudo, traz os líderes de volta e abre líderes novos. E o visual é outro.
+
+- **Tudo volta sozinho.** Ao abrir, o Dux liga o núcleo e traz de volta os líderes que o desligamento interrompeu, com a conversa deles. Cada um diz "voltando…", "abrindo…" ou "não voltou", e **Trazer de volta** resolve o último.
+- **Novo líder,** no "+" do menu. Escolha CTO, CMO ou outra frente, o projeto e, se quiser, a primeira tarefa. Num time sem líder, **Abrir CTO** faz o mesmo com um clique.
+- **Times em lista e detalhe.** À esquerda, uma linha por tarefa; à direita, a tarefa inteira: o que perguntaram, o que cada papel entregou e o campo para falar com o líder.
+- **O menu virou uma árvore:** times, tarefas e papéis, com busca. **Foco** mostra só quem trabalha, espera você ou tem retorno novo.
+- **Visual novo,** nos dois temas: menos caixas, uma letra só, a do Windows, e a cor em pontos pequenos. Cada projeto tem a sua.
+- **Projetos com o mesmo nome** agora dizem a pasta: "site, em clienteB".
+
+Também corrigido:
+
+- Um agente parado numa pergunta podia aparecer sem a pergunta, só com "Abra o terminal para ver", dependendo da época do ano.
+- Depois de reiniciar o PC, um papel interrompido logo no começo virava um pedido falso em "Esperando você".
+- Com muitos times, as telas ficaram mais leves.
+
+**Se você já usava o Dux:** os seus blocos, ajustes e textos por enviar continuam. A forma dos cartões saiu de Aparência, porque não há mais cartões em Times. O Dux Herdr não precisa ser atualizado para esta versão.
+
 ## 0.5.1
 
 Um modelo pausado no fim da fila não atrapalha mais quem está livre.

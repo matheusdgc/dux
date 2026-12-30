@@ -5,7 +5,9 @@ import { useDux, type Dux } from "../estado/useDux";
 import { ha, proxima } from "../regras/datas";
 import { idDoPedido, mensagemDe, nomeDaTarefa, nomeDoModelo, pastaDe, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
 import { rotuloDoModelo } from "../regras/limites";
+import { isCto } from "../regras/painel";
 import { donoDaSegurada, runDaSegurada } from "../regras/times";
+import { deAntes } from "../regras/volta";
 import type { Modelo } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, Estado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
@@ -26,10 +28,10 @@ const A_CAMINHO = 500;
 const TRAVADA = 200;
 
 /** Desde quando ele espera, em ms; `null` se não dá para saber. */
-export function desde({ pendente: p, terminal: t, tipo }: ItemEspera, travados: Set<string>): number | null {
+export function desde({ pendente: p, terminal: t, tipo }: ItemEspera, { travados, volta }: Pick<Dux, "travados" | "volta">): number | null {
   if (p) return p.em * 1000;
   if (!t) return null;
-  if (travados.has(t.address)) return t.created_ms;
+  if (travados.has(t.address)) return deAntes(t, volta) ? null : t.created_ms;
   // Um diálogo que só a tela mostra: ninguém sabe quando ele apareceu.
   return tipo === "permissao" && t.status !== "blocked" ? null : t.status_ms;
 }
@@ -81,12 +83,14 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
   const dux = useDux();
   const { abrirBloco } = useArranjo();
   const { pendente: p, terminal: t } = item;
-  const inicio = desde(item, dux.travados), agora = dux.agora / 1000, uso = dux.limites?.uso;
+  const inicio = desde(item, dux), agora = dux.agora / 1000, uso = dux.limites?.uso;
   const adiado = dux.adiados.includes(item), resposta = dux.respostas[idDoPedido(item)], preso = !!resposta?.preso;
-  const dono = p && donoDaSegurada(p.terminal, dux.runs ?? [], dux.terminais ?? [], dux.ctx);
+  const dono = p && donoDaSegurada(p.terminal, dux.runs ?? [], dux.terminais ?? [], dux.ctx, dux.pastas);
   const time = dono?.time ?? item.time, tarefa = dono?.tarefa ?? nomeDaTarefa(item, dux.runs ?? []);
   const run = p && runDaSegurada(p.terminal, dux.runs ?? []), pasta = t ? pastaDe(t) : run && (run.project || run.folder);
-  const de = [item.papel ? `${item.papel}, ${tarefa}` : item.titulo, time].filter(Boolean).join(", ");
+  // O líder é o time dele, e só outro igual pede o nome do terminal.
+  const doLider = t && isCto(t) && time && [time, dux.lideres.filter((l) => l.nome === time).length > 1 && t.name].filter(Boolean).join(", ");
+  const de = doLider || [item.papel ? `${item.papel}, ${tarefa}` : item.titulo, time].filter(Boolean).join(", ");
 
   const mandar = (comando: string, dados: InvokeArgs) => dux.escrever(item, () =>
     invoke<{ enviado: boolean; incerto: boolean; motivo: string | null }>(comando, dados).then(
@@ -115,7 +119,7 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
         {!naTarefa && time && pasta !== undefined && <LetraDoProjeto pasta={pasta} nome={time} />}
         {/* Fora da tarefa, o bloco inteiro é de quem espera. */}
         {(naTarefa || adiado) && <Estado texto={adiado ? "Para depois" : "Esperando você"} />}
-        <h3 className="menor">{(naTarefa ? [comComplemento && tarefa, item.papel ?? item.titulo] : [time, tarefa ?? item.titulo, item.papel]).filter(Boolean).join(", ")}</h3>
+        <h3 className="menor">{(naTarefa ? [comComplemento && tarefa, item.papel ?? item.titulo] : doLider ? [doLider] : [time, tarefa ?? item.titulo, item.papel]).filter(Boolean).join(", ")}</h3>
         {inicio !== null && <p className="menor hora">{ha(dux.agora - inicio)}</p>}
       </div>
       <p className="pergunta">{motivoInteiro(item)}</p>
@@ -126,7 +130,7 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
           <Botao key={i} nome={rotulo} de={de} preso={preso} escreve principal={RECOMENDADA.test(rotulo)} aoClicar={() => responder(i + 1, rotulo)} />
         ))}
         {t && <Botao nome={item.tipo === "permissao" ? "Responder no terminal" : "Abrir terminal"} de={de} quieto={item.tipo !== "permissao"} aoClicar={abrir} />}
-        {t && item.vez !== null && <Botao nome={adiado ? "Trazer de volta" : "Responder depois"} de={adiado ? `o pedido, ${de}` : de} escreve quieto aoClicar={adiar} />}
+        {t && item.vez !== null && <Botao nome={adiado ? "Voltar para a lista" : "Responder depois"} de={adiado ? `o pedido, ${de}` : de} escreve quieto aoClicar={adiar} />}
         {p && p.tipo !== "sem-modelo" && (
           <>
             <Botao nome={p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar"} de={de} preso={preso} escreve aoClicar={() => escolher("continuar")} />
@@ -288,7 +292,7 @@ function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTaref
   if (itens.length) return `${itens.length} esperando você.`;
   if (erro || conexao?.ok === false || erroTarefas || limites?.erro) return "";
   // Sem as tarefas, os papéis de um modelo cadastrado ainda não são reconhecidos.
-  if (!conexao || !terminais || !runs || !limites?.pendentes) return emTimes ? "" : "Carregando…";
+  if (!conexao || !terminais || !runs || !limites?.pendentes) return emTimes ? "" : "Lendo…";
   if (semLer) return `Não deu para ler a tela de ${semLer} ${semLer === 1 ? "agente" : "agentes"}. Pode haver pergunta sem aparecer aqui.`;
   return adiados.length || emTimes ? "" : "Ninguém esperando você.";
 }
@@ -311,7 +315,7 @@ export function EsperandoVoce({ api }: Pick<IDockviewPanelProps, "api">) {
   const [mostrando, setMostrando] = useState(false);
   const mostrados = mostrando ? dux.adiados : [];
 
-  const quando = (item: ItemEspera) => desde(item, dux.travados);
+  const quando = (item: ItemEspera) => desde(item, dux);
   const grupos = GRUPOS.map(([tipo, nome]) => ({
     tipo,
     nome,

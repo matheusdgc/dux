@@ -28,6 +28,8 @@
 
 .mapa .nome-time {
   align-items: baseline;
+  /* O contorno de quem espera, embaixo do nome, não o cobre. */
+  row-gap: calc(var(--e1) / 2 + 2 * var(--traco));
 }
 
 /* Quem espera a pessoa é o único com contorno. Por fora, e não borda: ele não tira nada do lugar. */

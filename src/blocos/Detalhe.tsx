@@ -10,7 +10,7 @@ import { estadoTarefa, type SituacaoTarefa } from "../regras/tarefas";
 import { nomeDoRun, type CartaoTime, type Time } from "../regras/times";
 import { motivoSemAgente } from "../regras/volta";
 import type { Run } from "../tipos";
-import { Amparo, Aviso, Botao, Estado, Novo, SEM_CONEXAO } from "./comum";
+import { Amparo, Aviso, Botao, Estado, Novo, SEM_CONEXAO, TrazerLider } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { Pedido } from "./EsperandoVoce";
 import { TarefaAberta } from "./TarefaAberta";
@@ -72,6 +72,7 @@ function FalarComOLider({ chave, run, time }: { chave: string; run: Run; time: T
           anotar(campo, { texto: "" });
         }}
       />
+      {lider && <TrazerLider lider={lider.terminal} de={`${nome}, ${time.nome}`} />}
     </div>
   );
 }

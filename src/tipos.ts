@@ -54,7 +54,7 @@ export interface Conexao {
   erro: string | null;
 }
 
-/** O `dux://volta`: os líderes que voltam depois de o núcleo ligar. */
+/** O `dux://volta`: os líderes que voltam depois de o núcleo ligar. `null` a cada conexão, até se saber: conta como voltando. */
 export interface Volta {
   /** O Dux está trazendo os líderes. */
   rodando: boolean;
@@ -62,6 +62,43 @@ export interface Volta {
   ate_ms: number;
   /** Por que não deu para trazê-los, ou que está demorando. */
   erro: string | null;
+  /** Quando o núcleo de agora começou, em ms; `null` sem saber. Um terminal mais velho voltou de um reinício. */
+  nucleo_ms: number | null;
+}
+
+/** Um projeto conhecido, na resposta de `equipes`. */
+export interface Equipe {
+  pasta: string;
+  /** Falso também se o disco não respondeu. */
+  existe: boolean;
+  /** O texto do `.herdr/team.md`, até 64 KB; `null` sem ele. */
+  time: string | null;
+  /** Por que não deu para ler um `team.md` que existe. */
+  erro: string | null;
+}
+
+/** O que o `abrir_lider` recebe em `pedido`: do `leaderTarget` e do `leaderStart`. */
+export interface NovoLider {
+  /** A do projeto, uma das conhecidas. */
+  pasta: string;
+  /** O nome da subpasta, se o líder abre numa; `null` se é na do projeto. */
+  sub: string | null;
+  tipo: "cto" | "cmo" | "lider";
+  /** O nome da frente num "lider"; vazio nos outros. */
+  frente: string;
+  /** O `stem`, que começa pelo tipo. */
+  nome: string;
+  mensagem: string;
+}
+
+/** A resposta do `abrir_lider`. */
+export interface LiderAberto {
+  /** O endereço. */
+  terminal: string;
+  nome: string;
+  created_ms: number | null;
+  /** Já havia um daquela frente ali: é ele, e nada foi aberto. */
+  ja_aberto: boolean;
 }
 
 /** O `dux://limites`. `uso` e `pendentes` são os últimos lidos, `null` antes disso; `erro` é o da última leitura. */
@@ -199,6 +236,8 @@ export interface Run {
   resumo?: Resumo | null;
   /** Passou do limite de tarefas, e só veio pelo código de um pedido. */
   fora_do_limite?: boolean;
+  /** Do Dux, e não do herdr-runs: ver `comOutras`. */
+  outras?: string[];
 }
 
 /** Um time de que a tela quer os papéis. */

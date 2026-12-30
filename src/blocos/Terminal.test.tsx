@@ -204,6 +204,13 @@ describe("só vendo", () => {
     expect(xterm().cols).toBe(10);
   });
 
+  test("aberto há mais de 25 dias, segue a lista na hora: o navegador corta um prazo negativo em 32 bits", async () => {
+    const { emitir } = await montar(), prazos = vi.spyOn(globalThis, "setTimeout");
+    vi.setSystemTime(Date.now() + 30 * 86_400_000);
+    await emitir("terminais", [cto, front({ cols: 90 })]);
+    expect(prazos.mock.calls.map(([, ms]) => ms).filter((ms) => ms! < 0)).toEqual([]);
+  });
+
   test("sem o RESIZE do core, segue o tamanho da lista", async () => {
     const { emitir } = await montar();
     await emitir("terminais", [cto, front({ cols: 60, rows: 20 })]);

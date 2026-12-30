@@ -428,7 +428,7 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
       if (cols && rows && (cols !== daLista.cols || rows !== daLista.rows)) {
         daLista = { cols, rows };
         clearTimeout(relogioLista);
-        relogioLista = setTimeout(seguirLista, pedidoEm + FOLGA_LISTA - Date.now());
+        relogioLista = setTimeout(seguirLista, Math.max(0, pedidoEm + FOLGA_LISTA - Date.now()));
       }
       if (!doCore && !fluxoAtivo && situacao.modo === "vendo") depois(() => term.resize(daLista.cols, daLista.rows));
       tentarDeNovo();

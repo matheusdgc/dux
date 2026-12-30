@@ -3,8 +3,9 @@ import type { Terminal } from "../tipos";
 import type { ItemEspera } from "./espera";
 import { isCto, roleLabel } from "./painel";
 import { faseDoPapel, papeisDe } from "./papeis";
-import { vivosDoRun, type ContextoTarefa } from "./tarefas";
-import { nomeDoRun, runDaSegurada, type CartaoTime, type Time } from "./times";
+import { estadoSemLider } from "./projetos";
+import { estadoVivo, vivosDoRun, type ContextoTarefa } from "./tarefas";
+import { nomeDoRun, runDaSegurada, timeDoLider, type CartaoTime, type Time } from "./times";
 
 export interface Linha {
   /** A do cartão ou, sem ele, `pedido:<chave do item>`. A mesma enquanto a tarefa ou o pedido existir. */
@@ -41,8 +42,7 @@ export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEs
       continue;
     }
     const linha = { chave: `pedido:${item.chave}`, pedidos: [item], paraDepois: paraDepois([item]) };
-    const dele = times.filter((t) => item.terminal && t.lider?.address === item.terminal.address);
-    const time = dele.find((t) => t.nome === item.time) ?? dele[0];
+    const time = item.terminal && timeDoLider(times, item.terminal);
     if (time) doLider.set(time, [...(doLider.get(time) ?? []), linha]);
     else soltos.push(linha);
   }
@@ -63,10 +63,22 @@ export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEs
   };
 }
 
-/** O nome de uma linha. O do pedido de um líder não diz de quem é: a linha está no time dele. */
-export function nomeDaLinha({ cartao, pedidos: [item] }: Linha): string {
+const RODANDO = ["Rodando", "Refazendo", "Em revisão"];
+
+/** O estado de um time, no menu e em Times. O pedido que ficou para depois não conta. */
+export function estadoDoTime({ time: t, linhas }: GrupoDaLista, ctx: ContextoTarefa): string {
+  const doLider = t.lider && !ctx.adiados?.has(t.lider.address) ? estadoVivo(t.lider, ctx.esperando) : "parado";
+  if (doLider === "esperando você" || linhas.some((l) => !l.paraDepois && l.cartao?.situacao.estado === "Esperando você")) return "esperando você";
+  const semAgente = t.lider && ctx.semAgente?.get(t.lider.address);
+  if (semAgente) return semAgente;
+  if (doLider === "trabalhando" || t.cartoes.some((c) => RODANDO.includes(c.situacao.estado))) return "trabalhando";
+  return t.lider ? "parado" : estadoSemLider(t);
+}
+
+/** O nome de uma linha. O do pedido de um líder só diz de quem é se ela está `solta`, fora do time dele. */
+export function nomeDaLinha({ cartao, pedidos: [item] }: Linha, solta?: boolean): string {
   if (cartao) return nomeDoRun(cartao.runs[0]);
-  return item.terminal && isCto(item.terminal) ? "Pedido do líder" : item.titulo;
+  return item.terminal && isCto(item.terminal) ? ["Pedido do líder", solta && item.time].filter(Boolean).join(", ") : item.titulo;
 }
 
 const e = new Intl.ListFormat("pt-BR");
@@ -88,7 +100,7 @@ export function situacaoDaLinha(linha: Linha, adiados: ItemEspera[], all: Termin
   const quem = e.format(nomes), com = nomes.length ? `com ${e.format(nomes.map((n) => `o ${n}`))}` : "";
   if (estado === "Esperando você") {
     // Com o pedido à vista, ele mesmo diz que espera.
-    return { estado, curto: `${quem} ${nomes.length > 1 ? "esperam" : "espera"} você`.trim(), longo: [!linha.pedidos.length && escrito, com].filter(Boolean).join(", ") };
+    return { estado, curto: nomes.length ? `${quem} ${nomes.length > 1 ? "esperam" : "espera"} você` : escrito, longo: [!linha.pedidos.length && escrito, com].filter(Boolean).join(", ") };
   }
   if (!com) return { estado, curto: escrito, longo: escrito };
   if (estado === "Rodando") return { estado, curto: `${quem} trabalhando`, longo: com };

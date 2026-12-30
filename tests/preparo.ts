@@ -35,3 +35,19 @@ if (typeof window !== "undefined") Element.prototype.getAnimations ??= () => [];
 
 // O xterm mede cores e letras num canvas, que o jsdom não tem, e sabe seguir sem ele.
 if (typeof window !== "undefined") HTMLCanvasElement.prototype.getContext = () => null;
+
+// Nem tem a caixa: `showModal`, com o Esc e o foco que volta a quem a abriu.
+if (typeof window !== "undefined") {
+  const antes = new WeakMap<HTMLDialogElement, Element | null>();
+  HTMLDialogElement.prototype.showModal ??= function () {
+    antes.set(this, document.activeElement);
+    this.open = true;
+    this.addEventListener("keydown", (e) => { if (e.key === "Escape") this.close(); });
+  };
+  HTMLDialogElement.prototype.close ??= function () {
+    if (!this.open) return;
+    this.open = false;
+    (antes.get(this) as HTMLElement | null)?.focus();
+    queueMicrotask(() => this.dispatchEvent(new Event("close")));
+  };
+}

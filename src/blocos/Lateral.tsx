@@ -1,17 +1,20 @@
-import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import logoClaro from "../../marca/SVG/Dux-Horizontal-Claro.svg";
 import logoEscuro from "../../marca/SVG/Dux-Horizontal-Escuro.svg";
 import simbolo from "../../marca/SVG/Dux-Simbolo-Claro.svg";
 import { useAparencia } from "../estado/aparencia";
-import { useCartoesDePedido, useDux, useTimes } from "../estado/useDux";
+import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
+import { useCartoesDePedido, useDux } from "../estado/useDux";
 import type { GrupoDoMenu } from "../regras/aparencia";
 import { linhasDeUso } from "../regras/limites";
 import { listaDeTimes, nomeDaLinha } from "../regras/lista";
 import { achaTime, arvore, tipoDoLider } from "../regras/menu";
+import { alvoDoTime } from "../regras/projetos";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Amparo, Aviso, Botao, Estado, LetraDoProjeto } from "./comum";
-import { useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
+import { Amparo, Aviso, Botao, Estado, LetraDoProjeto, ULTIMO_ESTADO } from "./comum";
+import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { Icone } from "./Icone";
+import { AbrirLider, Andamento } from "./NovoLider";
 import { alvoDe, BLOCOS, UNICOS } from "./registro";
 import { useIrALinha, useIrAoTime } from "./Times";
 
@@ -79,11 +82,12 @@ function Ramo({ chave, seta, aberto, aoAbrir, item, children }: { chave: string;
 }
 
 function Itens({ faixa }: { faixa: boolean }) {
-  const { itens, adiados, terminais, ctx, limites, erro, agora, escolhida } = useDux();
+  const { itens, adiados, terminais, conexao, ctx, limites, erro, erroTarefas, agora, escolhida } = useDux();
   const { atual: { menuFoco, menuFechados }, mudar } = useAparencia();
-  const { abrirBloco } = useArranjo();
+  const { abrirBloco, novoLider } = useArranjo();
+  const { equipes, motivo } = useAbrirLider();
   const irAosPedidos = useIrAosPedidos(), irALinha = useIrALinha(), irAoTime = useIrAoTime();
-  const times = useTimes();
+  const times = useTimesDaTela();
   const cartoes = useCartoesDePedido();
   // Também os concluídos: uma resposta tardia não reabre o pedido, e só aqui a pessoa ficaria sabendo.
   const respondidos = cartoes ? [...cartoes.abertos, ...cartoes.concluidos].filter((c) => c.novo).length : 0;
@@ -115,10 +119,14 @@ function Itens({ faixa }: { faixa: boolean }) {
   const esperam = grupos.filter((g) => g.linhas.some((l) => l.pedidos.some((p) => itens.includes(p)))).length;
   // Só o que está à vista: o foco de quem sumiu não cabe numa tarefa dobrada.
   const foco = useFocoQueFica(grupoTimes.aberto ? nos.flatMap((no) => [no.ramo, ...(no.aberto && !faixa ? no.tarefas.map(({ linha }) => linha.chave) : [])].map(noMenu)) : []);
+  const { aoClicar, recusa } = useCliqueCerto(foco.ref);
   const completo = useRef<HTMLButtonElement>(null);
+  // Com `erro`, só abrir o Dux de novo resolve, e a tela já diz isso.
+  const naoLeu = (bloco: string) => `Não deu para ler agora.${erro ? "" : ` Abra ${bloco} para tentar de novo.`}`;
+  const presos = useId(), abrirNovo = <Botao nome="Novo líder" de="Times" quieto icone="mais" aoClicar={novoLider} />;
 
   return (
-    <div className="itens" {...foco}>
+    <div className="itens" {...foco} onClickCapture={aoClicar}>
       {!faixa && (
         <>
           <label className="busca">
@@ -141,10 +149,11 @@ function Itens({ faixa }: { faixa: boolean }) {
             <li><Item bloco="mapa" /></li>
           </ul>
         </Grupo>
-        <Grupo {...grupoTimes} nome="Times" conta={<Contagem n={esperam} um="time esperando você" varios="times esperando você" espera />}>
+        <Grupo {...grupoTimes} nome="Times" conta={<Contagem n={esperam} um="time esperando você" varios="times esperando você" espera />} botao={abrirNovo}>
+          {faixa && abrirNovo}
           <ul aria-labelledby="menu-times" className="arvore">
             {nos.map(({ time, nome, terminal, ramo: chave, estado, novos, tarefas, aberto, aoAbrir }) => {
-              const tipo = tipoDoLider(time);
+              const tipo = tipoDoLider(time), alvo = !faixa && time.vaga && alvoDoTime(time.vaga, equipes);
               return (
                 <Ramo
                   key={chave}
@@ -152,14 +161,15 @@ function Itens({ faixa }: { faixa: boolean }) {
                   seta={!faixa && tarefas.length ? `Tarefas: ${nome}` : undefined}
                   aberto={aberto}
                   aoAbrir={aoAbrir}
-                  item={(
+                  item={<>
                     <button type="button" data-item title={faixa ? `${nome}, ${estado}` : nome} onClick={() => irAoTime(time.chave)}>
                       <LetraDoProjeto pasta={time.pasta} nome={time.projeto} />
-                      <span className="texto"><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
+                      <span className="texto" data-inteiro={time.projeto.includes(", em ") || undefined}><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
                       <span className="so-leitor">,</span> <span className="embaixo">{terminal && <><span>{terminal}</span>, </>}<Estado texto={estado} /></span>
                       <Contagem n={novos} um="retorno novo" varios="retornos novos" />
                     </button>
-                  )}
+                    {alvo && <><AbrirLider alvo={alvo} de={time.projeto} quieto motivoEm={motivo && presos} /><Andamento alvo={alvo} /></>}
+                  </>}
                 >
                   {tarefas.map(({ linha, papeis }) => {
                     const nome = nomeDaLinha(linha), irATarefa = () => irALinha(linha.chave);
@@ -187,18 +197,21 @@ function Itens({ faixa }: { faixa: boolean }) {
           </ul>
           {!faixa && (
             <>
+              {conexao?.ok === false && terminais && <p>{ULTIMO_ESTADO}</p>}
+              {motivo && nos.some((no) => no.time.vaga) && <p id={presos}>{motivo}</p>}
               <p aria-live="polite">{times && busca && !nos.length ? "Nada com esse nome." : ""}</p>
               {times && !busca && !nos.length && (menuFoco
                 // O botão some com o clique, e o foco vai para o que ele fez.
                 ? <p>Ninguém trabalhando agora. <Botao nome="Ver todos" de="times" aoClicar={() => { completo.current!.focus(); mudar({ menuFoco: false }); }} /></p>
-                : <p>Nenhum time ainda.</p>)}
+                : <p>Nenhum time ainda. Abra um líder no “+”.</p>)}
+              {!times && <p>{erroTarefas || erro || (!terminais && conexao?.ok === false) ? naoLeu("Times") : "Lendo…"}</p>}
             </>
           )}
         </Grupo>
         <Grupo {...grupo("limites")} nome="Limites" botao={<Botao nome="Abrir o bloco" de="Limites" quieto icone="limites" aoClicar={() => abrirBloco("limites")} />}>
           {faixa ? <Item bloco="limites" /> : (
             <>
-              {(erro || limites?.erro) && <p>Não deu para ler agora.</p>}
+              {erro || limites?.erro ? <p>{naoLeu("Limites")}</p> : limites?.uso == null && <p>Lendo…</p>}
               <ul aria-labelledby="menu-limites" className="uso">
                 {linhasDeUso(limites?.uso, agora / 1000).map(({ nome, curto, usos, estado }, i) => (
                   <li key={i} title={[...usos, estado].filter(Boolean).join(", ")}>
@@ -212,6 +225,7 @@ function Itens({ faixa }: { faixa: boolean }) {
           )}
         </Grupo>
       </div>
+      <Recusa recusa={recusa} />
     </div>
   );
 }

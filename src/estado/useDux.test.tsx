@@ -190,7 +190,7 @@ test("Responder depois tira da tela na hora, mas não do ctx das tarefas", async
   await act(() => dux.responderDepois(dux.itens[0]));
   expect(nucleo.de("responder_depois")).toEqual([{ chave: "t2", numero: vez }]);
   expect(chaves()).toEqual([]);
-  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000, perguntas: new Map(), semAgente: new Map() });
+  expect(dux.ctx).toEqual({ esperando: new Set(["t2"]), adiados: new Set(["t2"]), pendentes: [pendente()], uso: semLimites.uso, agora: AGORA / 1000, perguntas: new Map(), semAgente: new Map() });
   // O mesmo status_ms com outro texto é outro pedido.
   await nucleo.emitir("terminais", [front({ status: "blocked", status_msg: "answer: E agora?", status_ms: 5 })]);
   expect(chaves()).toEqual(["t2"]);
@@ -292,7 +292,7 @@ test("se nem dá para perguntar o estado, o erro aparece", async () => {
 });
 
 describe("um líder sem agente", () => {
-  const PARADA = { rodando: false, ate_ms: 0, erro: null };
+  const PARADA = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
   // O núcleo guarda o `turn` de antes do reinício.
   const velho = cto({ status: null, turn: 36, created_ms: AGORA - 600_000 });
   const estado = () => dux.ctx.semAgente!.get("t1");
@@ -351,6 +351,15 @@ describe("um líder sem agente", () => {
       vistos.push(estado());
     }
     expect(vistos.filter((e, i) => e !== vistos[i - 1])).toEqual(["voltando…", "não voltou"]);
+  });
+
+  test("a hora do núcleo que varia uns milésimos a cada conexão não redesenha nada", async () => {
+    const volta = { ...PARADA, nucleo_ms: AGORA - 900_000 }, nucleo = await comecar({ estado_atual: { ...tudoLido, terminais: [velho], volta } });
+    const antes = dux;
+    await nucleo.emitir("volta", { ...volta, nucleo_ms: volta.nucleo_ms + 12 });
+    expect(dux).toBe(antes);
+    await nucleo.emitir("volta", { ...volta, nucleo_ms: AGORA - 1_000 });
+    expect(dux.volta!.nucleo_ms).toBe(AGORA - 1_000);
   });
 
   test("retomarLider chama uma vez com dois cliques, diz o motivo se falha, e o clique seguinte o apaga", async () => {

@@ -12,6 +12,8 @@ export interface ContextoTarefa {
    * faria "Responder depois" mudar o estado da tarefa.
    */
   esperando: Set<string>;
+  /** Os endereços de quem, entre eles, a pessoa deixou para depois. */
+  adiados?: Set<string>;
   pendentes: Pendente[];
   /** Ver `nomeDoModelo`. */
   uso?: unknown;
@@ -52,12 +54,26 @@ export function liderDe({ parent }: Terminal, all: Terminal[], passou: string[] 
   return isCto(dono) ? dono : liderDe(dono, all, [...passou, dono.address]);
 }
 
+/** As tarefas abertas, cada uma com as pastas das de mesmo nome em outros projetos. */
+export function comOutras(runs: Run[]): Run[] {
+  const projeto = (r: Run) => norm(r.project || r.folder), abertas = runs.filter((r) => !r.archived);
+  return runs.map((run) => {
+    const outras = run.archived ? [] : abertas.filter((r) => r.run === run.run && projeto(r) !== projeto(run)).flatMap((r) => [r.project, r.folder]).filter(Boolean) as string[];
+    return outras.length ? { ...run, outras } : run;
+  });
+}
+
+/** Até onde `cwd` entra na mais funda destas pastas em que ele fica; 0 fora de todas. */
+const fundo = (cwd: string, pastas: string[]) => Math.max(0, ...pastas.filter((p) => dentro(cwd, p)).map((p) => norm(p).length));
+
 /** `roleTerminals`, sem os que com certeza são de outro projeto: ele só olha o nome, e dois projetos podem ter uma tarefa de mesmo nome. */
 export function vivosDoRun(all: Terminal[], run: Run): Record<string, PapelVivo> {
   const pastas = [run.project, run.folder].map(norm).filter(Boolean);
   function deOutro(t: Terminal) {
     const { cwd } = t, lider = liderDe(t, all);
     const dele = lider?.state === "live" && pastaDe(lider);
+    // Sem um líder aberto que o tenha aberto, vale a pasta em que ele roda.
+    if (!dele && t.parent !== run.cto?.address && cwd && run.outras) return fundo(cwd, run.outras) > fundo(cwd, pastas);
     // Sem saber uma das pastas não há prova.
     if (!dele || lider?.address === run.cto?.address || !cwd || !pastas.length || pastas.includes(norm(dele))) return false;
     if (!pastas.some((p) => dentro(cwd, p))) return true;

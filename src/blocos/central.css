@@ -17,6 +17,10 @@
   margin-bottom: var(--e1);
 }
 
+.escrever > button {
+  margin-top: var(--e1);
+}
+
 .escrever legend {
   margin-bottom: calc(var(--e1) / 2);
 }

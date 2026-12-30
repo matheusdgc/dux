@@ -24,7 +24,7 @@ const SEM_TIME = "Time não identificado";
 
 function Situacao({ estado, motivo, desde }: Linha) {
   const { agora } = useDux();
-  if (estado === "esperando você") return "espera você";
+  if (estado === "esperando você") return estado;
   const diz = motivo ?? (desde !== undefined && ha(agora - desde));
   return diz ? <><span className="so-leitor">{estado}, </span>{diz}</> : estado;
 }
@@ -180,7 +180,7 @@ const doTimeDe = (f: Faixa) => f.etapas.flatMap((e) => e.papeis).flatMap((p) => 
 
 export function Mapa({ api }: IDockviewPanelProps) {
   const { runs, terminais, ctx, itens, lideres, conexao, erro, erroTarefas } = useDux();
-  const { abrirBloco } = useArranjo();
+  const { abrirBloco, novoLider } = useArranjo();
   const { atual, mudar } = useAparencia();
   const times = useTimes();
   const aVista = useAVista(api);
@@ -248,7 +248,7 @@ export function Mapa({ api }: IDockviewPanelProps) {
         {semConexao && <p>{PERGUNTAS_VOLTAM}</p>}
         {semConexao && desenho && <p>O estado dos agentes é o último que se sabia.</p>}
         {!desenho && !erro && !semConexao && <p>Lendo os times…</p>}
-        {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr.</p>}
+        {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr. <Botao nome="Novo líder" de="Mapa" aoClicar={novoLider} /></p>}
         {faixas.map((f) => <FaixaDoTime key={f.chave} {...f} leitura={leituraDe(f)} reler={reler} modelos={{ saber, aberto: abertoEm(f)?.role, botao: botaoDaAberta, alternar: (role) => alternar(f.chave, role) }} fila={filaAberta(f)} />)}
         {semTime.length > 0 && (
           <section className="time" data-chave={SEM_TIME} tabIndex={-1} aria-labelledby="sem-time">

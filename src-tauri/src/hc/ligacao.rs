@@ -12,17 +12,20 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::conexao::{ErroHc, HcConexao, conectar, nao_abriu};
 use super::dialogo::{self, limpo};
-use super::terminais::ler_terminal;
+use super::terminais::{Terminais, Terminal, ler_terminal};
 use crate::dados::agora_ms;
 use crate::dados::pedidos::{Envio, EstadoEnvio};
 use crate::dados::projetos::e_lider;
 use crate::processo::comando;
 
 pub const PRAZO: Duration = Duration::from_secs(10);
+/// O da conexão que pode ligar um core parado: num PC que acabou de abrir, isso demora.
+const PRAZO_LIGAR: Duration = Duration::from_secs(60);
 /// O hc só aperta a tecla 3 s depois de a pessoa parar de digitar naquele terminal.
 const PRAZO_TECLA: Duration = Duration::from_secs(20);
 /// O hc espera até 60 s por um rascunho da pessoa naquele terminal.
 const PRAZO_ENVIO: Duration = Duration::from_secs(90);
+const PRAZO_ABRIR: Duration = Duration::from_secs(30);
 /// Quantas vezes conferir o líder de novo se ele muda de estado antes de o hc digitar.
 const TENTATIVAS: u32 = 3;
 /// Quanto a tela tem para mudar depois da tecla, e de quanto em quanto tempo olhar.
@@ -42,6 +45,8 @@ const PERMISSAO: &str = "Permissão se responde no terminal.";
 const LIDER_FECHOU: &str = "Este líder fechou.";
 const LIDER_ESPERA: &str = "O líder está esperando você.";
 const ENVIO_INCERTO: &str = "Não deu para saber se o pedido chegou. Confira no terminal.";
+const DEMOROU_A_ABRIR: &str =
+    "O Herdr demorou demais para responder. Veja se o líder abriu antes de tentar de novo.";
 pub const NAO_VAZIO: &str = "O terminal deste líder não está vazio. Abra para ver.";
 
 /// O programa `hc`.
@@ -70,7 +75,18 @@ impl Nucleo {
         }
         let antes = self.antes.iter().map(String::as_str);
         let args: Vec<&str> = antes.chain(["connect"]).collect();
-        conectar(&self.programa, &args).await
+        let prazo = if ligar { PRAZO_LIGAR } else { PRAZO };
+        conectar(&self.programa, &args, prazo).await
+    }
+
+    /// Os terminais de agora, perguntados ao core: a lista que o Dux acompanha pode estar atrasada.
+    pub async fn terminais(&self) -> Result<Vec<Terminal>, ErroHc> {
+        let hc = self.conectar(false).await?;
+        let foto = timeout(PRAZO, hc.chamar("events.subscribe", json!({}))).await;
+        // A foto basta: ninguém leria os eventos.
+        hc.derrubar().await;
+        let foto = foto.unwrap_or(Err(ErroHc::Fechada))?;
+        Ok(Terminais::da_foto(&foto).lista())
     }
 
     /// Há quanto tempo o core está ligado. Um core parado dá erro, e continua parado.
@@ -78,6 +94,31 @@ impl Nucleo {
         let ligado = self.status().await?["uptime_ms"].as_u64();
         let sem_idade = || ErroHc::Protocolo("o hc não disse há quanto tempo está ligado".into());
         ligado.map(Duration::from_millis).ok_or_else(sem_idade)
+    }
+
+    /// Abre um terminal com o `hc run`, sem esperar o programa dele, e devolve o registro. `args` são as opções e o
+    /// programa. O erro vai para a tela, como o hc o escreveu.
+    pub async fn abrir(&self, args: &[&str]) -> Result<Value, String> {
+        // O `hc run` também ligaria um core parado.
+        self.status().await.map_err(|e| e.to_string())?;
+        let mut run = comando(&self.programa);
+        run.args(&self.antes).args(["run", "--bg", "--json"]);
+        run.args(args).stdin(Stdio::null());
+        let saida = timeout(PRAZO_ABRIR, run.output())
+            .await
+            .map_err(|_| DEMOROU_A_ABRIR)?
+            .map_err(|e| nao_abriu(e).to_string())?;
+        let registro: Value = serde_json::from_slice(&saida.stdout).unwrap_or_default();
+        if saida.status.success() && registro["address"].is_string() {
+            return Ok(registro);
+        }
+        let texto = String::from_utf8_lossy(&saida.stderr);
+        let erro: Value = serde_json::from_str(&texto).unwrap_or_default();
+        let motivo = erro["error"]["message"].as_str().unwrap_or(texto.trim());
+        Err(match motivo {
+            "" => "O Herdr não abriu o líder, e não disse por quê.".into(),
+            motivo => motivo.into(),
+        })
     }
 
     /// O `hc server status` é o que pergunta pelo core sem ligá-lo.
@@ -114,7 +155,7 @@ pub struct Ligacao {
 }
 
 /// A vez de um terminal, devolvida quando sai de cena.
-pub struct Vez<'a> {
+struct Vez<'a> {
     ocupados: &'a Mutex<HashSet<String>>,
     terminal: &'a str,
 }
@@ -296,11 +337,6 @@ impl Ligacao {
         self.pedir(hc, "terminal.get", params, PRAZO).await
     }
 
-    /// A vez de escrever no terminal, se ninguém está com ela.
-    pub fn vez<'a>(&'a self, terminal: &'a str) -> Option<Vez<'a>> {
-        Vez::pegar(&self.ocupados, terminal)
-    }
-
     /// `Ok` se ali há um líder sem agente e só o prompt do terminal, onde dá para digitar um comando. O erro vai
     /// para a tela. `terminal` é o endereço, não o nome.
     pub async fn conferir_vazio(
@@ -349,8 +385,7 @@ impl Ligacao {
         pedido: &Pedido,
     ) -> Result<Resposta, String> {
         // Um segundo clique não espera a vez: responderia ao pedido seguinte.
-        let _vez = self
-            .vez(terminal)
+        let _vez = Vez::pegar(&self.ocupados, terminal)
             .ok_or("Este terminal já está recebendo uma resposta.")?;
         // Uma conexão só, do começo ao fim: se ela cai, o que foi conferido não vale mais.
         let hc = &self.conexao().await.map_err(|e| e.to_string())?;
@@ -1260,6 +1295,29 @@ mod tests {
         ligacao.nucleo.conectar(true).await.unwrap();
         assert_eq!(registro(&pasta)[2..], ["connect"]);
         assert!(ligacao.ler_tela("t1", 30).await.is_ok());
+    }
+
+    /// Ligar o core num PC que acabou de abrir leva mais que os 10 s das outras.
+    #[tokio::test]
+    async fn so_a_conexao_que_liga_o_core_espera_60_s() {
+        for (ligar, segundos, conecta) in [(false, 11, false), (true, 50, true), (true, 61, false)]
+        {
+            let pasta = Pasta::nova();
+            let segura = pasta.join("segura");
+            fs::write(&segura, "").unwrap();
+            let nucleo = falso(&pasta, json!({"segura": segura}));
+            let esperar = async {
+                while registro(&pasta).last().is_none_or(|l| l != "connect") {
+                    sleep(Duration::from_millis(20)).await;
+                }
+                tokio::time::pause();
+                tokio::time::advance(Duration::from_secs(segundos)).await;
+                tokio::time::resume();
+                fs::remove_file(&segura).unwrap();
+            };
+            let (hc, ()) = tokio::join!(nucleo.conectar(ligar), esperar);
+            assert_eq!(hc.is_ok(), conecta, "{ligar} {segundos}");
+        }
     }
 
     #[tokio::test]

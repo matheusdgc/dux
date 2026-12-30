@@ -90,12 +90,16 @@
   /* O meio encolhe até aqui: três itens à vista, além do campo e do Foco. */
   height: calc(12rem * var(--tamanho));
   margin-inline: 0;
+  /* O lugar de `Recusa`. */
+  position: relative;
 }
 
 .rolagem {
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
+  /* O anel de foco do primeiro item. */
+  padding-block-start: calc(var(--anel) + var(--anel-fora));
   padding-inline-start: var(--e1);
   /* O que só leitores de tela usam não estica a área. */
   position: relative;
@@ -285,6 +289,16 @@
   text-overflow: ellipsis;
 }
 
+/* A pasta de cima, no fim do nome, é o que separa dois projetos iguais: cortada, não serviria. */
+.arvore > li > .ramo .texto[data-inteiro] {
+  display: block;
+  white-space: normal;
+}
+
+.lateral:not([data-faixa]) .arvore .letra-do-projeto:has(+ [data-inteiro]) {
+  align-self: start;
+}
+
 .lateral:not([data-faixa]) .arvore button[data-item]:has(> .embaixo) {
   column-gap: calc(var(--e1) * 0.75);
   display: grid;
@@ -331,6 +345,29 @@
   min-width: 0;
 }
 
+/* Um time sem líder: o botão que abre um fica ao lado do nome ou, se não cabe, embaixo dele, sempre à direita. */
+.ramo:has(> [data-escreve]) {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ramo:has(> [data-escreve]) > button[data-item] {
+  flex: 1 1 calc(6.5rem * var(--tamanho));
+  width: auto;
+}
+
+.ramo > button[data-escreve]:not([class]) {
+  font-size: var(--t-detalhe);
+  margin-inline-start: auto;
+}
+
+
+.lateral .ramo > p.nao-voltou {
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  margin: 0;
+}
+
 /* A seta fica embaixo da do grupo, e sobra mais linha para o nome. */
 .arvore {
   margin-inline-start: calc(var(--e1) / -2);
@@ -350,6 +387,12 @@
   padding: 0;
   position: absolute;
   width: var(--seta);
+}
+
+/* Ao lado do nome, também com o botão ou um recado embaixo dele: a altura é a das duas linhas do item. */
+.ramo:has(> [data-escreve]) > button[data-seta]:not([class]) {
+  bottom: auto;
+  height: calc((var(--t-menu) + var(--t-detalhe)) * var(--altura-titulo) + var(--e1) + 2 * var(--traco));
 }
 
 /* O recuo das tarefas é menor que a seta: "reprovou na rodada anterior" tem de caber num papel. */
@@ -424,6 +467,11 @@
   margin: 0;
 }
 
+.lateral[data-faixa] .rolagem button[data-so-icone]:not([class]) {
+  display: flex;
+  margin-inline: auto;
+}
+
 .lateral[data-faixa] .ramo {
   padding: 0;
 }
@@ -444,6 +492,7 @@
   max-height: 100%;
   max-width: min(36rem, 100%);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--e1);
   position-anchor: --blocos;
   position-area: top span-right;
