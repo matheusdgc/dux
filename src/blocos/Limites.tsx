@@ -29,6 +29,7 @@ export function Limites({ api }: Pick<IDockviewPanelProps, "api">) {
       <div className="bloco" {...foco} onClickCapture={aoClicar}>
         {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
         {limites?.erro && <Aviso titulo="Não deu para ler os limites" erro={limites.erro} tentar={lerDeNovo.limites} />}
+        {limites?.erro_pausas && <Aviso titulo="Não deu para ler as pausas" erro={limites.erro_pausas} tentar={lerDeNovo.pausas} />}
         {limites?.erro && lido && <p>Os números abaixo são da última leitura que deu certo.</p>}
         {!lido && !falhou && <p>Lendo os limites…</p>}
         {lido && !linhas.length && !falhou && <p>Nenhum modelo com uso para mostrar.</p>}

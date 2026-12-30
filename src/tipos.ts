@@ -109,8 +109,11 @@ export interface Limites {
   pendentes: Pendente[] | null;
   /** Por `nome` do `uso`, só dos modelos que têm uma. `null` antes da primeira leitura. */
   pausas?: Record<string, PausaDoModelo> | null;
-  /** De qualquer uma das três leituras, sem dizer de qual. */
+  /** Quando começou a leitura que as deu, em ms. */
+  pausas_em?: number | null;
+  /** Do uso ou das pendências. */
   erro: string | null;
+  erro_pausas?: string | null;
 }
 
 /** O Herdr pergunta antes de usar o modelo a partir destas porcentagens. */

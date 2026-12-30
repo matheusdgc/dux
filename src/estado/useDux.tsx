@@ -17,8 +17,6 @@ import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 /** Um agente que não começou nesse tempo depois de abrir parou num aviso. */
 const COMECO = 20_000;
 const RELOGIO = 5_000;
-/** Uma leitura das pausas que começou antes de uma mudança pode chegar até este tempo depois dela. */
-const LEITURA_VELHA = 40_000;
 
 interface Dados {
   /** `null` antes do primeiro valor, como os três seguintes. */
@@ -232,30 +230,24 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux[
     perguntas.seguir(terminais);
   }
 
-  /** Por modelo e campo, o que a pessoa acabou de gravar: uma leitura velha não traz de volta o que havia antes. */
-  const gravadas = new Map<string, { de: unknown; para: unknown; ate: number }>();
-  const aGravada = (modelo: string) => ([campo, valor]: [string, unknown]) => {
-    const chave = `${modelo} ${campo}`, g = gravadas.get(chave);
-    // shortcut: voltar no Herdr ao valor de antes, neste tempo, só aparece na leitura seguinte; para ser na hora, o evento teria de dizer quando a leitura começou.
-    if (g && valor === g.de && Date.now() < g.ate) return [campo, g.para];
-    gravadas.delete(chave);
-    return [campo, valor];
-  };
-  const asPausas = (lidas: Limites["pausas"]) => lidas && Object.fromEntries(Object.entries(lidas).filter(([, p]) => ePausa(p))
-    .map(([modelo, p]) => [modelo, Object.fromEntries(Object.entries(p).map(aGravada(modelo)))])) as Record<string, PausaDoModelo>;
+  /** Por modelo e campo, o que a pessoa gravou e quando: uma leitura que começou antes não traz de volta o que havia. */
+  const gravadas = new Map<string, { de: unknown; para: unknown; em: number }>();
+  const asPausas = ({ pausas: lidas, pausas_em }: Limites) => lidas && Object.fromEntries(Object.entries(lidas).filter(([, p]) => ePausa(p))
+    .map(([modelo, p]) => [modelo, Object.fromEntries(Object.entries(p).map(([campo, valor]) => {
+      const g = gravadas.get(`${modelo} ${campo}`);
+      return [campo, g && valor === g.de && (pausas_em ?? 0) < g.em ? g.para : valor];
+    }))])) as Record<string, PausaDoModelo>;
   const publicarLimites = (limites: Limites) => publicar({ limites: { ...limites, uso: comPausas(limites.uso, limites.pausas) } });
   const mudarPausa: Dux["mudarPausa"] = async (modelo, campo, de, para) => {
     const chave = `${modelo} ${campo}`;
-    if (!await invoke<boolean>("mudar_pausa", { modelo, campo: campo === "5 horas" ? "5h" : campo, de, para })) {
-      gravadas.delete(chave);
-      return false;
-    }
-    gravadas.set(chave, { de, para, ate: Date.now() + LEITURA_VELHA });
+    // Se esta não gravou, ou ninguém sabe, vale o que for lido.
+    const gravou = await invoke<boolean>("mudar_pausa", { modelo, campo: campo === "5 horas" ? "5h" : campo, de, para }).finally(() => gravadas.delete(chave));
+    if (!gravou) return false;
+    gravadas.set(chave, { de, para, em: Date.now() });
     const { limites } = dados, pausa = limites?.pausas?.[modelo];
     if (limites && pausa) publicarLimites({ ...limites, pausas: { ...limites.pausas, [modelo]: { ...pausa, [campo]: para } } });
     return true;
   };
-  let falhava = false;
 
   const receber: Record<string, (valor: never) => void> = {
     conexao(conexao: Conexao) {
@@ -278,17 +270,11 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux[
       publicar({ terminais });
     },
     limites(limites: Limites) {
-      const pausas = asPausas(limites.pausas);
+      const pausas = asPausas(limites);
       if (estranho(limites.pendentes, ePendente)) {
-        falhava = true;
-        return publicarLimites({ uso: limites.uso, pendentes: dados.limites?.pendentes ?? null, pausas: pausas ?? dados.limites?.pausas, erro: naoEntende("herdr-uso") });
+        return publicarLimites({ ...limites, pendentes: dados.limites?.pendentes ?? null, pausas: pausas ?? dados.limites?.pausas, erro: naoEntende("herdr-uso") });
       }
-      // Pode ser só das pausas, que não valem um alarme com o resto lido: relê só elas, e o que sobrar é das outras.
-      // shortcut: se só as pausas falham duas vezes seguidas, o alarme aparece; para nunca, o núcleo teria de dizer de qual leitura é o erro.
-      const soPausas = !!limites.erro && !falhava && limites.pausas !== undefined && limites.uso != null && limites.pendentes != null;
-      falhava = !!limites.erro;
-      publicarLimites({ ...limites, pausas, erro: soPausas ? null : limites.erro });
-      if (soPausas) void invoke("tentar_de_novo", { qual: "pausas" });
+      publicarLimites({ ...limites, pausas });
     },
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
     projetos: (conhecidos: string[]) => publicar({ conhecidos }),

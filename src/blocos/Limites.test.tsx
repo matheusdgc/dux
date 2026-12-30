@@ -95,3 +95,28 @@ test("abrir o bloco e voltar para a janela releem só as pausas", async () => {
   expect(relidas(de)).toBe(aoAbrir + 1);
   expect(de("tentar_de_novo").every(({ qual }) => qual === "pausas")).toBe(true);
 });
+
+test("escondido, não relê nada; de volta à vista, relê uma vez", async () => {
+  const { de } = await montar({ ...comUso, pausas: { codex: PAUSA } });
+  const aoAbrir = relidas(de);
+  const janela = (estado: "hidden" | "visible") => act(async () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(estado);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await janela("hidden");
+  await act(async () => { fireEvent.focus(window); });
+  expect(relidas(de)).toBe(aoAbrir);
+  await janela("visible");
+  await act(async () => { fireEvent.focus(window); });
+  expect(relidas(de)).toBe(aoAbrir + 2);
+});
+
+test("se só as pausas falham, só Limites diz, e os números de uso continuam valendo", async () => {
+  const { de, emitir } = await montar();
+  await emitir("limites", { ...comUso, pausas: { codex: PAUSA }, erro_pausas: "O script do Herdr demorou demais e foi parado." });
+  expect(screen.getAllByRole("alert").flatMap((a) => a.textContent || [])).toEqual([expect.stringContaining("Não deu para ler as pausasO script do Herdr demorou demais e foi parado.")]);
+  expect(painel().textContent).not.toMatch(/ler os limites|última leitura/);
+  const antes = relidas(de);
+  await act(async () => { fireEvent.click(bloco().getByRole("button", { name: "Tentar de novo: Não deu para ler as pausas" })); });
+  expect(de("tentar_de_novo").slice(antes)).toEqual([{ qual: "pausas" }]);
+});

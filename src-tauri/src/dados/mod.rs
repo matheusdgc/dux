@@ -133,7 +133,7 @@ impl Lido {
 
 /// Lê o uso, as pendências e as pausas ao abrir, a cada 5 min e quando o `gatilho` pede; um dos `avisos` de
 /// pendência nova relê tudo menos o uso, e o `reler_pausas`, só as pausas. Cada um chega por si: o uso demora e
-/// pode falhar sem segurar os outros.
+/// pode falhar sem segurar os outros. O erro das pausas vem à parte: sem elas, os limites continuam certos.
 pub async fn seguir_limites<Uso, Pendentes, Pausas>(
     mut avisos: mpsc::Receiver<()>,
     gatilho: &Notify,
@@ -149,18 +149,26 @@ pub async fn seguir_limites<Uso, Pendentes, Pausas>(
 {
     let (ler_uso, ler_pendentes) = (Notify::new(), Notify::new());
     let lidos = Mutex::new([(); 3].map(|()| Lido::default()));
+    // Quando começou a última leitura boa das pausas: antes de uma gravação, ela ainda traz o que havia.
+    let pausas_em = Mutex::new(None);
     let contar = |qual: usize, lido| {
         let mut lidos = lidos.lock().unwrap();
         lidos[qual].guardar(lido);
-        let mut erros: Vec<&str> = Vec::new();
-        for erro in lidos.iter().filter_map(|l| l.erro.as_deref()) {
-            if !erros.contains(&erro) {
-                erros.push(erro);
-            }
-        }
+        let [uso, pendentes, pausas] = &*lidos;
+        let mut erros: Vec<&str> = [uso, pendentes]
+            .into_iter()
+            .filter_map(|l| l.erro.as_deref())
+            .collect();
+        erros.dedup();
         let erro = (!erros.is_empty()).then(|| erros.join(" "));
-        let [uso, pendentes, pausas] = lidos.each_ref().map(|l| &l.valor);
-        emitir(json!({"uso": uso, "pendentes": pendentes, "pausas": pausas, "erro": erro}));
+        emitir(json!({
+            "uso": uso.valor,
+            "pendentes": pendentes.valor,
+            "pausas": pausas.valor,
+            "pausas_em": *pausas_em.lock().unwrap(),
+            "erro": erro,
+            "erro_pausas": pausas.erro,
+        }));
     };
     let pedidos = async {
         // O primeiro toque vem na hora: é a leitura ao abrir.
@@ -191,7 +199,12 @@ pub async fn seguir_limites<Uso, Pendentes, Pausas>(
     let leituras_pausas = async {
         loop {
             reler_pausas.notified().await;
-            contar(2, pausas().await);
+            let comecou = agora_ms();
+            let lidas = pausas().await;
+            if lidas.is_ok() {
+                *pausas_em.lock().unwrap() = Some(comecou);
+            }
+            contar(2, lidas);
         }
     };
     tokio::join!(pedidos, leituras_uso, leituras_pendentes, leituras_pausas);
@@ -507,6 +520,12 @@ mod tests {
         assert_eq!(*pausas.borrow(), [0, 100, 300, 310, 600]);
     }
 
+    /// O `pausas_em` muda a cada vez, e tem um teste só dele.
+    fn sem_hora(mut limites: Value) -> Value {
+        limites.as_object_mut().unwrap().remove("pausas_em");
+        limites
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_pausa_chega_sem_reler_o_uso() {
         let (_avisar, avisos) = mpsc::channel(1);
@@ -524,6 +543,7 @@ mod tests {
             }
         };
         let vistos = RefCell::new(Vec::new());
+        let ver = |v| vistos.borrow_mut().push(sem_hora(v));
         let passos = async {
             sleep(SEGUNDO).await;
             for _ in 0..2 {
@@ -532,13 +552,13 @@ mod tests {
             }
         };
         tokio::select! {
-            _ = seguir_limites(avisos, &gatilho, &reler, || ler(0), || ler(1), || ler(2), |v| vistos.borrow_mut().push(v)) => panic!("parou"),
+            _ = seguir_limites(avisos, &gatilho, &reler, || ler(0), || ler(1), || ler(2), ver) => panic!("parou"),
             _ = passos => {}
         }
         assert_eq!([0, 1, 2].map(|qual| lidas[qual].get()), [1, 1, 3]);
         let com = |pausa: u32, erro: Option<String>| {
             let [uso, pausas] = [1, pausa].map(|n| json!({"claude": {"5 horas": n}}));
-            json!({"uso": uso, "pendentes": uso, "pausas": pausas, "erro": erro})
+            json!({"uso": uso, "pendentes": uso, "pausas": pausas, "erro": null, "erro_pausas": erro})
         };
         // A falha guarda o último valor, com o erro do lado.
         let tempo = ErroScript::Tempo.to_string();
@@ -554,6 +574,7 @@ mod tests {
         let (gatilho, reler) = (Notify::new(), Notify::new());
         let (usos, pendencias, lidas) = (Cell::new(0), Cell::new(0), Cell::new(0));
         let vistos = RefCell::new(Vec::new());
+        let ver = |v| vistos.borrow_mut().push(sem_hora(v));
         // Cada leitura dá o próximo da lista.
         let uso = || {
             usos.set(usos.get() + 1);
@@ -578,7 +599,7 @@ mod tests {
                 }
             }
         };
-        // A última falha como o uso, com o erro dos pendentes entre os dois.
+        // A última falha como o uso, e o erro dela vem à parte.
         let pausas = || {
             lidas.set(lidas.get() + 1);
             let n = lidas.get();
@@ -600,7 +621,7 @@ mod tests {
             sleep(SEGUNDO * 2).await;
         };
         tokio::select! {
-            _ = seguir_limites(avisos, &gatilho, &reler, uso, pendentes, pausas, |v| vistos.borrow_mut().push(v)) => panic!("parou"),
+            _ = seguir_limites(avisos, &gatilho, &reler, uso, pendentes, pausas, ver) => panic!("parou"),
             _ = passos => {}
         }
         let (tempo, ausente) = (
@@ -608,17 +629,85 @@ mod tests {
             ErroScript::NaoEncontrado.to_string(),
         );
         let esperado = [
-            json!({"uso": null, "pendentes": [1], "pausas": null, "erro": null}),
-            json!({"uso": null, "pendentes": [1], "pausas": {"n": 1}, "erro": null}),
-            json!({"uso": null, "pendentes": [1], "pausas": {"n": 1}, "erro": tempo}),
-            json!({"uso": null, "pendentes": [2], "pausas": {"n": 1}, "erro": tempo}),
-            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": tempo}),
-            // O que já se sabia continua na tela, com o erro do lado, e o mesmo erro é dito uma vez só.
-            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": format!("{tempo} {ausente}")}),
-            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": format!("{tempo} {ausente}")}),
-            json!({"uso": ["uso"], "pendentes": [2], "pausas": {"n": 2}, "erro": format!("{ausente} {tempo}")}),
+            json!({"uso": null, "pendentes": [1], "pausas": null, "erro": null, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [1], "pausas": {"n": 1}, "erro": null, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [1], "pausas": {"n": 1}, "erro": tempo, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 1}, "erro": tempo, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": tempo, "erro_pausas": null}),
+            // O que já se sabia continua na tela, com o erro do lado.
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": format!("{tempo} {ausente}"), "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": format!("{tempo} {ausente}"), "erro_pausas": tempo}),
+            json!({"uso": ["uso"], "pendentes": [2], "pausas": {"n": 2}, "erro": ausente, "erro_pausas": tempo}),
         ];
         assert_eq!(*vistos.borrow(), esperado);
+    }
+
+    /// O mesmo erro no uso e nas pendências, como a falta do Python, é dito uma vez só.
+    #[tokio::test(start_paused = true)]
+    async fn o_mesmo_erro_uma_vez_so() {
+        let (_avisar, avisos) = mpsc::channel(1);
+        let (gatilho, reler) = (Notify::new(), Notify::new());
+        let vistos = RefCell::new(Vec::new());
+        let falha = || async { Err(ErroScript::Tempo) };
+        tokio::select! {
+            _ = seguir_limites(avisos, &gatilho, &reler, falha, falha, falha, |v| vistos.borrow_mut().push(sem_hora(v))) => panic!("parou"),
+            _ = sleep(SEGUNDO) => {}
+        }
+        let tempo = ErroScript::Tempo.to_string();
+        assert_eq!(
+            vistos.borrow()[2],
+            json!({"uso": null, "pendentes": null, "pausas": null, "erro": tempo, "erro_pausas": tempo})
+        );
+    }
+
+    /// A tela só troca o que a pessoa gravou por uma leitura que começou depois: a hora é a do começo, e só a das
+    /// pausas, e só a de uma que deu certo.
+    #[tokio::test(start_paused = true)]
+    async fn as_pausas_dizem_quando_a_leitura_comecou() {
+        let (_avisar, avisos) = mpsc::channel(1);
+        let (gatilho, reler) = (Notify::new(), Notify::new());
+        let comecos = RefCell::new(Vec::new());
+        let vistos = RefCell::new(Vec::new());
+        let vazio = || async { Ok(json!([])) };
+        // O relógio do teste está parado, e a hora é a de verdade.
+        let demorar = || std::thread::sleep(Duration::from_millis(20));
+        let pausas = || {
+            demorar();
+            comecos.borrow_mut().push(agora_ms());
+            let n = comecos.borrow().len();
+            async move {
+                demorar();
+                match n {
+                    2 => Err(ErroScript::Tempo),
+                    _ => Ok(json!({"n": n})),
+                }
+            }
+        };
+        let antes = agora_ms();
+        let passos = async {
+            sleep(SEGUNDO).await;
+            for _ in 0..2 {
+                reler.notify_one();
+                sleep(SEGUNDO).await;
+            }
+        };
+        tokio::select! {
+            _ = seguir_limites(avisos, &gatilho, &reler, vazio, vazio, pausas, |v| vistos.borrow_mut().push(v)) => panic!("parou"),
+            _ = passos => {}
+        }
+        let vistos = vistos.borrow();
+        assert_eq!(vistos[0]["pausas_em"], Value::Null);
+        let em: Vec<u64> = vistos[2..]
+            .iter()
+            .map(|v| v["pausas_em"].as_u64().unwrap())
+            .collect();
+        let comecos = comecos.borrow();
+        assert!(antes <= em[0] && em[0] < comecos[0], "{em:?} {comecos:?}");
+        assert_eq!(em[1], em[0]);
+        assert!(
+            comecos[1] <= em[2] && em[2] < comecos[2],
+            "{em:?} {comecos:?}"
+        );
     }
 
     /// `pendentes` lista os arquivos de `pausas`, ao lado dele; sem argumento, roda `uso`.
@@ -724,8 +813,8 @@ else:
             })
             .await;
             assert_eq!(
-                v,
-                json!({"uso": null, "pendentes": ["t1"], "pausas": {}, "erro": null})
+                sem_hora(v),
+                json!({"uso": null, "pendentes": ["t1"], "pausas": {}, "erro": null, "erro_pausas": null})
             );
             fs::write(core.join("pausas/t2.json"), "{}").unwrap();
             ate(vistos, FOLGA, |v| v["pendentes"] == json!(["t1", "t2"])).await;

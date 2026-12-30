@@ -12,7 +12,7 @@ const JANELAS = [["5 horas", "Nas 5 horas"], ["semana", "Na semana"]] as const;
 const ONDE = { on: "", "5 horas": " nas 5 horas", semana: " na semana" };
 const NADA = { feitas: [] as Mudanca[], mudaram: [] as Mudanca[], falhas: [] as (Mudanca & { motivo: string })[], desfazer: [] as Mudanca[], voltou: false };
 
-const sem = <T extends object>(valores: T, campos: Mudanca[]) => Object.fromEntries(Object.entries(valores).filter(([c]) => !campos.some((m) => m.campo === c))) as T;
+const so = <T extends object>(valores: T, fica: (campo: Campo) => boolean) => Object.fromEntries(Object.entries(valores).filter(([c]) => fica(c as Campo))) as T;
 const serve = (escrito: string) => /^\d+$/.test(escrito) && +escrito >= 1 && +escrito <= 99;
 
 function oQueGravou(nome: string, feitas: Mudanca[]): string[] {
@@ -36,17 +36,24 @@ export function Pausa({ modelo, nome, pausa, frase, aberta, abrir, fechar, preso
   preso: boolean;
   umaPorVez(gravar: () => Promise<void>): void;
 }) {
-  const { mudarPausa } = useDux();
+  const { mudarPausa, limites } = useDux();
   const id = useId(), raiz = useRef<HTMLDivElement>(null);
   /** O que a tela mostrava quando a pessoa abriu: é o `de` de cada gravação, e um dado novo não o troca. */
   const [base, setBase] = useState<Partial<PausaDoModelo>>({});
   const [escrito, setEscrito] = useState<{ on?: boolean; "5 horas"?: string; semana?: string }>({});
   const [errados, setErrados] = useState<Campo[]>([]);
   const [gravando, setGravando] = useState(false);
-  const [{ feitas, mudaram, falhas, desfazer, voltou }, setResultado] = useState(NADA);
+  const [{ feitas, mudaram, desfazer, voltou, ...resultado }, setResultado] = useState(NADA);
+  // Sem a que ninguém sabia se tinha gravado, quando se vê que gravou.
+  const falhas = resultado.falhas.filter((f) => pausa[f.campo] !== f.para);
 
   const de = { ...pausa, ...base }, liga = escrito.on ?? de.on;
   const da = `a pausa do ${nome}`;
+  /** "080" é o mesmo 80. */
+  const mudou = (campo: Campo) => {
+    const novo = `${escrito[campo] ?? de[campo]}`;
+    return novo !== `${de[campo]}` && !(serve(novo) && +novo === de[campo]);
+  };
   // Mudou de novo no Herdr: nem a frase nem "Desfazer" servem mais.
   const vale = gravando || [...feitas, ...desfazer].every((m) => pausa[m.campo] === m.para);
 
@@ -64,7 +71,8 @@ export function Pausa({ modelo, nome, pausa, frase, aberta, abrir, fechar, preso
   }
   function escrever(campo: Campo, valor: string | boolean) {
     if (preso) return;
-    setBase((b) => ({ [campo]: pausa[campo], ...b }));
+    // Com a caixa: se o Herdr desligar a pausa agora, o campo em que ela escreve não some.
+    setBase((b) => ({ on: pausa.on, [campo]: pausa[campo], ...b }));
     setEscrito((e) => ({ ...e, [campo]: valor }));
     setErrados((e) => e.filter((c) => c !== campo));
   }
@@ -82,8 +90,6 @@ export function Pausa({ modelo, nome, pausa, frase, aberta, abrir, fechar, preso
       // Sem ligar, as porcentagens não valeriam.
       if (m.campo === "on" && m.para && !r.feitas.length) break;
     }
-    // O que gravou ou mudou no Herdr passa a mostrar o de agora; o que falhou fica escrito, para tentar de novo.
-    setBase((b) => sem(b, mudancas));
     setGravando(false);
     depois(r);
   });
@@ -91,11 +97,8 @@ export function Pausa({ modelo, nome, pausa, frase, aberta, abrir, fechar, preso
     e.preventDefault();
     if (preso) return;
     const mudancas: Mudanca[] = [
-      ...(liga !== de.on ? [{ campo: "on" as const, de: de.on, para: liga }] : []),
-      ...(liga ? JANELAS : []).flatMap(([campo]) => {
-        const novo = escrito[campo];
-        return novo === undefined || novo === `${de[campo]}` ? [] : [{ campo, de: de[campo], para: serve(novo) ? +novo : NaN }];
-      }),
+      ...(mudou("on") ? [{ campo: "on" as const, de: de.on, para: liga }] : []),
+      ...(liga ? JANELAS : []).flatMap(([campo]) => (mudou(campo) ? [{ campo, de: de[campo], para: serve(escrito[campo]!) ? +escrito[campo]! : NaN }] : [])),
     ];
     if (!mudancas.length) return cancelar();
     const ruins = mudancas.filter((m) => Number.isNaN(m.para)).map((m) => m.campo);
@@ -105,25 +108,31 @@ export function Pausa({ modelo, nome, pausa, frase, aberta, abrir, fechar, preso
       return formulario.querySelector<HTMLElement>("[aria-invalid]")!.focus();
     }
     gravar(mudancas, (r) => {
-      setEscrito((e) => sem(e, [...r.feitas, ...r.mudaram]));
+      // Só o que ela escreveu e não gravou fica como estava, para tentar de novo; o resto passa a mostrar o de agora.
+      const fica = (c: Campo) => mudou(c) && ![...r.feitas, ...r.mudaram].some((m) => m.campo === c);
+      setEscrito((e) => so(e, fica));
+      setBase((b) => so(b, fica));
       setResultado({ ...r, desfazer: r.feitas, voltou: false });
       if (r.feitas.length === mudancas.length) fechar();
     });
   }
   const voltar = () => gravar(desfazer.map((m) => ({ ...m, de: m.para, para: m.de })), (r) => {
+    // O que ela já escreveu de novo por cima fica, contado do que voltou.
+    setBase((b) => so({ ...b, ...Object.fromEntries(r.feitas.map((m) => [m.campo, m.para])) }, (c) => c in escrito && !r.mudaram.some((m) => m.campo === c)));
     // O que não gravou ainda pode ser desfeito.
     setResultado({ ...r, desfazer: desfazer.filter((m) => r.falhas.some((f) => f.campo === m.campo)), voltou: true });
   });
 
   const dito = gravando ? ["Gravando…"] : [
-    ...(!vale || !feitas.length ? [] : voltou ? [`A pausa do ${nome} voltou a ser a de antes.`] : oQueGravou(nome, feitas)),
-    // O valor novo chega depois da resposta.
-    ...(mudaram.length ? [`A pausa do ${nome} mudou no Herdr enquanto isso. ${mudaram.some((m) => pausa[m.campo] === m.de) ? "Lendo a de agora…" : "Esta é a de agora."}`] : []),
+    ...(!vale || !feitas.length ? [] : voltou && !falhas.length && !mudaram.length ? [`A pausa do ${nome} voltou a ser a de antes.`] : oQueGravou(nome, feitas)),
+    ...(mudaram.length ? [`A pausa do ${nome} mudou no Herdr enquanto isso.`] : []),
+    // O valor novo chega depois da resposta, ou não chega, e o aviso de Limites diz por quê.
+    ...(!mudaram.length ? [] : !mudaram.some((m) => pausa[m.campo] === m.de) ? ["Esta é a de agora."] : limites?.erro_pausas ? [] : ["Lendo a de agora…"]),
   ];
   return (
     <div className="pausa" ref={raiz}>
-      {/* Numa falha, a pessoa confere o número que vale ao lado do que escreveu. */}
-      {(!aberta || falhas.length > 0) && <p>{frase}</p>}
+      {/* Se não gravou, a pessoa confere o número que vale ao lado do que escreveu. */}
+      {(!aberta || falhas.length > 0 || mudaram.length > 0) && <p>{frase}</p>}
       {!aberta ? <Botao nome="Mudar" de={da} escreve quieto preso={preso} aoClicar={comecar} /> : (
         <form aria-label={`Pausa do ${nome}`} noValidate onSubmit={salvar} onKeyDown={(e) => { if (e.key === "Escape") cancelar(); }}>
           <div className="opcoes">

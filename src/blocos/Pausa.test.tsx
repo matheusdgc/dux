@@ -17,7 +17,7 @@ const PAUSA: PausaDoModelo = { on: true, "5 horas": 80, semana: 80 };
 async function montar({ claude = {}, respostas = {} }: { claude?: Partial<PausaDoModelo>; respostas?: Record<string, unknown> } = {}) {
   vi.useFakeTimers({ now: AGORA });
   const arquivo: Record<string, PausaDoModelo> = { claude: { ...PAUSA, ...claude }, codex: { ...PAUSA } };
-  const lidos = () => ({ uso, pendentes: [], pausas: structuredClone(arquivo), erro: null });
+  const lidos = () => ({ uso, pendentes: [], pausas: structuredClone(arquivo), pausas_em: Date.now(), erro: null, erro_pausas: null });
   const nucleo = nucleoFalso({
     estado_atual: { ...tudoLido, limites: lidos() },
     tentar_de_novo: () => null,
@@ -30,7 +30,7 @@ async function montar({ claude = {}, respostas = {} }: { claude?: Partial<PausaD
     ...respostas,
   });
   await act(async () => { render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={tresBlocos()} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
-  return { ...nucleo, arquivo, gravadas: () => nucleo.de("mudar_pausa"), reler: () => nucleo.emitir("limites", lidos()) };
+  return { ...nucleo, arquivo, gravadas: () => nucleo.de("mudar_pausa"), reler: (resto: object = {}) => nucleo.emitir("limites", { ...lidos(), ...resto }) };
 }
 
 const linha = (nome = "Claude") => within(screen.getByRole("tabpanel", { name: "Limites" })).getAllByRole("listitem").find((li) => li.textContent!.startsWith(nome))!;
@@ -102,10 +102,10 @@ test("as duas porcentagens: uma gravação depois da outra, cada uma com o que a
   expect(dito()).toBe("");
 });
 
-test("sem mudança, nada é gravado", async () => {
+test.each(["80", "080"])("sem mudança, nada é gravado: %s", async (valor) => {
   const { gravadas } = await montar();
   await abrir();
-  await escrever("Nas 5 horas", "80");
+  await escrever("Nas 5 horas", valor);
   await gravar();
   fechada();
   expect(gravadas()).toEqual([]);
@@ -217,8 +217,94 @@ test("um dado novo não troca o que a pessoa escreve nem o que a tela mostrava q
   expect(document.activeElement).toBe(campo("Nas 5 horas"));
   await gravar();
   expect(gravadas()).toEqual([{ modelo: "claude", campo: "5h", de: 80, para: 9 }]);
+  // Também o campo em que ela não escreveu: ao lado de "Esta é a de agora", um número velho enganaria.
   expect(dito()).toContain("Esta é a de agora.");
-  expect(campo("Nas 5 horas").value).toBe("70");
+  expect([campo("Nas 5 horas").value, campo("Na semana").value]).toEqual(["70", "60"]);
+});
+
+test("o Herdr já tinha ligado: o que ela escreveu fica, com a pausa de agora à vista", async () => {
+  const { gravadas, arquivo, reler } = await montar({ claude: { on: false } });
+  await abrir();
+  await clicar(caixa());
+  await escrever("Nas 5 horas", "90");
+  arquivo.claude.on = true;
+  await gravar();
+  await reler();
+  expect(gravadas().map((g) => g.campo)).toEqual(["on"]);
+  expect(dito()).toContain("Esta é a de agora.");
+  expect(linha().textContent).toContain("Pergunta antes de usar: 80% nas 5 h, 80% na semana");
+  expect(campo("Nas 5 horas").value).toBe("90");
+});
+
+test("a de agora não foi lida: a tela não fica esperando por ela", async () => {
+  const { arquivo, reler } = await montar();
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  arquivo.claude["5 horas"] = 70;
+  await gravar();
+  await reler({ pausas: { claude: PAUSA }, erro_pausas: "O script do Herdr demorou demais e foi parado." });
+  expect(dito()).toBe("A pausa do Claude mudou no Herdr enquanto isso.");
+});
+
+test("depois de uma gravação, o que ela volta a escrever guarda o que a tela mostrava ali, e não some", async () => {
+  const { gravadas, arquivo, reler } = await montar();
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  arquivo.claude["5 horas"] = 70;
+  await gravar();
+  await reler();
+  await escrever("Nas 5 horas", "95");
+  Object.assign(arquivo.claude, { on: false, "5 horas": 60 });
+  await reler();
+  expect(campo("Nas 5 horas").value).toBe("95");
+  await gravar();
+  expect(gravadas()[1]).toEqual({ modelo: "claude", campo: "5h", de: 70, para: 95 });
+  expect(arquivo.claude["5 horas"]).toBe(60);
+});
+
+test("tentar de novo depois de uma falha não pisa no que o Herdr mudou no meio", async () => {
+  const { gravadas, arquivo, reler, respostas } = await montar();
+  const certo = respostas.mudar_pausa;
+  respostas.mudar_pausa = () => { throw "O Herdr não guardou a mudança. Tente de novo."; };
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  await gravar();
+  respostas.mudar_pausa = certo;
+  arquivo.claude["5 horas"] = 70;
+  await reler();
+  await gravar();
+  expect(gravadas()[1]).toEqual({ modelo: "claude", campo: "5h", de: 80, para: 90 });
+  expect(arquivo.claude["5 horas"]).toBe(70);
+  expect(dito()).toContain("Esta é a de agora.");
+});
+
+test("Desfazer com o mesmo campo já reescrito: o que ela escreveu fica, e o que o Herdr mudar depois não é pisado", async () => {
+  const { gravadas, arquivo, reler, respostas } = await montar();
+  const certo = respostas.mudar_pausa as (m: { campo: string }) => boolean;
+  respostas.mudar_pausa = (m: { campo: string }) => { if (m.campo === "semana") throw "O Herdr não guardou a mudança. Tente de novo."; return certo(m); };
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  await escrever("Na semana", "70");
+  await gravar();
+  await escrever("Nas 5 horas", "95");
+  await clicar(botao("Desfazer"));
+  expect(campo("Nas 5 horas").value).toBe("95");
+  arquivo.claude["5 horas"] = 70;
+  await reler();
+  await gravar();
+  expect(gravadas()[3]).toEqual({ modelo: "claude", campo: "5h", de: 80, para: 95 });
+  expect(arquivo.claude["5 horas"]).toBe(70);
+});
+
+test("a falha de uma mudança que afinal gravou sai da tela", async () => {
+  const { arquivo, reler } = await montar({ respostas: { mudar_pausa: () => { throw "Não deu para saber se gravou. Confira o número antes de tentar de novo."; } } });
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  await gravar();
+  expect(na().getByRole("alert").textContent).toContain("Não deu para saber se gravou.");
+  arquivo.claude["5 horas"] = 90;
+  await reler();
+  expect(na().queryByRole("alert")).toBeNull();
 });
 
 test("Desfazer volta ao que era, com o foco na linha", async () => {
@@ -232,6 +318,47 @@ test("Desfazer volta ao que era, com o foco na linha", async () => {
   expect(dito()).toBe("A pausa do Claude voltou a ser a de antes.");
   semBotao("Desfazer");
   expect(document.activeElement).toBe(linha());
+});
+
+test("Desfazer pela metade diz só o que voltou, e o resto ainda pode ser desfeito", async () => {
+  const { arquivo, respostas } = await montar();
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  await escrever("Na semana", "70");
+  await gravar();
+  const certo = respostas.mudar_pausa as (m: { campo: string }) => boolean;
+  respostas.mudar_pausa = (m: { campo: string }) => { if (m.campo === "semana") throw "O Herdr não guardou a mudança. Tente de novo."; return certo(m); };
+  await clicar(botao("Desfazer"));
+  expect(dito()).toBe("Claude pergunta a partir de 80% nas 5 horas.");
+  expect(na().getByRole("alert").textContent).toContain("Não deu para mudar a pausa do Claude na semana");
+  respostas.mudar_pausa = certo;
+  await clicar(botao("Desfazer"));
+  expect(dito()).toBe("A pausa do Claude voltou a ser a de antes.");
+  expect(arquivo.claude).toEqual(PAUSA);
+});
+
+test("Desfazer com uma das duas já mudada no Herdr não diz que tudo voltou", async () => {
+  const { arquivo } = await montar();
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  await escrever("Na semana", "70");
+  await gravar();
+  arquivo.claude.semana = 50;
+  await clicar(botao("Desfazer"));
+  expect(dito()).toBe("Claude pergunta a partir de 80% nas 5 horas. A pausa do Claude mudou no Herdr enquanto isso. Lendo a de agora…");
+});
+
+test("Desfazer que falhou sai se o Herdr muda o número", async () => {
+  const { arquivo, reler, respostas } = await montar();
+  await abrir();
+  await escrever("Nas 5 horas", "90");
+  await gravar();
+  respostas.mudar_pausa = () => { throw "Não deu para conferir a pausa."; };
+  await clicar(botao("Desfazer"));
+  expect(botao("Desfazer")).toBeTruthy();
+  arquivo.claude["5 horas"] = 50;
+  await reler();
+  semBotao("Desfazer");
 });
 
 test("Desfazer o que o Herdr já mudou não grava nada; o que falhou ainda pode ser desfeito", async () => {
@@ -264,6 +391,9 @@ test("dois cliques em Gravar gravam uma vez, e nada mais se aperta enquanto isso
   await act(async () => { fireEvent.keyDown(o, { key: "Escape" }); });
   await clicar(botao("Mudar", "Codex"));
   expect(campo("Nas 5 horas").readOnly).toBe(true);
+  await escrever("Nas 5 horas", "95");
+  await clicar(caixa());
+  expect([campo("Nas 5 horas").value, caixa().checked]).toEqual(["90", true]);
   await act(async () => soltar(true));
   fechada();
   expect(botao("Mudar", "Codex").getAttribute("aria-disabled")).toBe("false");

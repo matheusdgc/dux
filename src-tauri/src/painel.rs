@@ -713,8 +713,10 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 vistos.iter().filter(|(e, _)| e == "dux://limites").count()
             };
             ate("os limites", || limites() == 3).await;
-            let vazios = json!({"uso": [], "pendentes": [], "pausas": {}, "erro": null});
-            assert_eq!(painel.atual().limites, vazios);
+            let mut lidos = painel.atual().limites;
+            assert!(lidos["pausas_em"].take().is_u64());
+            let vazios = json!({"uso": [], "pendentes": [], "pausas": {}, "pausas_em": null, "erro": null, "erro_pausas": null});
+            assert_eq!(lidos, vazios);
             painel.tentar_de_novo(Laco::Pausas);
             ate("a leitura só das pausas", || limites() == 4).await;
             let atual = painel.atual();

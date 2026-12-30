@@ -292,12 +292,14 @@ describe("a última visita", () => {
   });
 
   test("nenhum evento nem relógio marca como visto", async () => {
-    const { chamadas, emitir } = await montar({ runs: [pronta] });
+    const { chamadas, de, emitir } = await montar({ runs: [pronta] });
+    // As de Limites, ao lado, que relê as pausas ao abrir.
+    const releituras = de("tentar_de_novo");
+    expect(releituras.every(({ qual }) => qual === "pausas")).toBe(true);
     for (let i = 0; i < 5; i++) await emitir("tarefas", { runs: [pronta] });
     await passar(120_000);
     expect([...new Set(chamadas.map(([c]) => c))].filter((c) => !c.startsWith("plugin:event|")).sort()).toEqual(["equipes", "estado_atual", "procurar_atualizacao", "tentar_de_novo"]);
-    // O de Limites, ao lado, que relê as pausas ao abrir.
-    expect(chamadas.filter(([c]) => c === "tentar_de_novo").every(([, { qual }]) => qual === "pausas")).toBe(true);
+    expect(de("tentar_de_novo")).toEqual(releituras);
   });
 });
 

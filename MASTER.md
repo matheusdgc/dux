@@ -165,7 +165,8 @@ Uma linha por modelo, separada por linha fina: o nome de um lado e o uso do outr
 - **No alto:** "Vale para todas as organizações, neste computador.", em `--t-detalhe` e `--tinta-2`. É ali que a escolha da organização vai entrar, quando cada uma tiver as suas contas.
 - **A pausa:** embaixo do uso, a frase "Pergunta antes de usar: 80% nas 5 h, 80% na semana", só com as janelas que o modelo informa, ou "Não pergunta antes de usar.". "Mudar", quieto, no fim da linha. Um modelo sem pausa no Herdr não tem nem a frase nem o botão.
 - **Os campos:** "Mudar" troca a frase pela caixa de marcar e por um campo de número para cada janela, com o rótulo escrito antes e "%" depois, na mesma coluna. Um modelo aberto por vez. Sem a caixa marcada, os números saem da tela. "Gravar" é o principal, e "Cancelar", quieto. O erro de um número fica ao lado do campo dele.
-- **O que aconteceu:** embaixo da linha do modelo, com "Desfazer" (comum) ao lado e, depois, o que não gravou. A frase e o botão saem se o Herdr mudar o número de novo. Um dado novo não troca o que a pessoa está escrevendo.
+- **O que aconteceu:** embaixo da linha do modelo, com "Desfazer" (comum) ao lado e, depois, o que não gravou. A frase e o botão saem se o Herdr mudar o número de novo. Um dado novo não troca o que a pessoa está escrevendo. Se algo não gravou, a frase da pausa que vale volta para cima dos campos.
+- **Só as pausas não foram lidas:** "Não deu para ler as pausas", no alto e só aqui, com "Tentar de novo". Os números de uso continuam certos, e nenhuma outra tela fala disso.
 
 ## Mapa
 

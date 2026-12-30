@@ -950,6 +950,9 @@ test("montar, receber 20 eventos e reler as telas não escreve em ninguém", asy
   const { chamadas, de, emitir } = await montar({
     terminais: [front(), permissao, comErro, lado], pendentes: [pendente({ proximo: "codex" })], ler_tela: "Do you trust this folder? (y/n)",
   });
+  // As de Limites, ao lado, que relê as pausas ao abrir.
+  const releituras = de("tentar_de_novo");
+  expect(releituras.every(({ qual }) => qual === "pausas")).toBe(true);
   const passar = () => act(() => vi.advanceTimersByTimeAsync(3_000));
   for (let i = 0; i < 5; i++) {
     await emitir("terminais", [cto, front({ status_ms: 9000 + i }), permissao, comErro, lado]);
@@ -964,8 +967,7 @@ test("montar, receber 20 eventos e reler as telas não escreve em ninguém", asy
   expect(bloco().getByRole("heading", { name: "loja (CTO), ajudante" })).toBeTruthy();
   // Tudo o que foi chamado só lê.
   expect([...new Set(chamadas.map(([c]) => c))].sort()).toEqual(["equipes", "estado_atual", "ler_tela", "procurar_atualizacao", "tentar_de_novo"]);
-  // O de Limites, ao lado, que relê as pausas ao abrir.
-  expect(de("tentar_de_novo").every(({ qual }) => qual === "pausas")).toBe(true);
+  expect(de("tentar_de_novo")).toEqual(releituras);
 });
 
 test("a região que anuncia o que houve com o clique está sempre na árvore, também vazia", async () => {
