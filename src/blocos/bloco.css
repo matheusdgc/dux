@@ -382,9 +382,9 @@ p.nao-voltou:empty {
   margin-top: calc(var(--e1) / 2);
 }
 
-/* A tarefa respondida pode estar longe do alto: a oferta acompanha a rolagem. Aberta não, porque a lista pode ser mais alta que o bloco; nem com pouco espaço, que ela tomaria quase todo. */
+/* A tarefa respondida pode estar longe do alto: a oferta acompanha a rolagem. Aberta não, porque a lista pode ser mais alta que o bloco; nem com pouco espaço, que ela tomaria quase todo; nem com o "Desfazer" de um projeto, que prende no mesmo lugar. */
 @container conteudo (height >= 26em) and (width >= 18em) {
-  .repetir:has(> .botoes):not(:has(> ul)) {
+  .repetir:has(> .botoes):not(:has(> ul, ~ .desfazer[data-foi])) {
     background: var(--dv-group-view-background-color);
     /* Cobre também as folgas dos lados. */
     box-shadow: calc(-1 * var(--e3)) 0 var(--dv-group-view-background-color), var(--e3) 0 var(--dv-group-view-background-color);
@@ -396,8 +396,8 @@ p.nao-voltou:empty {
   }
 
   /* O que tem o foco não fica atrás dela. */
-  :is(.bloco, .times > .lista):has(> .repetir > .botoes) {
-    scroll-padding-top: calc(4 * var(--controle));
+  :is(.bloco, .times > .lista):has(> .repetir > .botoes):not(:has(> .repetir > ul, > .desfazer[data-foi])) {
+    scroll-padding-top: calc(var(--altura-da-oferta, 0px) + var(--anel) + var(--anel-fora));
   }
 }
 

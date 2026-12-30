@@ -1,9 +1,9 @@
 /** Depois de uma escolha de modelo, a mesma nas outras tarefas paradas pelo mesmo motivo. Não tem volta: por isso mostra antes o que faz em cada uma. */
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useDux, type Resposta } from "../estado/useDux";
-import { idDoPedido, mesmoMotivo, nomeDaEscolha, type ItemEspera, type UltimaEscolha } from "../regras/espera";
-import { dicaDoRun, nomeDoRun, runDaSegurada } from "../regras/times";
+import { useDux, type Repeticao, type Resposta } from "../estado/useDux";
+import { idDoPedido, mesmoMotivo, nomeDaEscolha, type ItemEspera } from "../regras/espera";
+import { dicaDoRun, donoDaSegurada, nomeDoRun, runDaSegurada } from "../regras/times";
 import { Botao } from "./comum";
 import { escolherModelo } from "./EsperandoVoce";
 
@@ -20,23 +20,27 @@ function resultadoDe(respostas: { nome: string; resposta: Resposta }[]): string 
   ].filter(Boolean).join(" ");
 }
 
-interface Lista {
-  de: UltimaEscolha;
-  itens: ItemEspera[];
-}
-
 export function RepetirEscolha() {
   const dux = useDux();
-  const { ultimaEscolha, lembrarEscolha, itens, todosItens, respostas, limites } = dux;
+  const { ultimaEscolha, lembrarEscolha, repeticao, setRepeticao, itens, todosItens, respostas, limites } = dux;
   const runs = dux.runs ?? [];
   /** Como a pessoa a abriu: uma tarefa que chega depois não entra, e uma respondida em outro lugar o núcleo recusa. */
-  const [aberta, setAberta] = useState<Lista>();
-  const [enviando, setEnviando] = useState<Lista>();
-  const [resultado, setResultado] = useState("");
+  const [aberta, setAberta] = useState<Repeticao>();
+  const resultado = repeticao?.resultado, enviando = resultado ? undefined : repeticao;
   const caixa = useRef<HTMLDivElement>(null), id = useId();
-  useEffect(() => {
-    if (ultimaEscolha) setResultado("");
-  }, [ultimaEscolha]);
+  // Ela acompanha a rolagem, e a altura depende do texto e da largura: quem rola precisa saber quanto ela cobre.
+  useLayoutEffect(() => {
+    const oferta = caixa.current!;
+    const altura = new ResizeObserver(() => {
+      const rola = oferta.parentElement!, foco = document.activeElement!;
+      rola.style.setProperty("--altura-da-oferta", `${oferta.offsetHeight}px`);
+      // Ela pode nascer em cima do botão que a pessoa acabou de clicar.
+      const dela = oferta.getBoundingClientRect(), dele = foco.getBoundingClientRect();
+      if (foco !== rola && rola.contains(foco) && !oferta.contains(foco) && dele.top < dela.bottom && dele.bottom > dela.top) foco.scrollIntoView({ block: "nearest" });
+    });
+    altura.observe(oferta, { box: "border-box" });
+    return () => altura.disconnect();
+  }, []);
 
   const esta = (lista: ItemEspera[], item: ItemEspera) => lista.some((i) => idDoPedido(i) === idDoPedido(item));
   // A que ainda espera, mas a pessoa tirou da tela: outra organização, ou "Responder depois".
@@ -45,9 +49,15 @@ export function RepetirEscolha() {
   const alvos = lista ?? mesmoMotivo(ultimaEscolha, itens).filter((i) => !respostas[idDoPedido(i)]?.preso), n = alvos.length;
 
   const runDe = (item: ItemEspera) => runDaSegurada(item.pendente!.terminal, runs);
-  function nomeDe(item: ItemEspera) {
+  function nomeCurto(item: ItemEspera) {
     const run = runDe(item);
     return item.papel ? `${run ? nomeDoRun(run) : item.tarefa}, ${item.papel}` : item.titulo;
+  }
+  /** Com o time, se outra da lista tem o mesmo nome. */
+  function nomeDe(item: ItemEspera) {
+    const nome = nomeCurto(item);
+    const time = alvos.some((i) => i !== item && nomeCurto(i) === nome) && donoDaSegurada(item.pendente!.terminal, runs, dux.terminais ?? [], dux.ctx, dux.pastas)?.time;
+    return time ? `${time}, ${nome}` : nome;
   }
   function abrir() {
     // Já desenhada, para o foco ir para o que há para ler, e não para "Confirmar".
@@ -56,13 +66,13 @@ export function RepetirEscolha() {
   }
   async function confirmar() {
     const feitas: { nome: string; resposta: Resposta }[] = [];
-    setEnviando({ de: de!, itens: alvos });
+    const envio = { de: de!, itens: alvos };
+    setRepeticao(envio);
     // Já, e não no fim: uma escolha feita enquanto isso é outra, e não pode sumir.
     lembrarEscolha(null);
     for (const item of alvos) feitas.push({ nome: nomeDe(item), resposta: await escolherModelo(dux, item, de!.escolha) });
     if (caixa.current?.contains(document.activeElement)) caixa.current.focus();
-    setEnviando(undefined);
-    setResultado(resultadoDe(feitas));
+    setRepeticao({ ...envio, resultado: resultadoDe(feitas) });
   }
 
   const oferta = n > 0 && `Você escolheu “${de!.rotulo}”. ${n === 1 ? "Outra tarefa espera" : `Outras ${n} tarefas esperam`} pelo mesmo motivo.`;

@@ -64,6 +64,13 @@ export interface Resposta {
   aCaminho?: boolean;
 }
 
+/** A mesma escolha a caminho das outras tarefas ou, com `resultado`, no que deu. */
+export interface Repeticao {
+  de: UltimaEscolha;
+  itens: ItemEspera[];
+  resultado?: string;
+}
+
 /**
  * Um comando do núcleo cada uma. As três primeiras escrevem num líder: só a partir de um clique ou Enter. A rejeição é
  * um texto para a tela, e com ela nada saiu nem mudou. O que mudou chega em `pedidos`.
@@ -124,6 +131,9 @@ export interface Dux extends Dados, AcoesDosPedidos {
   /** A que se pode repetir nas outras tarefas; `null` sem nenhuma, ou depois de a pessoa responder. Fica aqui para valer em Esperando você e em Times. */
   ultimaEscolha: UltimaEscolha | null;
   lembrarEscolha(u: UltimaEscolha | null): void;
+  /** Aqui também: o bloco que a mandou pode fechar antes de se saber no que deu. */
+  repeticao: Repeticao | null;
+  setRepeticao(r: Repeticao): void;
   /** Traz o agente de um líder que não voltou. Só a partir de um clique. Uma vez por vez, e nunca rejeita: ver `naoVoltou`. */
   retomarLider(t: Terminal): Promise<void>;
   /** Os endereços dos que `retomarLider` está trazendo. */
@@ -332,7 +342,13 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [lidas, setLidas] = useState<Record<string, number>>({});
   const [naoAdiou, setNaoAdiou] = useState<string>();
   const [naoTrocou, setNaoTrocou] = useState<string>();
-  const [ultimaEscolha, lembrarEscolha] = useState<UltimaEscolha | null>(null);
+  const [ultimaEscolha, setUltimaEscolha] = useState<UltimaEscolha | null>(null);
+  const [repeticao, setRepeticao] = useState<Repeticao | null>(null);
+  const lembrarEscolha = useCallback((u: UltimaEscolha | null) => {
+    setUltimaEscolha(u);
+    // O resultado sai com a próxima escolha; o que está a caminho, não.
+    if (u) setRepeticao((r) => (r?.resultado ? null : r));
+  }, []);
   const [respostas, setRespostas] = useState<Record<string, Resposta>>({});
   // As mesmas, mas na hora, sem esperar o React: um segundo clique poderia responder ao pedido seguinte.
   const jaRespostas = useRef(respostas);
@@ -461,6 +477,8 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       escrever,
       ultimaEscolha,
       lembrarEscolha,
+      repeticao,
+      setRepeticao,
       retomarLider,
       retomando,
       naoVoltou: Object.fromEntries(all.flatMap((t) => {
@@ -486,7 +504,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       abrirCartao,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao, naoTrocou]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, lembrarEscolha, repeticao, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao, naoTrocou]);
 
   // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
   useEffect(() => {

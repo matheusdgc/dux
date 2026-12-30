@@ -1,5 +1,5 @@
 import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
 import { duasOrganizacoes, papel, pendente, run, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
@@ -56,6 +56,11 @@ const depoisDaPrimeira = (...outras: unknown[]) => {
     return typeof r === "function" ? r() : r;
   };
 };
+/** Respostas que ficam a caminho até alguém chamar. */
+function aCaminho(quantas: number) {
+  const prontas: ((r: unknown) => void)[] = [];
+  return { escolher_modelo: depoisDaPrimeira(...Array.from({ length: quantas }, () => () => new Promise((r) => prontas.push(r)))), chega: (i: number, r: unknown) => act(async () => prontas[i](r)) };
+}
 const mandadas = (de: (c: string) => Record<string, unknown>[]) => de("escolher_modelo").slice(1);
 
 describe("a oferta", () => {
@@ -137,6 +142,17 @@ describe("a lista", () => {
     expect(within(oferta()).getByTitle(/Vitrine nova da loja/)).toBeTruthy();
   });
 
+  test("duas com o mesmo nome dizem de que time são, também no resultado", async () => {
+    const { emitir } = await montar({ pendentes: [login, vitrine, pix, pendente({ terminal: "bolo-front", proximo: "codex", em: 530 })], escolher_modelo: depoisDaPrimeira(enviado, enviado, mudou) });
+    const de = (nome: string, projeto: string, sigla = "vitrine-R01-261230", quem = "front") =>
+      run({ run: nome, grupo: nome, sigla, project: `C:/projetos/${projeto}`, folder: `C:/projetos/${projeto}`, dir: nome, roles: [papel(quem, quem === "qa" ? { label: "QA" } : {})] });
+    await emitir("tarefas", { runs: [de("vitrine", "loja"), de("bolo", "padaria"), de("pix", "loja", "pix-R01-261230", "qa")] });
+    await abrir();
+    expect(visto().lista).toEqual(["loja (CTO), vitrine-R01-261230, Front: trocar para Codex", "pix-R01-261230, QA: trocar para Antigravity", "padaria, vitrine-R01-261230, Front: trocar para Codex"]);
+    await clicar(/^Confirmar nas 3/);
+    expect(visto().frase).toBe("2 tarefas receberam a mesma escolha. padaria, vitrine-R01-261230, Front ficou como estava: o pedido mudou.");
+  });
+
   test("um modelo escolhido na lista é o mesmo para todas", async () => {
     const semModelo = (terminal: string) => pendente({ terminal, tipo: "sem-modelo", modelo: undefined });
     const { de } = await montar({ pendentes: [semModelo("login-front"), semModelo("pix-qa"), vitrine], modelos: [{ name: "codex", template: "codex-dev", label: "Codex", removed: false }] });
@@ -167,8 +183,8 @@ describe("a lista", () => {
 
 describe("Confirmar", () => {
   test("uma chamada por tarefa, uma depois da outra, cada uma com o em dela", async () => {
-    const prontas: ((r: unknown) => void)[] = [];
-    const { de } = await montar({ escolher_modelo: depoisDaPrimeira(...[1, 2].map(() => () => new Promise((r) => prontas.push(r)))) });
+    const { escolher_modelo, chega } = aCaminho(2);
+    const { de } = await montar({ escolher_modelo });
     await abrir();
     act(() => botao(/^Confirmar nas 2/).focus());
     await clicar(/^Confirmar nas 2/);
@@ -178,9 +194,9 @@ describe("Confirmar", () => {
     expect(document.activeElement).toBe(botao(/^Confirmar nas 2/));
     // O segundo clique, com a primeira ainda a caminho.
     await clicar(/^Confirmar nas 2/);
-    await act(async () => prontas[0](enviado));
+    await chega(0, enviado);
     expect(mandadas(de)).toEqual([{ terminal: "vitrine-front", em: 510, escolha: "proximo" }, { terminal: "pix-qa", em: 520, escolha: "proximo" }]);
-    await act(async () => prontas[1](enviado));
+    await chega(1, enviado);
     expect(mandadas(de)).toHaveLength(2);
     expect(visto()).toEqual({ frase: "2 tarefas receberam a mesma escolha.", lista: [], botoes: [] });
     expect(document.activeElement).toBe(oferta());
@@ -210,6 +226,30 @@ describe("Confirmar", () => {
     await act(async () => pronta(enviado));
     expect(mandadas(de).map((d) => [d.terminal, d.escolha])).toEqual([["vitrine-front", "proximo"], ["pix-qa", "esperar"]]);
     expect(visto().frase).toBe("1 tarefa recebeu a mesma escolha. pix, QA ficou como estava: já tinha resposta.");
+  });
+
+  test("uma escolha de outro modelo durante o envio fica com a oferta dela", async () => {
+    const codex = (terminal: string) => pendente({ terminal, modelo: "codex" });
+    const { escolher_modelo, chega } = aCaminho(1);
+    await montar({ pendentes: [login, vitrine, codex("pix-qa"), codex("jardim-back")], escolher_modelo: vi.fn((d: { terminal: string }) => (d.terminal === "pix-qa" ? enviado : escolher_modelo())) });
+    await abrir();
+    await clicar(/^Confirmar nela/);
+    await clicar("Continuar no Codex: QA, pix");
+    await chega(0, enviado);
+    expect(visto()).toEqual({ frase: "1 tarefa recebeu a mesma escolha. Você escolheu “Continuar no Codex”. Outra tarefa espera pelo mesmo motivo.", lista: [], botoes: ["Fazer o mesmo nela…", "Agora não"] });
+  });
+
+  test("quem saiu dali durante o envio continua com o foco onde está", async () => {
+    const { escolher_modelo, chega } = aCaminho(1);
+    await montar({ pendentes: [login, vitrine], escolher_modelo });
+    await abrir();
+    act(() => botao(/^Confirmar nela/).focus());
+    await clicar(/^Confirmar nela/);
+    const outro = botao("Continuar no Claude: Front, login");
+    act(() => outro.focus());
+    await chega(0, enviado);
+    expect(visto().frase).toBe("1 tarefa recebeu a mesma escolha.");
+    expect(document.activeElement).toBe(outro);
   });
 
   test("o resultado sai com a próxima escolha", async () => {
@@ -260,6 +300,75 @@ describe("em Times", () => {
     await clicar(/^Agora não/);
     await act(async () => { fireEvent.click(screen.getByTitle("Times")); });
     expect(ofertas().map((o) => o.textContent)).toEqual([""]);
+  });
+});
+
+describe("o bloco muda com o envio a caminho", () => {
+  const resultado = "1 tarefa recebeu a mesma escolha. pix, QA ficou como estava: o pedido mudou.";
+
+  test("de Times para Esperando você: ele segue, e o resultado aparece lá", async () => {
+    const { escolher_modelo, chega } = aCaminho(2);
+    const { de } = await montar({ emTimes: true, escolher_modelo });
+    await abrir();
+    await clicar(/^Confirmar nas 2/);
+    await act(async () => { fireEvent.click(screen.getByTitle(/^Esperando você/)); });
+    expect(painel(ESPERANDO)).toBeTruthy();
+    expect(visto()).toMatchObject({ frase: "Enviando…", botoes: ["Confirmar nas 2", "Agora não"] });
+    await clicar(/^Confirmar nas 2/);
+    await chega(0, enviado);
+    await chega(1, mudou);
+    expect(mandadas(de).map((d) => d.terminal)).toEqual(["vitrine-front", "pix-qa"]);
+    expect(visto()).toEqual({ frase: resultado, lista: [], botoes: [] });
+  });
+
+  test("fechado no meio: o resultado está lá quando ele abre de novo", async () => {
+    const { escolher_modelo, chega } = aCaminho(2);
+    await montar({ escolher_modelo });
+    await abrir();
+    await clicar(/^Confirmar nas 2/);
+    for (const nome of [/^Fechar .*sperando você$/, "Fechar Times"]) await act(async () => { fireEvent.click(screen.getByRole("button", { name: nome })); });
+    expect(ofertas()).toEqual([]);
+    await chega(0, enviado);
+    await chega(1, mudou);
+    await act(async () => { fireEvent.click(screen.getByTitle(/^Esperando você/)); });
+    expect(visto()).toEqual({ frase: resultado, lista: [], botoes: [] });
+  });
+});
+
+describe("a oferta não cobre o botão em foco", () => {
+  let mediu = () => {};
+  beforeEach(() => {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private aoMudar: () => void) {}
+      observe(el: Element) { if (el.matches(".repetir")) mediu = this.aoMudar; }
+      unobserve() {}
+      disconnect() {}
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(192);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("a altura dela vai para quem rola", async () => {
+    await montar();
+    await trocar();
+    act(() => mediu());
+    expect(oferta().parentElement!.style.getPropertyValue("--altura-da-oferta")).toBe("192px");
+  });
+
+  test.each([["em cima", 100, 1], ["longe", 300, 0]])("nascendo %s do botão clicado, ele só rola se ficou atrás", async (_, topo, vezes) => {
+    await montar();
+    const clicado = botao("Trocar para Codex: Front, login"), rolou = vi.fn();
+    clicado.scrollIntoView = rolou;
+    clicado.getBoundingClientRect = () => new DOMRect(0, topo, 100, 30);
+    oferta().getBoundingClientRect = () => new DOMRect(0, 40, 300, 192);
+    act(() => clicado.focus());
+    await trocar();
+    act(() => mediu());
+    expect(rolou).toHaveBeenCalledTimes(vezes);
+    expect(document.activeElement).toBe(clicado);
   });
 });
 
