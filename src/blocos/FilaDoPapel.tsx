@@ -1,6 +1,6 @@
 /** A fila de modelos de um papel, aberta dentro da faixa do time no Mapa. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { aGravar, depoisDaTroca, filaDe, mesmos, noLugar, semRepetir, subir, temMotivo, type ModeloNaFila } from "../regras/modelos";
+import { aGravar, depoisDaTroca, descer, filaDe, mesmos, noLugar, semRepetir, subir, temMotivo, tirar, type ModeloNaFila } from "../regras/modelos";
 import { useDux } from "../estado/useDux";
 import type { useModelos } from "../estado/useModelos";
 import { iguais } from "../estado/usePapeisDosTimes";
@@ -94,6 +94,15 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
     const nova = noLugar(templates, escolhido);
     trocarPor(nova, { troca: { fila: nova, escolhido }, frases: [] });
   };
+  /** Subir, Descer e Tirar. O lugar é o que vai ser gravado: a primeira fila de um papel não leva os removidos. */
+  const mudarOrdem = ({ template, nome }: ModeloNaFila, nova: string[], verbo?: "subiu" | "desceu") => {
+    const lugar = aGravar(papel.fila, nova, saber.conferidos).indexOf(template) + 1;
+    trocarPor(nova, { frases: [lugar ? `${nome} ${verbo} para ${lugar}º.` : `${nome} saiu da fila.`] });
+  };
+  const daParaTirar = (template: string) => {
+    const semEle = tirar(templates, template);
+    return semEle !== templates && aGravar(papel.fila, semEle, saber.conferidos).length > 0;
+  };
   const fazerOMesmo = () => umaPorVez(async () => {
     const { escolhido } = troca!;
     const { feitas, falhas, mudaram } = await gravar(irmaos.map((p) => ({ papel: p, para: aGravar(p.fila, noLugar(semRepetir(p.fila), escolhido), saber.conferidos) })));
@@ -133,7 +142,9 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
         {fila.map((m, i) => (
           <Linha key={m.template} modelo={m} posicao={i + 1}>
             {i > 1 && usar(m)}
-            {i > 0 && <Botao nome="Subir" de={m.nome} escreve preso={preso} aoClicar={() => trocarPor(subir(templates, m.template), { frases: [`${m.nome} subiu para ${i}º.`] })} />}
+            {i > 0 && <Botao nome="Subir" de={m.nome} escreve preso={preso} aoClicar={() => mudarOrdem(m, subir(templates, m.template), "subiu")} />}
+            {i < fila.length - 1 && <Botao nome="Descer" de={m.nome} escreve preso={preso} aoClicar={() => mudarOrdem(m, descer(templates, m.template), "desceu")} />}
+            {daParaTirar(m.template) && <Botao nome="Tirar" de={m.nome} escreve quieto preso={preso} aoClicar={() => mudarOrdem(m, tirar(templates, m.template))} />}
           </Linha>
         ))}
       </ol>

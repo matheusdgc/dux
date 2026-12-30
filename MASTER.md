@@ -189,7 +189,8 @@ A fila aberta:
 
 - Uma por vez no Mapa, dentro da faixa, embaixo das etapas e na largura toda, entre duas linhas finas, a `--e2` das etapas. Abre, fecha e muda na hora, sem animação.
 - O alcance ("Vale para todos os times, a partir da próxima tarefa.") vem logo abaixo do título, antes de qualquer botão que grava: numa janela baixa, os dois ficam à vista juntos.
-- Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 40 em na faixa, a situação e os botões descem para baixo do nome.
+- Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 48 em na faixa, a situação e os botões descem para baixo do nome.
+- Na fila, os botões vêm nesta ordem: "Usar no lugar do…", "Subir", "Descer" e "Tirar". "Descer" tem o peso de "Subir", e "Tirar" é quieto. O 1º não sobe, o último não desce, e o único da fila não se tira.
 - O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e, se o escolhido está livre, "Fazer o mesmo em…". Depois vêm "Outros modelos" e, por último, "Quem já está trabalhando ou esperando segue como está." As frases do resultado somem se a fila de que falam muda em outro lugar.
 - Os botões que gravam têm a trava de clique de Central e Times: o segundo de um clique duplo não vale, porque outra linha pode ter tomado o lugar. O teclado segue o foco e não espera.
-- O foco abre no título, segue a linha que mudou de lugar e volta ao botão do papel com "Fechar" ou Esc. O anel de uma linha cabe na folga entre ela e a vizinha.
+- O foco abre no título, segue a linha que mudou de lugar, também a que foi tirada para "Outros modelos", e volta ao botão do papel com "Fechar" ou Esc. O anel de uma linha cabe na folga entre ela e a vizinha.

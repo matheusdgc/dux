@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { conferidos } from "../../tests/exemplos";
 import type { Conferido, Conferidos, PapelDoTime } from "../tipos";
-import { aGravar, depoisDaTroca, filaDe, mesmos, noLugar, PADRAO, semRepetir, subir, temMotivo, type Sabido } from "./modelos";
+import { aGravar, depoisDaTroca, descer, filaDe, mesmos, noLugar, PADRAO, semRepetir, subir, temMotivo, tirar, type Sabido } from "./modelos";
 
 const AGORA = new Date(2026, 11, 21, 10).getTime() / 1000;
 const SEXTA = new Date(2026, 11, 25, 11, 17).getTime() / 1000;
@@ -196,6 +196,19 @@ test("subir: troca com o de cima", () => {
   expect(subir(FILA, "deepseek-dev")).toEqual(["codex-dev", "claude-dev", "deepseek-dev", "antigravity-dev"]);
   expect(subir(FILA, "codex-dev")).toEqual(FILA);
   expect(subir(FILA, "qwen-dev")).toEqual(FILA);
+});
+
+test("descer: troca com o de baixo; o último e um de fora não mudam nada", () => {
+  expect(descer(["a", "b", "c"], "a")).toEqual(["b", "a", "c"]);
+  expect(descer(["a", "b", "c"], "b")).toEqual(["a", "c", "b"]);
+  expect(descer(["a", "b", "c"], "c")).toEqual(["a", "b", "c"]);
+  expect(descer(["a", "b", "c"], "x")).toEqual(["a", "b", "c"]);
+});
+
+test("tirar: sem ele, mas nunca vazia", () => {
+  expect(tirar(["a", "b"], "a")).toEqual(["b"]);
+  expect(tirar(["a"], "a")).toEqual(["a"]);
+  expect(tirar(["a", "b"], "x")).toEqual(["a", "b"]);
 });
 
 describe("o que dizer depois da troca", () => {
