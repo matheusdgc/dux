@@ -5,7 +5,7 @@ import { leaderKind, leaderType, LEADERS, norm } from "./painel";
 import type { SemLider } from "./projetos";
 import { retornos, type Retorno } from "./retornos";
 import {
-  cartoes, chaveDoCartao, dentro, desdeUltimaVisita, estadoCartao, estadoVivo, type ContextoTarefa, type EstadoTarefa, type SituacaoTarefa,
+  cartoes, chaveDoCartao, dentro, desdeUltimaVisita, estadoCartao, estadoVivo, gravou, type ContextoTarefa, type EstadoTarefa, type SituacaoTarefa,
 } from "./tarefas";
 
 export interface CartaoTime {
@@ -112,12 +112,11 @@ function donoDe(card: Run[], all: Terminal[], lideres: Terminal[]): Dono {
   const { cto: gravado, project, folder } = card.find((r) => r.cto?.address || r.cto?.name) ?? card[0];
   const cto = gravado ?? {};
   const pasta = project || folder;
-  // Depois de o núcleo reiniciar, o endereço pode ser o de outro.
-  const gravou = (t: Terminal) => t.address === cto.address && (!cto.name || !t.name || t.name === cto.name);
-  const dele = lideres.find(gravou);
+  const doCartao = (t: Terminal) => gravou(t, cto);
+  const dele = lideres.find(doCartao);
   if (dele) return { pasta, tipo: leaderKind(dele), lider: dele, fechado: false };
   // Um que terminou ainda pode estar na lista, com o rótulo da frente; o nome só diz o tipo.
-  const tipo = leaderKind(all.find(gravou) ?? {}) ?? leaderKind({ name: cto.name });
+  const tipo = leaderKind(all.find(doCartao) ?? {}) ?? leaderKind({ name: cto.name });
   const lider = lideres.find((t) => norm(pastaDe(t)) === norm(pasta)
     && (!tipo || leaderKind(t) === tipo || (tipo === LEADERS.lider && leaderType(t) === "lider")));
   return { pasta, tipo: lider ? leaderKind(lider) : tipo, lider, fechado: !!(cto.address || cto.name) };

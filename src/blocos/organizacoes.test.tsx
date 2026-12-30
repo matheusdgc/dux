@@ -105,6 +105,23 @@ describe("cada bloco só com a organização da tela", () => {
     }
   });
 
+  test("depois de o núcleo reiniciar, a pergunta da padaria não cai na tarefa de mesmo nome da loja", async () => {
+    const naLoja = tarefa(LOJA, "login", "Entrar na loja", { roles: [papel("front")] }), naPadaria = tarefa(PADARIA, "login", "Entrar na padaria", { roles: [papel("front")] });
+    // O endereço que era do líder da loja agora é o do da padaria.
+    const terminais = [{ ...daPadaria, address: "l1", status: "working" }, lider("l9", "cto-loja", LOJA), { ...frontDaPadaria, name: "login-front-claude", parent: "l1", ...pergunta("Da padaria?") }];
+    const { irPara } = await montar(DUAS(null), { terminais, tarefas: { runs: [naLoja, naPadaria], lido_em: SEG }, limites: { uso: [], pendentes: [], erro: null } });
+    const bloco = await abrir("Times"), detalhe = () => bloco.getByRole("region", { name: "Tarefa escolhida" }).textContent;
+    const ver = () => [...document.querySelectorAll(".linha-do-time > button")].map((b) => [b.querySelector("b")!.textContent, /espera você|falhou/.exec(b.textContent!)?.[0]]).sort();
+    const pessoal = ["Entrar na loja", "falhou"], empresa = ["Entrar na padaria", "espera você"];
+    await naTela(ver, { pessoal: [pessoal], empresa: [empresa], todas: [pessoal, empresa] }, irPara);
+    for (const id of [null, "pessoal"]) {
+      await irPara(id);
+      await clicar(linha("Entrar na loja"));
+      expect(detalhe()).toContain("parou sem entregar");
+      expect(detalhe()).not.toContain("Da padaria?");
+    }
+  });
+
   test("Esperando você", async () => {
     const { irPara } = await montar();
     await clicar(menu().getByTitle("Esperando você"));
@@ -129,6 +146,33 @@ describe("cada bloco só com a organização da tela", () => {
     expect(bloco.queryByText(/com o líder fechado/)).toBeNull();
     await irPara("pessoal");
     expect(bloco.getByText(/^1 time com o líder fechado/)).toBeTruthy();
+  });
+
+  test("o Mapa: a tarefa que Times não mostra fica como texto, e o terminal dela abre", async () => {
+    const { irPara } = await montar(DUAS("pessoal"), {
+      terminais: [{ ...daLoja, status: "working" }, frontDaLoja, { ...frontDaPadaria, parent: "l1" }],
+      tarefas: { runs: [vitrine, { ...massa, roles: [papel("front")], cto: { address: "l1", name: "cto-loja" } }], lido_em: SEG }, limites: { uso: [], pendentes: [], erro: null },
+    });
+    const bloco = await abrir("Mapa");
+    const emTimes = () => nomes(bloco.queryAllByRole("button", { name: /^Ver em Times/ })).sort();
+    expect(emTimes()).toEqual(["Trocar a vitrine"]);
+    expect(bloco.getByText("Massa nova").closest("button")).toBeNull();
+    expect(bloco.getByRole("button", { name: /^Abrir terminal: Front/ })).toBeTruthy();
+    await irPara(null);
+    expect(emTimes()).toEqual(["Massa nova", "Trocar a vitrine"]);
+  });
+
+  test("a busca do menu sem nada diz que é só nesta organização", async () => {
+    const { irPara, emitir } = await montar(DUAS("pessoal"));
+    await act(async () => { fireEvent.change(menu().getByRole("searchbox"), { target: { value: "Forno" } }); });
+    const vazio = () => menu().queryByText(/^Nada com esse nome/)?.textContent;
+    expect(vazio()).toBe("Nada com esse nome nesta organização.");
+    await irPara(null);
+    expect(vazio()).toBeUndefined();
+    await act(async () => { fireEvent.change(menu().getByRole("searchbox"), { target: { value: "xyz" } }); });
+    expect(vazio()).toBe("Nada com esse nome.");
+    await emitir("organizacoes", { ...soPessoal, na_tela: "pessoal" });
+    expect(vazio()).toBe("Nada com esse nome.");
   });
 
   test("a Central: “Para”, os avisos e os cartões", async () => {

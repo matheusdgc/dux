@@ -47,6 +47,9 @@ export const faltaResumo = (run: Run, estado: EstadoTarefa, lider: Terminal | un
 /** Uma pasta é a outra ou fica dentro dela. */
 export const dentro = (pasta: string, de: string) => `${norm(pasta)}/`.startsWith(`${norm(de)}/`);
 
+/** Se a tarefa gravou este terminal como o líder dela. O nome também conta: depois de o núcleo reiniciar, o endereço pode ser o de outro. */
+export const gravou = (t: Terminal, cto: Run["cto"]) => !!cto?.address && t.address === cto.address && (!cto.name || !t.name || t.name === cto.name);
+
 /** O primeiro líder na cadeia de quem abriu quem, vivo ou não. */
 export function liderDe({ parent }: Terminal, all: Terminal[], passou: string[] = []): Terminal | undefined {
   const dono = all.find((t) => t.address === parent);
@@ -73,9 +76,9 @@ export function vivosDoRun(all: Terminal[], run: Run): Record<string, PapelVivo>
     const { cwd } = t, lider = liderDe(t, all);
     const dele = lider?.state === "live" && pastaDe(lider);
     // Sem um líder aberto que o tenha aberto, vale a pasta em que ele roda.
-    if (!dele && t.parent !== run.cto?.address && cwd && run.outras) return fundo(cwd, run.outras) > fundo(cwd, pastas);
+    if (!dele && cwd && run.outras) return fundo(cwd, run.outras) > fundo(cwd, pastas);
     // Sem saber uma das pastas não há prova.
-    if (!dele || lider?.address === run.cto?.address || !cwd || !pastas.length || pastas.includes(norm(dele))) return false;
+    if (!dele || (lider && gravou(lider, run.cto)) || !cwd || !pastas.length || pastas.includes(norm(dele))) return false;
     if (!pastas.some((p) => dentro(cwd, p))) return true;
     // O líder de uma frente numa subpasta, com o papel nela e a tarefa fora dela.
     return pastas.some((p) => dentro(dele, p)) && dentro(cwd, dele) && !!run.folder && !dentro(run.folder, dele);

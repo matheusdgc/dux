@@ -322,6 +322,14 @@ describe("a tarefa de mesmo nome que está na lista é de outro projeto", () => 
     expect(m.semTime).toMatchObject([{ papel: "Front", texto: "login", estado: "trabalhando" }]);
   };
 
+  test("o núcleo reiniciou, e o endereço do CTO da loja agora é o do da padaria, com o papel numa worktree ainda por ler", () => {
+    const all = [cto({ address: "t7" }), daPadaria({ address: "t1" }), { ...solto, parent: "t1", cwd: "C:/worktrees/x" }];
+    foiParaPadaria({ all });
+    // Sem o nome gravado, só o endereço diz: vale como antes.
+    const m = ver({ all: all.slice(1), papeis: lidos, runs: [tarefa("login", [papel("front")], { cto: { address: "t1" } })] });
+    expect(m.faixas.flatMap(ocupados)).toEqual(curta);
+    expect(m.faixas.flatMap(papeis).flatMap((p) => p.linhas)[0].cartao).toBe("c:/projetos/loja|login");
+  });
   test("na pasta da padaria, sem quem o abriu", () => {
     for (const papeis of [lidos, null]) foiParaPadaria({ all: [cto(), daPadaria(), solto], papeis });
   });

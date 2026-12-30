@@ -195,7 +195,7 @@ function Itens({ faixa }: { faixa: boolean }) {
             <>
               {conexao?.ok === false && terminais && <p>{ULTIMO_ESTADO}</p>}
               {motivo && nos.some((no) => no.time.vaga) && <p id={presos}>{motivo}</p>}
-              <p aria-live="polite">{times && busca && !nos.length ? "Nada com esse nome." : ""}</p>
+              <p aria-live="polite">{times && busca && !nos.length ? `Nada com esse nome${orgs.na_tela !== null && orgs.lista.length > 1 ? " nesta organização" : ""}.` : ""}</p>
               {times && !busca && !nos.length && (semProjeto ? <p>Nenhum projeto aqui ainda. Abra um líder no “+” ou mova um projeto em Times.</p> : menuFoco
                 // O botão some com o clique, e o foco vai para o que ele fez.
                 ? <p>Ninguém trabalhando agora. <Botao nome="Ver todos" de="times" aoClicar={() => { completo.current!.focus(); mudar({ menuFoco: false }); }} /></p>

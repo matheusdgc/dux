@@ -4,7 +4,7 @@ import { lideresVivos, nomeDaTarefa, pastaDe, semEscolha, type ItemEspera } from
 import { naTela, orgDoItem, orgDoLider, pastaNaTela } from "./organizacoes";
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
-import { dentro, estadoCartao, estadoLider, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
+import { dentro, estadoCartao, estadoLider, estadoVivo, gravou, liderDe, type ContextoTarefa } from "./tarefas";
 import { dicaDoRun, nomeDoRun, type Time } from "./times";
 
 export type EstadoNoMapa = "esperando você" | "trabalhando" | "falhou" | "aguardando" | "entregou" | "parado";
@@ -94,11 +94,11 @@ interface Parte { cartao: Cartao; run: Run; papel: Papel }
 const pedidoDoLider = (t: Terminal) => ({ pasta: pastaDe(t), tipo: leaderType(t)! });
 const pedidoDoFechado = ({ pasta, tipo }: Time) => ({ pasta, tipo: ["cto", "cmo"].find((t) => LEADERS[t] === tipo) ?? "lider" });
 
-function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[]): Equipe[] {
+function equipesDe({ times, lideres, orgs }: Dados): Equipe[] {
   function nova(e: Pick<Equipe, "chave" | "nome" | "lider" | "pedido">, dela: Time[]): Equipe {
     const equipe: Equipe = { ...e, pastas: [e.pedido.pasta, ...dela.map((t) => t.pasta)], cartoes: [], linhas: [], entregaram: new Set(), emTarefa: new Set(), avulsos: [], espera: dela.some((t) => t.cartoes.some((c) => c.situacao.estado === "Esperando você")) };
-    // Os já vistos ficam escondidos em Times: não há o que abrir lá.
-    const abrem = new Set(dela.flatMap((t) => t.cartoes));
+    // Os já vistos e os de outra organização ficam escondidos em Times: não há o que abrir lá.
+    const abrem = new Set(dela.filter((t) => !orgs || pastaNaTela(t.pasta, orgs)).flatMap((t) => t.cartoes));
     // A ordem de Times muda quando alguém passa a esperar; a do Mapa não pode.
     const cartoes = dela.flatMap((t) => [...t.cartoes, ...t.vistas]).sort((a, b) => alfabetica(a.chave, b.chave));
     equipe.cartoes = cartoes.map((c) => ({ equipe, runs: c.runs, daTarefa: { texto: nomeDoRun(c.runs[0]), dica: c.runs[0].sigla ? dicaDoRun(c.runs[0]) : undefined, cartao: abrem.has(c) ? c.chave : undefined } }));
@@ -154,7 +154,7 @@ function tarefasDo(t: Terminal, comONome: Parte[], lider: Terminal | undefined, 
       || (cwd && dentro(cwd, x) && doProjeto(x, cwd, principal)));
   }
   // O líder que delegou a tarefa e fechou também não aponta para outro lugar.
-  const semPista = (p: Parte) => !principal && !times.length && (!lider || lider.address === p.run.cto?.address);
+  const semPista = (p: Parte) => !principal && !times.length && (!lider || gravou(lider, p.run.cto));
   const servem = comONome.filter((p) => doLider(p) || daPastaDele(p) || semPista(p));
   const dele = servem.some(doLider) ? servem.filter(doLider) : servem;
   return [maisFundas(dele, cwd), maisFundas(dele, principal), dele].find((x) => x.length) ?? [];
@@ -276,7 +276,7 @@ function resumir(todos: { estado: EstadoNoMapa }[], lido: PapeisDoTime | undefin
 
 export function mapa(d: Dados): Mapa {
   const { runs, terminais, ctx, itens, papeis, orgs } = d;
-  const equipes = equipesDe(d.times, d.lideres);
+  const equipes = equipesDe(d);
   const { semTime: semEquipe, deFora } = colocarTerminais(equipes, d);
   const semTime = semEquipe.filter(({ terminal }) => daTela({ terminal }, d));
   semTime.push(...colocarSeguradas(equipes, d));

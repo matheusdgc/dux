@@ -274,9 +274,23 @@ describe("vivosDoRun: duas tarefas de mesmo nome em projetos diferentes", () => 
       ["na pasta da loja", { parent: "t99", cwd: "C:/projetos/loja/src" }, [true, false]],
       ["quem o abriu é o líder da tarefa, que fechou", { parent: "t1", cwd: "C:/worktrees/login" }, [true, true]],
       ["fora das duas: sem prova", { parent: "t99", cwd: "C:/worktrees/login" }, [true, true]],
+      ["na pasta da padaria, com o endereço que era do líder da loja", { parent: "t1" }, [false, true]],
     ];
     for (const [caso, t, esperado] of casos) expect([acende(l, front(t)), acende(p, front(t))], caso).toEqual(esperado);
     expect([guardada.outras, acende(guardada, front({ parent: null }))]).toEqual([undefined, true]);
+  });
+  test("o núcleo reiniciou, e o endereço do líder da loja agora é o do da padaria", () => {
+    const reusado = { ...ctoPadaria, address: "t1" }, voltou = { ...ctoLoja, address: "t5" };
+    for (const cwd of [PADARIA, "C:/worktrees/login"]) {
+      const all = [reusado, voltou, front({ parent: "t1", cwd })];
+      expect([acende(daLoja, ...all), acende(daPadaria, ...all)], cwd).toEqual([false, true]);
+    }
+  });
+  test("sem um dos nomes, ou renomeado na pasta do projeto, o líder continua o da tarefa", () => {
+    const longe = { ...ctoLoja, cwd: PADARIA }, papelDele = front({ parent: "t1", cwd: "C:/worktrees/login" });
+    expect(acende(run({ ...daLoja, cto: { address: "t1" } }), longe, papelDele), "a tarefa não gravou o nome").toBe(true);
+    expect(acende(daLoja, { ...longe, name: null }, papelDele), "o terminal não diz o nome").toBe(true);
+    expect(acende(daLoja, { ...ctoLoja, name: "cto-novo" }, papelDele), "renomeado").toBe(true);
   });
   test("sem prova de que é de outro, acende nas duas", () => {
     const casos: [string, Terminal[]][] = [
