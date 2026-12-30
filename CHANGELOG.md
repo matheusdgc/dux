@@ -2,6 +2,19 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.7.0
+
+Separe os times pessoais dos da empresa.
+
+- **Organizações.** No alto do menu, escolha **Pessoal**, outra que você criar, ou **Todas**. Central, Times, Mapa e Esperando você mostram só a escolhida, e a escolha fica guardada.
+- **Ninguém fica esquecido.** Se alguém espera você em outra organização, a troca mostra quantos são, sem o nome do projeto.
+- **O pedido vai para quem está na tela.** Um líder marcado que é de outra organização não recebe, e a tela avisa.
+- **Marcar como visto** numa organização não marca o que chegou de novo nas outras.
+- **Mover para**, em Times, leva um projeto para outra organização, com **Desfazer**. O líder dele precisa estar fechado.
+- **Um projeto novo** entra na organização que está na tela. Em "Todas", o Dux pergunta.
+
+**Se você já usava o Dux:** tudo começa em Pessoal, e nada muda até você criar outra organização. Por enquanto, todas usam as contas deste computador: login, limites, papéis e modelos separados vêm depois.
+
 ## 0.6.0
 
 Comece o dia pelo Dux: ele liga tudo, traz os líderes de volta e abre líderes novos. E o visual é outro.

@@ -32,6 +32,7 @@ Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. 
 - **Mapa:** uma faixa para cada time, com todos os papéis por etapa: quem trabalha, quem espera você, quem falhou e quem está livre. Um clique na tarefa abre a linha dela em Times, e um clique no papel abre o terminal. **Mostrar parados** esconde quem está livre.
 - **O modelo de cada papel** aparece embaixo do nome dele, no Mapa. Clique nele para ver a fila e a situação de cada modelo. Quando o limite de um acaba, **Usar no lugar** põe outro para assumir, e o original volta sozinho. **Fazer o mesmo** repete a troca nos papéis que pararam pelo mesmo motivo, e **Desfazer** volta a fila de antes. A tela diz se a troca vale para todos os times ou só para aquele projeto.
 - **O menu à esquerda** mostra cada time, as tarefas dele e os papéis, com busca, e o uso de cada modelo. **Foco** deixa só quem trabalha, espera você ou tem retorno novo. Numa janela estreita, vira uma faixa de ícones.
+- **Organizações:** no alto do menu, escolha Pessoal, outra que você criar, ou Todas. As telas mostram só a escolhida, e a troca diz quantos pedidos esperam você nas outras. **Mover para**, em Times, leva um projeto com o líder fechado. Por enquanto, todas usam as contas deste computador.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
 - **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com alguma tarefa à vista, ou clicar em **Marcar como visto**, conta como visita.
 - **Aparência** muda tema, cor, tamanho da letra, espaço, cantos e movimento, na hora. **Voltar ao inicial** desfaz.
@@ -44,11 +45,11 @@ Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. 
 
 Não acrescenta papéis a um time, não cadastra modelos, não muda a versão nem o esforço deles, não muda limites, não arquiva tarefas e não manda notificações: isso continua no Herdr. A lista tem no máximo 8 tarefas ativas, somando todos os projetos. As outras [limitações conhecidas](docs/limitacoes.md) têm página própria.
 
-**A seguir:** ver a prévia do que o time fez e revisar as mudanças sem sair do Dux.
+**A seguir:** o motor próprio do Dux, para não depender do Herdr, primeiro como teste. Depois, contas, limites, papéis e modelos separados por organização.
 
 ## O que ele guarda
 
-Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, o que ficou para depois e a aparência; e `pedidos.json`, com os seus pedidos, as respostas e o rascunho. Ele também escreve `~/.config/dux/pedidos.md`, as regras que o líder lê para responder no cartão certo, e, quando você troca um modelo pelo Mapa, a linha `chain:` do arquivo daquele papel. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se um deles estragar, o Dux guarda uma cópia (`.ruim`), começa do zero e avisa.
+Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, as organizações, o que ficou para depois e a aparência; e `pedidos.json`, com os seus pedidos, as respostas e o rascunho. Ele também escreve `~/.config/dux/pedidos.md`, as regras que o líder lê para responder no cartão certo, e, quando você troca um modelo pelo Mapa, a linha `chain:` do arquivo daquele papel. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se um deles estragar, o Dux guarda uma cópia (`.ruim`), começa do zero e avisa.
 
 ## Feito em Tauri e Rust, para ser leve
 

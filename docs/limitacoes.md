@@ -19,6 +19,16 @@
 - Nos primeiros 3 minutos depois de o núcleo ligar, **Novo líder** pode responder "Espere os líderes voltarem.", mesmo com todos já de volta.
 - A frente de uma subpasta que o Dux não conhece aparece como "sem time", mesmo que tenha um.
 
+## Nas organizações
+
+- Todas usam as contas deste computador. Os limites, os papéis e os modelos são os mesmos em qualquer uma.
+- Elas organizam a tela, e não são uma parede: um agente lê os arquivos que o seu usuário do Windows lê, de qualquer organização.
+- Um projeto que o Dux descobre sozinho, aberto pelo Herdr, entra em Pessoal. Use **Mover para**.
+- O painel do Herdr continua mostrando todos os times juntos.
+- Um líder com tarefas abertas em projetos de duas organizações aparece nas duas. Um pedido que o Dux não sabe de que projeto é aparece em todas.
+- Um terminal já aberto num bloco continua aberto quando você troca de organização.
+- Um retorno que você não viu em outra organização continua na lista depois de fechar e abrir o Dux, mas sem o "Novo". Se ele já saiu das 8 tarefas mais novas, volta como visto.
+
 ## Na Central
 
 - As respostas dependem de o líder seguir as regras que vão no fim da mensagem. Se ele não marcar a resposta, o cartão diz que ele parou sem marcar, e o texto fica só no terminal.
