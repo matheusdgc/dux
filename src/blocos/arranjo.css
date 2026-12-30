@@ -269,11 +269,16 @@
   font-weight: var(--peso-forte);
 }
 
-/* A árvore: o estado de um time e de um papel tem uma linha só dele, sempre, para um novo não empurrar o que está embaixo. O nome inteiro está no `title`. */
-.arvore :is(.texto, .embaixo) {
+/* A árvore: um item, uma linha. O nome inteiro está no `title`. */
+.arvore .texto {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* "espera você" vem logo depois do nome. */
+.arvore .quem-e > .texto {
+  flex: 0 1 auto;
 }
 
 /* Num time, o tipo do líder fica inteiro: ele é o que separa dois times do mesmo projeto. */
@@ -290,40 +295,23 @@
 }
 
 /* A pasta de cima, no fim do nome, é o que separa dois projetos iguais: cortada, não serviria. */
-.arvore > li > .ramo .texto[data-inteiro] {
+.arvore [data-inteiro] .texto {
   display: block;
   white-space: normal;
 }
 
-.lateral:not([data-faixa]) .arvore .letra-do-projeto:has(+ [data-inteiro]) {
-  align-self: start;
+.arvore .conta {
+  margin: 0;
 }
 
-.lateral:not([data-faixa]) .arvore button[data-item]:has(> .embaixo) {
-  column-gap: calc(var(--e1) * 0.75);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  padding-block: calc(var(--e1) / 2);
-  row-gap: 0;
+/* O sinal fica na mesma coluna nos três níveis. */
+.arvore button[data-item] {
+  padding-inline-end: calc(var(--e1) / 2);
 }
 
-.lateral:not([data-faixa]) .arvore > li > .ramo > button[data-item] {
+.arvore > li > .ramo > button[data-item] {
   border-inline-start-width: var(--traco);
-  padding-inline: 0 calc(var(--e1) / 2);
-}
-
-.arvore :is(.letra-do-projeto, .texto, .conta) {
-  grid-row: 1;
-}
-
-.arvore .texto {
-  grid-column: 2;
-}
-
-.arvore .embaixo {
-  color: var(--tinta-2);
-  font-size: var(--t-detalhe);
-  grid-area: 2 / 2 / auto / -1;
+  padding-inline-start: 0;
 }
 
 .arvore small {
@@ -331,8 +319,30 @@
   font-size: var(--t-detalhe);
 }
 
-.arvore .estado:is([data-estado="reprovou"], [data-estado="bloqueou"], [data-estado="parou sem entregar"]) {
-  color: var(--ruim);
+/* Só o foco do teclado o mostra, sobre o título do grupo: a árvore não sai do lugar. */
+.lateral section:has(> [data-pular]) {
+  position: relative;
+}
+
+.lateral button[data-pular] {
+  background: var(--menu);
+  inset: 0 auto auto 0;
+  position: absolute;
+  z-index: 1;
+}
+
+.lateral button[data-pular]:not(:focus-visible) {
+  clip-path: inset(50%);
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  width: 1px;
+}
+
+/* Para dentro: as linhas se encostam, e a de baixo cobriria o anel. */
+.arvore button[data-item]:focus-visible {
+  outline-offset: calc(-1 * var(--anel));
 }
 
 .ramo {
@@ -345,22 +355,15 @@
   min-width: 0;
 }
 
-/* Um time sem líder: o botão que abre um fica ao lado do nome ou, se não cabe, embaixo dele, sempre à direita. */
+/* Um time sem líder: o botão que abre um fica embaixo do nome, à direita. Ao lado, ele cortaria o nome e tiraria o sinal da coluna. */
 .ramo:has(> [data-escreve]) {
-  align-items: center;
   flex-wrap: wrap;
-}
-
-.ramo:has(> [data-escreve]) > button[data-item] {
-  flex: 1 1 calc(6.5rem * var(--tamanho));
-  width: auto;
 }
 
 .ramo > button[data-escreve]:not([class]) {
   font-size: var(--t-detalhe);
   margin-inline-start: auto;
 }
-
 
 .lateral .ramo > p.nao-voltou {
   box-sizing: border-box;
@@ -375,7 +378,7 @@
 
 /* Um papel começa depois do nome da tarefa dele. */
 .arvore ul ul button[data-item] {
-  padding-inline: calc(var(--e1) * 1.25) calc(var(--e1) / 2);
+  padding-inline-start: calc(var(--e1) * 2);
 }
 
 .ramo > button[data-seta]:not([class]) {
@@ -389,19 +392,21 @@
   width: var(--seta);
 }
 
-/* Ao lado do nome, também com o botão ou um recado embaixo dele: a altura é a das duas linhas do item. */
+/* Ao lado do nome, também com o botão ou um recado embaixo dele. */
 .ramo:has(> [data-escreve]) > button[data-seta]:not([class]) {
   bottom: auto;
-  height: calc((var(--t-menu) + var(--t-detalhe)) * var(--altura-titulo) + var(--e1) + 2 * var(--traco));
+  height: var(--item);
 }
 
-/* O recuo das tarefas é menor que a seta: "reprovou na rodada anterior" tem de caber num papel. */
+/* A linha desce do meio da seta. O recuo das tarefas é menor que ela: sobra mais para o nome. */
 .arvore ul {
-  padding-inline-start: calc(var(--e1) * 2);
+  border-inline-start: var(--traco) solid var(--linha);
+  margin-inline-start: calc(var(--seta) / 2);
+  padding-inline-start: calc(var(--e1) * 2 - var(--seta) / 2 - var(--traco));
 }
 
 .arvore ul ul {
-  padding-inline-start: var(--seta);
+  padding-inline-start: calc(var(--seta) / 2 - var(--traco));
 }
 
 .lateral .uso li {
@@ -443,7 +448,8 @@
   padding: calc(var(--e1) / 2) var(--anel) calc(var(--e1) / 2) 0;
 }
 
-.lateral[data-faixa] button[data-item] :is(.texto, .embaixo) {
+.lateral[data-faixa] .arvore button[data-item] > :is(.uma-linha, .sinal),
+.lateral[data-faixa] button[data-item] > .texto {
   clip-path: inset(50%);
   height: 1px;
   overflow: hidden;

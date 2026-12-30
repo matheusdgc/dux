@@ -129,7 +129,7 @@ p.nao-voltou:empty {
 }
 
 /* Ao lado do estado do líder, e não de uma linha. */
-:is(.do-lider, .nome-time) .icone-do-estado {
+.nome-time .icone-do-estado {
   align-self: center;
 }
 
@@ -163,6 +163,85 @@ p.nao-voltou:empty {
   from {
     stroke-dashoffset: 18;
   }
+}
+
+/* O estado de uma linha do time, sempre no fim dela: quem espera a pessoa e quem entregou são cheios, os outros só traço. */
+.sinal {
+  display: inline-flex;
+  flex: none;
+}
+
+.sinal [data-icone="espera"] circle {
+  fill: currentColor;
+}
+
+.sinal [data-icone="espera"] path {
+  stroke: var(--fundo);
+  stroke-width: 2.4;
+}
+
+.sinal [data-icone="certo"] {
+  background: var(--ok);
+  clip-path: circle(36%);
+  color: var(--fundo);
+}
+
+.sinal [data-icone="certo"] > .icone {
+  stroke-width: 2.4;
+}
+
+/* Ver `UmaLinha`. Sem lugar, o modelo cai para a linha de baixo, que não aparece. */
+.uma-linha {
+  align-items: baseline;
+  column-gap: var(--e1);
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  height: 1lh;
+  line-height: var(--altura-titulo);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.uma-linha:is([data-fica], [data-inteiro]) {
+  flex-wrap: nowrap;
+}
+
+.uma-linha[data-inteiro] {
+  height: auto;
+}
+
+.quem-e {
+  align-items: baseline;
+  column-gap: var(--e1);
+  display: flex;
+  flex: 1 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.quem-e > .estado {
+  flex: none;
+}
+
+.com-que {
+  color: var(--tinta-2);
+  flex: none;
+  font-size: var(--t-detalhe);
+  white-space: nowrap;
+}
+
+/* O nome do terminal separa dois líderes iguais, e o projeto dos dois é o mesmo: quem encolhe primeiro é o projeto. */
+.uma-linha[data-fica]:not([data-inteiro]) > .com-que:not(:has(.estado)) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.uma-linha[data-fica] > .quem-e {
+  flex-shrink: 9;
+  min-width: calc(3rem * var(--tamanho));
 }
 
 @keyframes gira {

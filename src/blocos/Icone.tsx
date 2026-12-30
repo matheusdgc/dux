@@ -19,6 +19,7 @@ const DESENHOS = {
   roda: <path d="M12 4a8 8 0 1 1-7 4" />,
   espera: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4.5M12 15.8v.2" /></>,
   fila: <circle cx="12" cy="12" r="8" strokeDasharray="2.5 3.8" />,
+  parado: <circle cx="12" cy="12" r="8" />,
   certo: <path d="m6 12.5 4 4 8-9" />,
   erro: <path d="m7 7 10 10M17 7 7 17" />,
 };

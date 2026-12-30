@@ -1,8 +1,8 @@
 /** A lista de Times: cada tarefa e cada pergunta de um líder numa linha, com os pedidos que são dela. */
 import type { Run, Terminal } from "../tipos";
-import type { ItemEspera } from "./espera";
+import { nomeDoModelo, type ItemEspera } from "./espera";
 import { isCto, roleLabel } from "./painel";
-import { faseDoPapel, papeisDe } from "./papeis";
+import { faseDoPapel, papeisDe, type PapelDoCartao } from "./papeis";
 import { estadoSemLider } from "./projetos";
 import { estadoVivo, vivosDoRun, type ContextoTarefa } from "./tarefas";
 import { nomeDoRun, runDaSegurada, timeDoLider, type CartaoTime, type Time } from "./times";
@@ -67,14 +67,25 @@ export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEs
 
 const RODANDO = ["Rodando", "Refazendo", "Em revisão"];
 
-/** O estado de um time, no menu e em Times. O pedido que ficou para depois não conta. */
+/** Uma tarefa em que alguém trabalha ou espera a pessoa. */
+export const emAndamento = ({ cartao }: Linha) => !!cartao && ["Esperando você", ...RODANDO].includes(cartao.situacao.estado);
+
+/** O do próprio líder, para a linha dele acima das tarefas: quem ele chamou diz o seu. O pedido que ficou para depois não conta. */
+export function estadoDoLider(t: Time, ctx: ContextoTarefa): string {
+  if (!t.lider) return estadoSemLider(t);
+  const vivo = ctx.adiados?.has(t.lider.address) ? "parado" : estadoVivo(t.lider, ctx.esperando);
+  return vivo === "esperando você" ? vivo : ctx.semAgente?.get(t.lider.address) ?? vivo;
+}
+
+/** Nada sem líder, ou enquanto ele não tem o agente. shortcut: os três líderes do Herdr abrem no Claude; ler do terminal quando um puder abrir noutro agente. */
+export const modeloDoLider = ({ lider }: Time, ctx: ContextoTarefa) => (lider && !ctx.semAgente?.has(lider.address) ? nomeDoModelo("claude", ctx.uso) : undefined);
+
+/** O estado de um time inteiro, no menu, em Times e no Mapa. O pedido que ficou para depois não conta. */
 export function estadoDoTime({ time: t, linhas }: GrupoDaLista, ctx: ContextoTarefa): string {
-  const doLider = t.lider && !ctx.adiados?.has(t.lider.address) ? estadoVivo(t.lider, ctx.esperando) : "parado";
+  const doLider = estadoDoLider(t, ctx);
   if (doLider === "esperando você" || linhas.some((l) => !l.paraDepois && l.cartao?.situacao.estado === "Esperando você")) return "esperando você";
-  const semAgente = t.lider && ctx.semAgente?.get(t.lider.address);
-  if (semAgente) return semAgente;
-  if (doLider === "trabalhando" || t.cartoes.some((c) => RODANDO.includes(c.situacao.estado))) return "trabalhando";
-  return t.lider ? "parado" : estadoSemLider(t);
+  if (t.lider && ctx.semAgente?.has(t.lider.address)) return doLider;
+  return t.cartoes.some((c) => RODANDO.includes(c.situacao.estado)) ? "trabalhando" : doLider;
 }
 
 /** O nome de uma linha. O do pedido de um líder só diz de quem é se ela está `solta`, fora do time dele. */
@@ -83,15 +94,20 @@ export function nomeDaLinha({ cartao, pedidos: [item] }: Linha, solta?: boolean)
   return item.terminal && isCto(item.terminal) ? ["Pedido do líder", solta && item.time].filter(Boolean).join(", ") : item.titulo;
 }
 
+/** Se o pedido deste papel a pessoa deixou para depois. */
+export function paraDepoisNa({ pedidos }: Linha, adiados: ItemEspera[]) {
+  const chaves = pedidos.filter((i) => adiados.includes(i)).map((i) => i.chave);
+  return (p: PapelDoCartao) => chaves.includes(p.vivo?.address ?? `modelo:${p.run.run}-${p.role}`);
+}
+
 const e = new Intl.ListFormat("pt-BR");
 /** Os papéis com quem a tarefa está: os que esperam a pessoa ou, se nenhum espera, os que trabalham. */
-function comQuem({ cartao, pedidos }: Linha, adiados: ItemEspera[], all: Terminal[], ctx: ContextoTarefa): string[] {
-  const estado = cartao?.situacao.estado;
+function comQuem(linha: Linha, adiados: ItemEspera[], all: Terminal[], ctx: ContextoTarefa): string[] {
+  const { cartao } = linha, estado = cartao?.situacao.estado;
   // Numa tarefa que falhou, quem ainda trabalha não é quem falhou.
   if (!cartao || estado === "Falhou" || estado === "Entregue") return [];
-  const deles = pedidos.filter((i) => adiados.includes(i)).map((i) => i.chave);
-  const papeis = papeisDe(cartao.runs, all).filter((p) => faseDoPapel(p, all, ctx)[0] === (estado === "Esperando você" ? "espera" : "roda")
-    && !deles.includes(p.vivo?.address ?? `modelo:${p.run.run}-${p.role}`));
+  const ficou = paraDepoisNa(linha, adiados);
+  const papeis = papeisDe(cartao.runs, all).filter((p) => faseDoPapel(p, all, ctx)[0] === (estado === "Esperando você" ? "espera" : "roda") && !ficou(p));
   return [...new Set(papeis.map((p) => roleLabel(p.papel)))];
 }
 

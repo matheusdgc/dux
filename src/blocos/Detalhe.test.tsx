@@ -158,7 +158,7 @@ describe("o pedido no detalhe", () => {
     expect(linha(LOGIN).dataset.estado).toBe("esperando você");
     await clicar(/^Responder depois/);
     expect([linha(LOGIN).dataset.estado, linha(LOGIN).querySelector(".dito")!.textContent, nome()]).toEqual(["para depois", "para depois", "Arrumar o login"]);
-    expect(linha(LOGIN).querySelector("svg")).toBeNull();
+    expect(linha(LOGIN).querySelector(":scope > button svg")).toBeNull();
     expect(detalhe().getByText("Qual cor?")).toBeTruthy();
     await clicar(/^Voltar para a lista: o pedido/);
     expect(linha(LOGIN).textContent).toContain("Front espera você");

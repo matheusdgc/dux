@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { citar, INICIAL, normalizar, TODOS, type Aparencia } from "./aparencia";
+import { citar, INICIAL, MAXIMO_DE_RAMOS, normalizar, TODOS, type Aparencia } from "./aparencia";
 
 const escolhida: Aparencia = {
   tema: "escuro", destaque: "outra", letra: "outra", tamanho: "muito-maior", espaco: "folgado", cantos: "redondos", movimento: "reduzido", terminal: "18",
   cor: "#12ab9f", nomeDaLetra: "Georgia", mapaParados: false, mapaModelos: false,
-  menuFoco: true, menuRecolhido: true, menuFechados: ["telas", "limites"],
+  menuFoco: true, menuRecolhido: true, menuFechados: ["telas", "limites"], ramosFechados: ["c:/projetos/loja|CTO|0", "login"],
 };
 
 test("o que foi guardado volta igual, também depois de ir e vir do arquivo", () => {
@@ -35,6 +35,14 @@ test("o menu vem inteiro e aberto, não é da Aparência, e um grupo que esta ve
   expect([INICIAL.menuFoco, INICIAL.menuRecolhido, INICIAL.menuFechados]).toEqual([false, false, []]);
   for (const campo of ["menuFoco", "menuRecolhido", "menuFechados"]) expect(TODOS).not.toContain(campo);
   expect(normalizar({ menuFechados: ["times", "flows", 7, null, "telas", "times"] }).menuFechados).toEqual(["telas", "times"]);
+});
+
+test("dos ramos fechados do menu, só os textos, uma vez cada, e os mais novos: os de tarefas que acabaram não se acumulam", () => {
+  expect(TODOS).not.toContain("ramosFechados");
+  expect(normalizar({ ramosFechados: ["a", 7, null, "b", "a", ""] }).ramosFechados).toEqual(["a", "b"]);
+  const muitos = Array.from({ length: MAXIMO_DE_RAMOS + 5 }, (_, i) => `t${i}`);
+  const lidos = normalizar({ ramosFechados: muitos }).ramosFechados;
+  expect([lidos.length, lidos[0], lidos[MAXIMO_DE_RAMOS - 1]]).toEqual([MAXIMO_DE_RAMOS, "t5", muitos[muitos.length - 1]]);
 });
 
 test("um arquivo que ainda traz a forma dos cartões perde só ela", () => {

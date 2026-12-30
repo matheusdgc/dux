@@ -44,9 +44,9 @@ const ICONES: [NomeDoIcone, RegExp][] = [
   ["fila", /^(na fila|aguardando|agendada)$/],
 ];
 
-/** O ícone de um estado escrito, com as palavras de `Estado`, que fica ao lado. Um que não está na tabela fica sem: um ícone errado mentiria. */
-export function IconeDoEstado({ estado }: { estado: string }) {
-  const nome = ICONES.find(([, serve]) => serve.test(estado.toLowerCase()))?.[0];
+/** O ícone de um estado escrito, com as palavras de `Estado`, que fica ao lado. Um que não está na tabela tem o de `senao`, ou fica sem: um ícone errado mentiria. */
+export function IconeDoEstado({ estado, senao }: { estado: string; senao?: NomeDoIcone }) {
+  const nome = ICONES.find(([, serve]) => serve.test(estado.toLowerCase()))?.[0] ?? senao;
   const [antes, setAntes] = useState({ nome, entregou: false });
   // Só quem viu o anel girar o vê fechar: um certo que já aparece pronto não se mexe.
   if (antes.nome !== nome) setAntes({ nome, entregou: antes.nome === "roda" && nome === "certo" });
@@ -59,6 +59,32 @@ export function IconeDoEstado({ estado }: { estado: string }) {
       .then(() => setAntes((agora) => (agora === antes ? { ...antes, entregou: false } : agora)));
   }, [antes]);
   return nome && <span ref={icone} className="icone-do-estado" data-icone={nome} data-entregou={antes.entregou || undefined}><Icone nome={nome} /></span>;
+}
+
+/** O estado numa forma só, no fim da linha. `escrito`: as palavras já estão nela, e não se dizem de novo. */
+export const Sinal = ({ estado, escrito }: { estado: string; escrito?: boolean }) => (
+  <span className="sinal" title={estado}><IconeDoEstado estado={estado} senao={estado === "não voltou" ? "erro" : "parado"} />{!escrito && <span className="so-leitor">, {estado}</span>}</span>
+);
+
+/** Os estados de um líder sem o agente: escritos no lugar do modelo, que ele não tem. */
+const SEM_MODELO = /^(não voltou|voltando…|abrindo…|líder fechado|sem líder)$/;
+/**
+ * Um líder ou um papel numa linha só, no menu e em Times: o nome, o modelo e o sinal. Sem lugar, o modelo some antes de
+ * o nome ser cortado; "fechado" não, porque o sinal dele é o de quem está parado. `terminal`: no lugar do modelo, o que separa dois líderes iguais, e esse fica. `como`: onde cabe um título.
+ */
+export function UmaLinha({ children, estado, modelo, terminal, conta, inteiro, como: Tag = "span" }: { children: ReactNode; estado: string; modelo?: string; terminal?: string; conta?: ReactNode; /** O nome quebra a linha em vez de ser cortado. */ inteiro?: boolean; como?: "span" | "div" }) {
+  const espera = estado === "esperando você", sem = SEM_MODELO.test(estado), virgula = <><span className="so-leitor">,</span> </>;
+  return (
+    <>
+      <Tag className="uma-linha" data-fica={!!terminal || estado === "líder fechado" || undefined} data-inteiro={inteiro || undefined}>
+        <Tag className="quem-e">{children}{espera && <>{" "}<Estado texto="espera você" /></>}</Tag>
+        {(terminal ?? modelo) && <span className="com-que">{virgula}{terminal ?? modelo}</span>}
+        {sem && <span className="com-que">{virgula}<Estado texto={estado.replace("líder ", "")} /></span>}
+      </Tag>
+      {conta}
+      <Sinal estado={estado} escrito={espera || sem} />
+    </>
+  );
 }
 
 /** O estado do líder de um time, por `estadoLider`. O anel é só de quem ainda vem: os outros estados dele ficam escritos. */

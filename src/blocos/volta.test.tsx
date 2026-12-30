@@ -48,7 +48,10 @@ const abrir = async (nome: string) => {
 type Bloco = Awaited<ReturnType<typeof abrir>>;
 const passar = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const time = (bloco: Bloco) => within(bloco.getByRole("region", { name: "loja (CTO)" }));
-const doTime = (bloco: Bloco) => time(bloco).getByText(/./, { selector: ".do-lider .estado, .nome-time > .estado" }).textContent;
+const doTime = (bloco: Bloco) => {
+  const raiz = bloco.getByRole("region", { name: "loja (CTO)" });
+  return raiz.querySelector<HTMLElement>(".nome-do-time .sinal")?.title ?? raiz.querySelector(".nome-time > .estado")!.textContent;
+};
 const caixa = (bloco: Bloco, nome: RegExp) => bloco.getByRole<HTMLInputElement>("checkbox", { name: nome });
 const TRAZER = "Trazer de volta: o líder, loja (CTO)";
 const porque = (b: HTMLElement) => document.getElementById(b.getAttribute("aria-describedby")!)?.textContent;
@@ -62,7 +65,7 @@ test.each([
   ["parado", { status: "idle" }, RODANDO],
 ])("%s: o mesmo no grupo, no menu, no Mapa e na Central", async (estado, t, volta) => {
   await montar({ terminais: [loja(t)], volta });
-  expect(menu().getByRole("list", { name: "Times" }).querySelector(".estado")!.textContent).toBe(estado);
+  expect(menu().getByRole("list", { name: "Times" }).querySelector<HTMLElement>(".sinal")!.title).toBe(estado);
   const central = await abrir("Central"), sem = estado !== "parado";
   expect(central.getByRole("checkbox").closest("label")!.textContent).toBe(sem ? `loja (CTO), ${estado}` : "loja (CTO)");
   expect(preso(central.getByRole("checkbox"))).toBe(sem);
@@ -71,7 +74,7 @@ test.each([
     expect([nome, doTime(bloco)]).toEqual([nome, estado]);
     expect(time(bloco).queryAllByRole("button", { name: TRAZER })).toHaveLength(estado === "não voltou" ? 1 : 0);
     // O anel é de quem ainda vem.
-    expect(!!document.querySelector(":is(.do-lider, .nome-time) [data-icone=roda]")).toBe(estado.endsWith("…"));
+    expect(!!document.querySelector(":is(.nome-do-time, .nome-time) [data-icone=roda]")).toBe(estado.endsWith("…"));
   }
 });
 

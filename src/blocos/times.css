@@ -60,6 +60,7 @@
   align-items: center;
   display: flex;
   gap: var(--e1);
+  margin-bottom: calc(var(--e1) / 2);
 }
 
 .bloco.times .time h2 {
@@ -136,7 +137,7 @@
 }
 
 /* Para dentro: a linha encosta nas pontas, e um anel por fora seria cortado. */
-.bloco.times .linha-do-time > button:focus-visible,
+.bloco.times .linha-do-time button:focus-visible,
 .linha-do-time:focus-visible {
   outline-offset: calc(-1 * var(--anel));
 }
@@ -160,6 +161,35 @@
 
 .linha-do-time[data-estado="esperando você"] .dito {
   color: var(--espera);
+}
+
+/* Quem trabalha na tarefa: a linha desce do ícone dela, e os nomes ficam embaixo do dela. */
+.linha-do-time > ul {
+  border-inline-start: var(--traco) solid var(--linha);
+  margin: 0 0 calc(var(--e1) / 2) calc(var(--e3) + var(--icone) / 2);
+}
+
+.bloco.times .linha-do-time li > button {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  font-size: var(--t-detalhe);
+  gap: var(--e1);
+  min-height: var(--item);
+  padding: 0 var(--e2) 0 calc(var(--icone) / 2 + var(--e1) - var(--traco));
+  text-align: start;
+  width: 100%;
+}
+
+.bloco.times .linha-do-time li > button:hover {
+  background: var(--menu);
+}
+
+.linha-do-time .texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A tarefa inteira. O campo fica sempre à vista, embaixo do que rola. */

@@ -50,6 +50,10 @@ const nome = () => detalhe().queryByRole("heading", { level: 2 })?.textContent;
 /** O que o detalhe diz antes do plano: o time e a situação, o motivo e o retorno mais novo. */
 const cabeca = () => [...document.querySelectorAll(".corpo > p")].map((e) => e.textContent!.trim());
 const resumo = () => document.querySelector(".resumo")?.textContent!.trim();
+/** O alto de um time numa linha: a letra, o nome, o modelo e o estado, como um leitor de tela os lê. */
+const doLider = (nome: string) => bloco().getByRole("region", { name: nome }).querySelector(".nome-do-time")!.textContent!.replace(/^./, "").replace(/\s+/g, " ").trim();
+/** Quem aparece embaixo de uma tarefa, na lista. */
+const quem = (nome: string) => [...linha(nome).querySelectorAll("li")].map((li) => li.textContent!.replace(/\s+/g, " ").trim());
 const passar = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 /** A linha de cada papel da tarefa escolhida, sem o texto do retorno nem os botões. */
 const papeis = () => [...document.querySelectorAll(".papel")].map((e) => e.textContent!.trim());
@@ -66,7 +70,7 @@ describe("o que mudou", () => {
     expect(bloco().getByText("Desde ontem às 18:40")).toBeTruthy();
     const time = within(bloco().getByRole("region", { name: "loja (CTO)" }));
     expect(time.getByRole("heading", { level: 2, name: "loja (CTO)" })).toBeTruthy();
-    expect(time.getByText("trabalhando")).toBeTruthy();
+    expect(doLider("loja (CTO)")).toBe("loja (CTO), Claude, trabalhando");
     expect(resumo()).toBe("1 falhou, 1 entregue");
     expect(linhas()).toEqual(["Arrumar o login", "Trocar a vitrine"]);
     expect([dito("Arrumar o login"), dito("Trocar a vitrine")]).toEqual([["falhou", "há 5 min"], ["entregue", "há 2 h"]]);
@@ -115,10 +119,10 @@ describe("o que mudou", () => {
     expect(bloco().getByText("Sem tarefas desde a última visita.")).toBeTruthy();
     await emitir("tarefas", { runs: [falhou] });
     await emitir("terminais", []);
-    expect(bloco().getByText("líder fechado")).toBeTruthy();
+    expect(doLider("loja (CTO)")).toBe("loja (CTO), fechado");
     expect(bloco().queryByRole("button", { name: /^Abrir terminal/ })).toBeNull();
     await emitir("terminais", [{ ...cto, address: "t8", status: "idle" }]);
-    expect(bloco().getByText("parado")).toBeTruthy();
+    expect(doLider("loja (CTO)")).toBe("loja (CTO), Claude, parado");
     expect(cabeca()[0]).toBe("loja (CTO), falhou, sem hora, líder fechado");
   });
 });
@@ -409,6 +413,65 @@ describe("tirar um projeto da lista", () => {
   });
 });
 
+describe("quem trabalha em cada tarefa", () => {
+  const vivo = (nome: string, t = {}) => terminal({ address: nome, name: nome, parent: "t1", status: "working", created_ms: AGORA - 60_000, status_ms: AGORA - 60_000, turn: 2, ...t });
+  const parou = { status: "blocked", status_msg: "permission: ler um arquivo de fora" };
+  const pix = run({ run: "pix", grupo: "pix", objetivo: "Pagar com Pix", mtime: SEG - 60, roles: [entregou("back", { agent: "codex" }), papel("front")], ...doCto });
+  const frete = run({ run: "frete", grupo: "frete", objetivo: "Calcular o frete", mtime: SEG - 60, roles: [papel("qa", { label: "QA", phase: "Revisão" })], ...doCto });
+
+  test("aberto na tarefa escolhida e nas que andam ou esperam a pessoa, com o modelo e o estado de cada um", async () => {
+    await montar({ runs: [pronta, falhou, pix, frete], terminais: [cto, vivo("pix-front-claude"), vivo("frete-qa-antigravity", parou)] });
+    expect(quem("Pagar com Pix")).toEqual(["Back, Codex, entregou", "Front, Claude, trabalhando"]);
+    expect(quem("Calcular o frete")).toEqual(["QA espera você, Antigravity"]);
+    expect([quem("Arrumar o login"), quem("Trocar a vitrine")]).toEqual([[], []]);
+    await escolher("Arrumar o login");
+    expect([quem("Arrumar o login"), nome()]).toEqual([["QA, reprovou"], "Arrumar o login"]);
+    await escolher("Trocar a vitrine");
+    expect([quem("Arrumar o login"), quem("Trocar a vitrine")]).toEqual([[], ["Back, entregou"]]);
+  });
+
+  test("um papel abre o terminal dele ou, sem um, a tarefa", async () => {
+    await montar({ runs: [falhou, pix], terminais: [cto, vivo("pix-front-claude")] });
+    await escolher("Arrumar o login");
+    const papelDe = (nome_: string) => within(bloco().getByRole("list", { name: "Papéis: Pagar com Pix" })).getByRole("button", { name: nome_ });
+    expect([papelDe("Back, Codex, entregou").title, papelDe("Front, Claude, trabalhando").title]).toEqual(["Back, Codex: ver a tarefa", "Front, Claude: abrir terminal"]);
+    await act(async () => { fireEvent.click(papelDe("Back, Codex, entregou")); });
+    expect(nome()).toBe("Pagar com Pix");
+    await act(async () => { fireEvent.click(papelDe("Front, Claude, trabalhando")); });
+    expect(screen.getAllByRole("tab").some((t) => t.textContent!.includes("Front"))).toBe(true);
+  });
+
+  test("uma entrega já vista continua só com o nome, também escolhida", async () => {
+    await montar({ runs: [{ ...pronta, mtime: ONTEM - 3600, roles: [entregou("back", { report_em: ONTEM - 3600 })] }] });
+    await clicar(/^Mostrar/);
+    await escolher("Trocar a vitrine");
+    expect([nome(), quem("Trocar a vitrine")]).toEqual(["Trocar a vitrine", []]);
+  });
+
+  test("o que chega não tira o foco de um papel", async () => {
+    const { emitir } = await montar({ runs: [pix], terminais: [cto, vivo("pix-front-claude")] });
+    const front = within(linha("Pagar com Pix")).getByRole("button", { name: "Front, Claude, trabalhando" });
+    front.focus();
+    await emitir("terminais", [cto, vivo("pix-front-claude", parou)]);
+    expect([document.activeElement, front.textContent!.replace(/\s+/g, " ").trim()]).toEqual([front, "Front espera você, Claude"]);
+  });
+
+  test("quando a tarefa acaba, os papéis dela se fecham, e o foco que estava num deles fica na linha dela", async () => {
+    const { emitir } = await montar({ runs: [falhou, pix], terminais: [cto, vivo("pix-front-claude")] });
+    await escolher("Arrumar o login");
+    within(linha("Pagar com Pix")).getByRole("button", { name: "Front, Claude, trabalhando" }).focus();
+    await emitir("terminais", [cto]);
+    await emitir("tarefas", { runs: [falhou, { ...pix, roles: [entregou("back"), entregou("front")] }], lido_em: SEG });
+    expect(quem("Pagar com Pix")).toEqual([]);
+    expect(linha("Pagar com Pix").contains(document.activeElement)).toBe(true);
+  });
+
+  test("dois líderes iguais no mesmo projeto se separam pelo nome do terminal", async () => {
+    await montar({ terminais: [cto, { ...cto, address: "t2", name: "cto-loja-2", status: "idle" }] });
+    expect([...document.querySelectorAll(".nome-do-time")].map((e) => e.textContent!.replace(/^./, "").replace(/\s+/g, " ").trim()).sort()).toEqual(["loja (CTO), cto-loja, trabalhando", "loja (CTO), cto-loja-2, parado"]);
+  });
+});
+
 describe("um time sem líder", () => {
   const LOJA = "C:/projetos/loja", JARDIM = "C:/projetos/jardim", MKT = "---\narea: marketing\n---\n";
   const equipes = (...pastas: string[]) => pastas.map((pasta) => ({ pasta, existe: true, time: pasta.endsWith("/marketing") ? MKT : "# Time", erro: null }));
@@ -416,7 +479,7 @@ describe("um time sem líder", () => {
   /** O alto de um time: o estado e os botões. */
   const alto = (nome: string) => {
     const time = bloco().getByRole("region", { name: nome });
-    return [time.querySelector(".estado")!.textContent, ...[...time.querySelectorAll(".do-lider button")].map((b) => b.textContent)];
+    return [time.querySelector<HTMLElement>(".sinal")!.title, ...[...time.querySelectorAll(".do-lider button")].map((b) => b.textContent)];
   };
   const times = () => bloco().getAllByRole("region").map((r) => r.querySelector("h2")?.textContent).filter((n) => n?.includes("("));
 

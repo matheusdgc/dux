@@ -23,22 +23,27 @@ export type Aparencia = { [A in Ajuste]: keyof (typeof AJUSTES)[A]["opcoes"] } &
   /** Os dois se escolhem no próprio Mapa, e não em Configurações. */
   mapaParados: boolean;
   mapaModelos: boolean;
-  /** Os três se escolhem no próprio menu. */
+  /** Os quatro se escolhem no próprio menu. */
   menuFoco: boolean;
   menuRecolhido: boolean;
   menuFechados: GrupoDoMenu[];
+  /** Os times (`ramo`) e as tarefas (`chave`) que a pessoa fechou na árvore: um que não está aqui aparece aberto. */
+  ramosFechados: string[];
 };
 
 export const GRUPOS_DO_MENU = ["telas", "times", "limites"] as const;
 export type GrupoDoMenu = (typeof GRUPOS_DO_MENU)[number];
 
 /** Configurações não os mostra: nem voltam com ele nem deixam de desfazer por causa deles. */
-export const FORA_DO_BLOCO = ["mapaParados", "mapaModelos", "menuFoco", "menuRecolhido", "menuFechados"] as const satisfies (keyof Aparencia)[];
+export const FORA_DO_BLOCO = ["mapaParados", "mapaModelos", "menuFoco", "menuRecolhido", "menuFechados", "ramosFechados"] as const satisfies (keyof Aparencia)[];
 
 export const INICIAL: Aparencia = {
   tema: "sistema", destaque: "laranja", letra: "sistema", tamanho: "normal", espaco: "normal", cantos: "suaves", movimento: "sistema", terminal: "15",
-  cor: "#fd5d01", nomeDaLetra: "", mapaParados: true, mapaModelos: true, menuFoco: false, menuRecolhido: false, menuFechados: [],
+  cor: "#fd5d01", nomeDaLetra: "", mapaParados: true, mapaModelos: true, menuFoco: false, menuRecolhido: false, menuFechados: [], ramosFechados: [],
 };
+
+/** As tarefas acabam e as chaves delas ficam: passando disto, saem as mais velhas. */
+export const MAXIMO_DE_RAMOS = 200;
 
 export const MAXIMO_DO_NOME = 100;
 
@@ -57,6 +62,8 @@ export function normalizar(salvo: unknown): Aparencia {
   for (const campo of ["mapaParados", "mapaModelos", "menuFoco", "menuRecolhido"] as const) if (typeof lido[campo] === "boolean") a[campo] = lido[campo];
   const fechados = lido.menuFechados;
   if (Array.isArray(fechados)) a.menuFechados = GRUPOS_DO_MENU.filter((grupo) => fechados.includes(grupo));
+  const ramos = lido.ramosFechados;
+  if (Array.isArray(ramos)) a.ramosFechados = [...new Set(ramos.filter((r) => typeof r === "string" && r))].slice(-MAXIMO_DE_RAMOS);
   return a;
 }
 

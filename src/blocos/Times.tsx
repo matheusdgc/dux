@@ -5,14 +5,15 @@ import { flushSync } from "react-dom";
 import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
-import { estadoDoTime, listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
+import { emAndamento, estadoDoLider, listaDeTimes, modeloDoLider, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
 import { pastaNaTela } from "../regras/organizacoes";
 import { norm } from "../regras/painel";
-import { alvoDoTime, estadoSemLider } from "../regras/projetos";
+import { papeisDaLinha, terminalQueSepara, type PapelDaLinha } from "../regras/menu";
+import { alvoDoTime } from "../regras/projetos";
 import { DEMORANDO } from "../regras/volta";
 import { liderDentro, listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO } from "./comum";
+import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO, UmaLinha } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Mover, nomeDaPasta, Tirar, useMudarProjetos } from "./MudarProjetos";
@@ -81,11 +82,24 @@ export function useIrAoTime() {
   };
 }
 
-/** `solta`: fora do grupo de um time. */
-function LinhaDaLista({ linha, atual, solta, escolher }: { linha: Linha; atual: boolean; solta?: boolean; escolher(chave: string): void }) {
+/** Um papel na linha dele, no menu e em Times: abre o terminal ou, sem ele, leva à tarefa. */
+export function LinhaDoPapel({ papel: { nome, estado, modelo, terminal }, verTarefa }: { papel: PapelDaLinha; verTarefa(): void }) {
+  const { abrirBloco } = useArranjo();
+  return (
+    <li>
+      <button type="button" data-item title={`${[nome, modelo].filter(Boolean).join(", ")}: ${terminal ? "abrir terminal" : "ver a tarefa"}`} onClick={terminal ? () => abrirBloco("terminal", alvoDe(terminal)) : verTarefa}>
+        <UmaLinha estado={estado} modelo={modelo}><span className="texto">{nome}</span></UmaLinha>
+      </button>
+    </li>
+  );
+}
+
+/** Uma tarefa e, na escolhida e nas que andam, quem trabalha nela. `solta`: fora do grupo de um time. */
+function LinhaDaLista({ linha, atual, solta, vista, escolher }: { linha: Linha; atual: boolean; solta?: boolean; /** Uma entrega já vista: só o nome. */ vista?: boolean; escolher(chave: string): void }) {
   const dux = useDux(), { terminais, adiados, ctx, agora } = dux;
   const { chave, cartao, pedidos } = linha, ultimo = cartao?.retornos[0];
   const { estado, curto } = situacaoDaLinha(linha, adiados, terminais ?? [], ctx);
+  const papeis = !vista && (atual || emAndamento(linha)) ? papeisDaLinha(linha, adiados, terminais ?? [], ctx) : [];
   // Ao lado de "QA espera você", a hora é a da espera, ou nenhuma: a do último retorno mentiria.
   const em = pedidos.length > 0 ? desde(pedidos[0], dux) : (ultimo?.em ?? cartao!.situacao.run.mtime) * 1000;
   return (
@@ -97,13 +111,16 @@ function LinhaDaLista({ linha, atual, solta, escolher }: { linha: Linha; atual: 
         {em !== null && <span className="menor hora">{ha(agora - em)}</span>}{" "}
         <span className="menor dito">{ultimo?.novo && <Novo />}{curto}</span>
       </button>
+      {papeis.length > 0 && <ul aria-label={`Papéis: ${nomeDaLinha(linha)}`}>{papeis.map((papel) => <LinhaDoPapel key={papel.role} papel={papel} verTarefa={() => escolher(chave)} />)}</ul>}
     </li>
   );
 }
 
 /** `completo`: nenhuma tarefa ficou sem ler. `aoTirar`: só se dá para tirar. */
-function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, escolher, recusa, aoMover, aoTirar }: GrupoDaLista & {
+function Grupo({ time, linhas, vistas, terminal, mostrando, aoMostrar, completo, atual, escolher, recusa, aoMover, aoTirar }: GrupoDaLista & {
   vistas: Linha[];
+  /** Ver `terminalQueSepara`. */
+  terminal?: string;
   mostrando: boolean;
   aoMostrar(): void;
   completo: boolean;
@@ -117,21 +134,18 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
   const { chave, nome, projeto, pasta, lider, vaga, cartoes } = time;
   const { ctx } = useDux();
   const { equipes } = useAbrirLider();
-  const estado = estadoDoTime({ time, linhas }, ctx), semAgente = lider && ctx.semAgente?.get(lider.address);
-  // O líder de um time que trabalha ou espera a pessoa pode estar fechado, ou ainda voltar.
-  const doLider = lider ? semAgente && `líder ${semAgente}` : estadoSemLider(time);
   const { abrirBloco } = useArranjo();
   const id = useId(), alvo = vaga && alvoDoTime(vaga, equipes);
-  const lista = (linhas: Linha[]) => <ul>{linhas.map((l) => <LinhaDaLista key={l.chave} linha={l} atual={l.chave === atual} escolher={escolher} />)}</ul>;
+  const lista = (linhas: Linha[], vista?: boolean) => <ul>{linhas.map((l) => <LinhaDaLista key={l.chave} linha={l} vista={vista} atual={l.chave === atual} escolher={escolher} />)}</ul>;
   // Só com líder: o foco de um projeto tirado da lista vai para o "Desfazer", e não para um vizinho.
   return (
     <section className="time" data-time={chave} data-chave={lider && chave} tabIndex={-1} aria-labelledby={id}>
       <div className="nome-do-time">
         <LetraDoProjeto pasta={pasta} nome={projeto} />
-        <h2 id={id}>{nome}</h2>
+        <UmaLinha como="div" inteiro estado={estadoDoLider(time, ctx)} modelo={modeloDoLider(time, ctx)} terminal={terminal}><h2 id={id}>{nome}</h2></UmaLinha>
       </div>
       <div className="do-lider">
-        <p className="menor"><EstadoDoLider texto={estado} />{doLider && estado !== (semAgente ?? doLider) && <span>, {doLider}</span>}{cartoes.length > 0 && <span className="resumo">{resumo(cartoes, (c) => linhas.some((l) => l.paraDepois && l.cartao === c)).join(", ")}</span>}</p>
+        {cartoes.length > 0 && <p className="menor resumo">{resumo(cartoes, (c) => linhas.some((l) => l.paraDepois && l.cartao === c)).join(", ")}</p>}
         {lider && <TrazerLider lider={lider} de={nome} />}
         {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
         {alvo && <><AbrirLider alvo={alvo} de={projeto} /><Andamento alvo={alvo} /></>}
@@ -146,7 +160,7 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
           <Botao nome={mostrando ? "Esconder" : "Mostrar"} de={`entregas já vistas, ${nome}`} quieto expandido={mostrando} aoClicar={aoMostrar} />
         </div>
       )}
-      {mostrando && vistas.length > 0 && lista(vistas)}
+      {mostrando && vistas.length > 0 && lista(vistas, true)}
     </section>
   );
 }
@@ -267,6 +281,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
             <Grupo
               key={g.time.chave}
               {...g}
+              terminal={terminalQueSepara(g.time, grupos)}
               mostrando={!!mostrando[g.time.chave]}
               aoMostrar={() => setMostrando((m) => ({ ...m, [g.time.chave]: !m[g.time.chave] }))}
               completo={completo}

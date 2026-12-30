@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
+import { entregou, papel, pendente, run, terminal, usoDe } from "../../tests/exemplos";
 import type { Pendente, Run, Terminal } from "../tipos";
 import { esperando } from "./espera";
 import { estadoDoTime, listaDeTimes, nomeDaLinha } from "./lista";
@@ -17,12 +17,12 @@ const tarefa = (projeto: string, nome: string, r: Partial<Run> = {}) => run({
 /** Uma entrega que a pessoa ainda não viu. */
 const nova = (projeto: string, nome: string) => tarefa(projeto, nome, { roles: [entregou("back", { report_em: AGORA - 500 })] });
 
-function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false, semAgente, comTime = [], depois = [] }: { /** O endereço de quem a pessoa deixou para depois. */ depois?: string[]; /** Os projetos com o time de um CTO montado. */ comTime?: string[]; runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean; semAgente?: Map<string, SemAgente> }) {
+function montar({ runs = [], all = [], seguradas = [], busca = "", foco = false, semAgente, uso, comTime = [], depois = [] }: { /** O endereço de quem a pessoa deixou para depois. */ depois?: string[]; /** Os projetos com o time de um CTO montado. */ comTime?: string[]; runs?: Run[]; all?: Terminal[]; seguradas?: Pendente[]; busca?: string; foco?: boolean; semAgente?: Map<string, SemAgente>; uso?: unknown }) {
   const todos = esperando(all, seguradas, new Set(), new Map(), new Map(), {}), ficou = (i: (typeof todos)[number]) => depois.includes(i.terminal?.address ?? "");
-  const ctx = { esperando: new Set(todos.flatMap((i) => i.terminal?.address ?? [])), adiados: new Set(depois), pendentes: seguradas, agora: AGORA, semAgente };
+  const ctx = { esperando: new Set(todos.flatMap((i) => i.terminal?.address ?? [])), adiados: new Set(depois), pendentes: seguradas, agora: AGORA, semAgente, uso };
   const equipes = comTime.map((p) => ({ pasta: `C:/projetos/${p}`, existe: true, time: "# Time", erro: null }));
   const pastas = equipes.map((e) => e.pasta), lista = comSemLider(times(runs, all, DESDE, ctx, [], {}, pastas), semLider(equipes, all, {}, pastas));
-  const { grupos } = listaDeTimes(lista, todos.filter((i) => !ficou(i)), todos.filter(ficou), all), nos = arvore(grupos, all, ctx, { busca, foco });
+  const { grupos } = listaDeTimes(lista, todos.filter((i) => !ficou(i)), todos.filter(ficou), all), nos = arvore(grupos, todos.filter(ficou), all, ctx, { busca, foco });
   for (const { time, estado } of nos) expect(estado).toBe(estadoDoTime(grupos.find((g) => g.time === time)!, ctx));
   return nos;
 }
@@ -85,14 +85,14 @@ describe("a árvore", () => {
     expect(nomeDaLinha(linha)).toBe("login");
     expect(papeis).toEqual([
       { role: "po", nome: "PO", estado: "sem relatório" }, { role: "back", nome: "Back", estado: "entregou" },
-      { role: "front", nome: "Front", estado: "trabalhando", terminal: aberto }, { role: "qa", nome: "QA", estado: "sem relatório" },
+      { role: "front", nome: "Front", estado: "trabalhando", modelo: "Claude", terminal: aberto }, { role: "qa", nome: "QA", estado: "sem relatório" },
     ]);
   });
 
   test("um papel que espera a pessoa diz o mesmo que o time, também segurado, sem terminal", () => {
     const runs = [tarefa("loja", "login", { roles: [papel("front")] })];
     const parado = front("loja", "login", parou);
-    expect(montar({ all: [cto("loja"), parado], runs })[0].tarefas[0].papeis).toEqual([{ role: "front", nome: "Front", estado: "esperando você", terminal: parado }]);
+    expect(montar({ all: [cto("loja"), parado], runs })[0].tarefas[0].papeis).toEqual([{ role: "front", nome: "Front", estado: "esperando você", modelo: "Claude", terminal: parado }]);
     const [{ estado, tarefas }] = montar({ all: [cto("loja")], runs, seguradas: [pendente()] });
     expect([estado, tarefas[0].papeis]).toEqual(["esperando você", [{ role: "front", nome: "Front", estado: "esperando você" }]]);
   });
@@ -117,6 +117,65 @@ describe("a árvore", () => {
       expect(tarefas(nos)[1]).toEqual(["Água", "login", "vitrine"]);
     }
   });
+});
+
+describe("a linha do líder", () => {
+  const doLider = (c: Parameters<typeof montar>[0]) => montar(c).map((n) => [n.estado, n.doLider, n.modelo]);
+  const runs = [tarefa("loja", "login", { roles: [papel("front")] })];
+
+  test("diz o dele mesmo, e não o de quem ele chamou", () => {
+    expect(doLider({ all: [cto("loja", { status: "working" }), front("loja", "login", parou)], runs })).toEqual([["esperando você", "trabalhando", "Claude"]]);
+    expect(doLider({ all: [cto("loja"), front("loja", "login")], runs })).toEqual([["trabalhando", "parado", "Claude"]]);
+    expect(doLider({ all: [cto("loja", parou)] })).toEqual([["esperando você", "esperando você", "Claude"]]);
+    expect(doLider({ all: [cto("loja", parou)], depois: ["cto-loja"] })).toEqual([["parado", "parado", "Claude"]]);
+  });
+
+  test("sem o agente, ou sem líder, diz isso e não tem modelo", () => {
+    expect(doLider({ all: [cto("loja", { status: null }), front("loja", "login")], runs, semAgente: new Map([["cto-loja", "não voltou"]]) })).toEqual([["não voltou", "não voltou", undefined]]);
+    expect(doLider({ all: [front("loja", "login")], runs })).toEqual([["trabalhando", "líder fechado", undefined]]);
+    expect(doLider({ comTime: ["jardim"] })).toEqual([["sem líder", "sem líder", undefined]]);
+  });
+});
+
+describe("o modelo de um papel", () => {
+  const modelos = (p: Partial<Parameters<typeof montar>[0]>, ...roles: Run["roles"]) => montar({ all: [cto("loja")], runs: [tarefa("loja", "login", { roles })], ...p })[0].tarefas[0].papeis.map((x) => x.modelo);
+
+  test("é o de quem está aberto, com o nome que Limites mostra", () => {
+    const all = [cto("loja"), front("loja", "login", { name: "login-front-codex" }), front("loja", "login", { address: "b", name: "login-back-antigravity" })];
+    expect(modelos({ all, uso: { codex: 1 } }, papel("back"), papel("front"))).toEqual(["Antigravity", "Codex"]);
+    expect(modelos({ all, uso: [usoDe("codex", "Codex da OpenAI")] }, papel("front"))).toEqual(["Codex da OpenAI"]);
+  });
+
+  test("de quem fechou, só o que ficou registrado na entrega: um palpite não é um modelo", () => {
+    expect(modelos({}, entregou("back", { agent: "codex" }), entregou("front", { agent_guess: "claude", agent_first: "claude" }))).toEqual(["Codex", undefined]);
+    // Chamado de novo depois do registro: o da vez pode ser outro.
+    expect(modelos({}, papel("back", { agent: "codex" }))).toEqual([undefined]);
+  });
+});
+
+describe("o estado de uma tarefa e de um papel deixado para depois", () => {
+  test("a tarefa tem o dela, com as palavras de Times", () => {
+    const runs = [tarefa("loja", "login", { roles: [papel("front")] }), nova("loja", "vitrine")];
+    expect(montar({ all: [cto("loja"), front("loja", "login")], runs })[0].tarefas.map((t) => t.estado)).toEqual(["rodando", "entregue"]);
+  });
+
+  test("quem ficou para depois não espera a pessoa, nem na tarefa nem no papel", () => {
+    const runs = [tarefa("loja", "login", { roles: [papel("back"), papel("front")] })];
+    const all = [cto("loja"), front("loja", "login", parou), front("loja", "login", { address: "b", name: "login-back-claude", ...parou })];
+    const [{ estado, papeis }] = montar({ all, runs, depois: ["front-loja"] })[0].tarefas;
+    expect([estado, papeis.map((p) => p.estado)]).toEqual(["esperando você", ["esperando você", "para depois"]]);
+    expect(montar({ all, runs, depois: ["front-loja", "b"] })[0].tarefas[0].estado).toBe("para depois");
+  });
+});
+
+test("20 times de 5 tarefas com 5 papéis não travam o menu", () => {
+  const n = Array.from({ length: 20 }, (_, i) => i), tarefas = n.flatMap((i) => [0, 1, 2, 3, 4].map((t) => [i, t]));
+  const all = [...n.map((i) => cto(`p${i}`)), ...tarefas.map(([i, t]) => front(`p${i}`, `t${i}x${t}`, { address: `f${i}-${t}` }))];
+  const runs = tarefas.map(([i, t]) => tarefa(`p${i}`, `t${i}x${t}`, { roles: ["back", "front", "qa", "dados", "uiux"].map((r) => papel(r)) }));
+  const antes = performance.now(), nos = montar({ all, runs });
+  // Leva perto de 50 ms: a folga é para um computador ocupado.
+  expect(performance.now() - antes).toBeLessThan(1000);
+  expect(nos.flatMap((no) => no.tarefas).flatMap((t) => t.papeis)).toHaveLength(500);
 });
 
 describe("dois líderes iguais no mesmo projeto", () => {

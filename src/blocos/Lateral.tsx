@@ -5,19 +5,19 @@ import simbolo from "../../marca/SVG/Dux-Simbolo-Claro.svg";
 import { useAparencia } from "../estado/aparencia";
 import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useCartoesDePedido, useDux } from "../estado/useDux";
-import type { GrupoDoMenu } from "../regras/aparencia";
+import { MAXIMO_DE_RAMOS, type GrupoDoMenu } from "../regras/aparencia";
 import { linhasDeUso } from "../regras/limites";
 import { listaDeTimes, nomeDaLinha } from "../regras/lista";
 import { achaTime, arvore, tipoDoLider } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Amparo, Aviso, Botao, Contagem, Estado, LetraDoProjeto, ULTIMO_ESTADO } from "./comum";
+import { Amparo, Aviso, Botao, Contagem, LetraDoProjeto, Sinal, ULTIMO_ESTADO, UmaLinha } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { Icone } from "./Icone";
 import { AbrirLider, Andamento } from "./NovoLider";
 import { temProjeto, TrocaDeOrganizacao } from "./Organizacao";
 import { alvoDe, BLOCOS, UNICOS } from "./registro";
-import { useIrALinha, useIrAoTime } from "./Times";
+import { LinhaDoPapel, useIrALinha, useIrAoTime } from "./Times";
 
 /** Times usa as mesmas chaves nas linhas dele. */
 const noMenu = (chave: string) => `menu:${chave}`;
@@ -73,7 +73,7 @@ function Ramo({ chave, seta, aberto, aoAbrir, item, children }: { chave: string;
 
 function Itens({ faixa }: { faixa: boolean }) {
   const dux = useDux(), { itens, adiados, runs, terminais, conexao, ctx, limites, erro, erroTarefas, agora, escolhida, orgs } = dux;
-  const { atual: { menuFoco, menuFechados }, mudar } = useAparencia();
+  const { atual: { menuFoco, menuFechados, ramosFechados }, mudar } = useAparencia();
   const { abrirBloco, novoLider } = useArranjo();
   const { equipes, motivo } = useAbrirLider();
   const irAosPedidos = useIrAosPedidos(), irALinha = useIrALinha(), irAoTime = useIrAoTime();
@@ -85,24 +85,26 @@ function Itens({ faixa }: { faixa: boolean }) {
   const [escrita, setEscrita] = useState("");
   // Na faixa o campo não está à vista: a busca deixada nele esconderia times sem dizer por quê.
   const busca = faixa ? "" : escrita.trim();
-  /** O que a pessoa abriu ou fechou na árvore e, durante uma busca, o grupo Times. Vale enquanto o Dux está aberto. */
-  const [ramos, setRamos] = useState<Record<string, boolean>>({});
-  const ramo = (chave: string, deInicio = false) => {
-    const aberto = ramos[chave] ?? deInicio;
-    return { aberto, aoAbrir: () => setRamos({ ...ramos, [chave]: !aberto }) };
+  /** O que a pessoa abriu ou fechou durante cada busca: não é guardado. */
+  const [naBusca, setNaBusca] = useState<Record<string, boolean>>({});
+  /** `achado`: a busca o achou por dentro, e o que ela acha tem de estar à vista. */
+  const ramo = (chave: string, achado = false) => {
+    const fechado = ramosFechados.includes(chave);
+    if (!busca) return { aberto: !fechado, aoAbrir: () => mudar({ ramosFechados: fechado ? ramosFechados.filter((r) => r !== chave) : [...ramosFechados, chave].slice(-MAXIMO_DE_RAMOS) }) };
+    const nesta = `${busca}|${chave}`, aberto = naBusca[nesta] ?? (achado || !fechado);
+    return { aberto, aoAbrir: () => setNaBusca({ ...naBusca, [nesta]: !aberto }) };
   };
   const grupo = (id: GrupoDoMenu) => {
     const fechado = menuFechados.includes(id);
     return { id, faixa, aberto: faixa || !fechado, aoAbrir: () => mudar({ menuFechados: fechado ? menuFechados.filter((g) => g !== id) : [...menuFechados, id] }) };
   };
-  // O que a busca acha tem de estar à vista; fechar vale só para ela, e nada disso é guardado.
-  const grupoTimes = { ...grupo("times"), ...(busca && ramo(`${busca}|`, true)) };
+  const grupoTimes = { ...grupo("times"), ...(busca && ramo("", true)) };
   const all = terminais ?? [];
   const { grupos } = listaDeTimes(times ?? [], itens, adiados, all, runs ?? []);
-  const nos = arvore(grupos, all, ctx, { busca, foco: menuFoco }).map((no) => {
-    // Achado por uma tarefa, abre nela, e fechar também vale só para esta busca.
-    const porTarefa = !!busca && !achaTime(no.time, busca);
-    return { ...no, ...ramo(porTarefa ? `${busca}|${no.ramo}` : no.ramo, porTarefa) };
+  const nos = arvore(grupos, adiados, all, ctx, { busca, foco: menuFoco }).map((no) => {
+    const porTarefa = !!busca && !achaTime(no.time, busca), { aberto, aoAbrir } = ramo(no.ramo, porTarefa);
+    // Com as tarefas à vista, cada um diz o seu; com alguma escondida, o time responde por ela.
+    return { ...no, aberto, aoAbrir, estado: aberto && !porTarefa && !faixa ? no.doLider : no.estado };
   });
   const novos = (times ?? []).flatMap((t) => t.cartoes).flatMap((c) => c.retornos).filter((r) => r.novo).length;
   // Como em Esperando você: o que ficou para depois não conta.
@@ -142,10 +144,16 @@ function Itens({ faixa }: { faixa: boolean }) {
           </ul>
         </Grupo>
         <Grupo {...grupoTimes} nome="Times" conta={<Contagem n={esperam} um="time esperando você" varios="times esperando você" espera />} botao={abrirNovo}>
-          {faixa && abrirNovo}
+          {faixa ? abrirNovo : nos.length > 0 && (
+            // Com a árvore aberta são muitos Tab até Limites.
+            <button type="button" data-pular onClick={(e) => e.currentTarget.closest("section")!.nextElementSibling!.querySelector("button")!.focus()}>Pular os times</button>
+          )}
           <ul aria-labelledby="menu-times" className="arvore">
-            {nos.map(({ time, nome, terminal, ramo: chave, estado, novos, tarefas, aberto, aoAbrir }) => {
-              const tipo = tipoDoLider(time), alvo = !faixa && time.vaga && alvoDoTime(time.vaga, equipes);
+            {nos.map(({ time, nome, terminal, ramo: chave, estado, modelo, novos, tarefas, aberto, aoAbrir }) => {
+              const tipo = tipoDoLider(time), inteiro = time.projeto.includes(", em ");
+              // O de um líder que não voltou é em Times: lá está o "Trazer de volta".
+              const lider = time.lider && ctx.semAgente?.get(time.lider.address) !== "não voltou" ? time.lider : undefined;
+              const alvo = !faixa && time.vaga && alvoDoTime(time.vaga, equipes);
               return (
                 <Ramo
                   key={chave}
@@ -154,16 +162,16 @@ function Itens({ faixa }: { faixa: boolean }) {
                   aberto={aberto}
                   aoAbrir={aoAbrir}
                   item={<>
-                    <button type="button" data-item title={faixa ? `${nome}, ${estado}` : nome} onClick={() => irAoTime(time.chave)}>
+                    <button type="button" data-item title={`${[nome, modelo, faixa && estado].filter(Boolean).join(", ")}: ${lider ? "abrir terminal" : "ver em Times"}`} onClick={() => (lider ? abrirBloco("terminal", alvoDe(lider)) : irAoTime(time.chave))}>
                       <LetraDoProjeto pasta={time.pasta} nome={time.projeto} />
-                      <span className="texto" data-inteiro={time.projeto.includes(", em ") || undefined}><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
-                      <span className="so-leitor">,</span> <span className="embaixo">{terminal && <><span>{terminal}</span>, </>}<Estado texto={estado} /></span>
-                      <Contagem n={novos} um="retorno novo" varios="retornos novos" />
+                      <UmaLinha estado={estado} modelo={modelo} terminal={terminal} inteiro={inteiro} conta={<Contagem n={novos} um="retorno novo" varios="retornos novos" />}>
+                        <span className="texto"><span>{time.projeto}</span>{tipo && <><span className="so-leitor">,</span> <small>{tipo}</small></>}</span>
+                      </UmaLinha>
                     </button>
                     {alvo && <><AbrirLider alvo={alvo} de={time.projeto} quieto motivoEm={motivo && presos} /><Andamento alvo={alvo} /></>}
                   </>}
                 >
-                  {tarefas.map(({ linha, papeis }) => {
+                  {tarefas.map(({ linha, estado, papeis }) => {
                     const nome = nomeDaLinha(linha), irATarefa = () => irALinha(linha.chave);
                     return (
                       <Ramo
@@ -171,15 +179,9 @@ function Itens({ faixa }: { faixa: boolean }) {
                         chave={noMenu(linha.chave)}
                         seta={papeis.length ? `Papéis: ${nome}` : undefined}
                         {...ramo(linha.chave)}
-                        item={<button type="button" data-item aria-current={linha.chave === escolhida || undefined} title={nome} onClick={irATarefa}><span className="texto">{nome}</span></button>}
+                        item={<button type="button" data-item aria-current={linha.chave === escolhida || undefined} title={`${nome}: ver em Times`} onClick={irATarefa}><span className="texto">{nome}</span><Sinal estado={estado} /></button>}
                       >
-                        {papeis.map(({ role, nome: papel, estado, terminal }) => (
-                          <li key={role}>
-                            <button type="button" data-item title={`${papel}: ${terminal ? "abrir terminal" : "ver em Times"}`} onClick={terminal ? () => abrirBloco("terminal", alvoDe(terminal)) : irATarefa}>
-                              <span className="texto">{papel}</span><span className="so-leitor">,</span> <span className="embaixo"><Estado texto={estado} /></span>
-                            </button>
-                          </li>
-                        ))}
+                        {papeis.map((papel) => <LinhaDoPapel key={papel.role} papel={papel} verTarefa={irATarefa} />)}
                       </Ramo>
                     );
                   })}

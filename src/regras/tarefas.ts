@@ -80,7 +80,9 @@ export function vivosDoRun(all: Terminal[], run: Run): Record<string, PapelVivo>
     // O líder de uma frente numa subpasta, com o papel nela e a tarefa fora dela.
     return pastas.some((p) => dentro(dele, p)) && dentro(cwd, dele) && !!run.folder && !dentro(run.folder, dele);
   }
-  return roleTerminals(all.filter((t) => !deOutro(t)), run.run, run.roles);
+  // Só os de nome parecido chegam à conta cara: a árvore do menu a faz para cada papel. O nome, como `roleTerminals` o lê.
+  const comeca = `${run.run.replace(/[^a-z0-9-]/g, "")}-`;
+  return roleTerminals(all.filter((t) => t.name?.startsWith(comeca) && !deOutro(t)), run.run, run.roles);
 }
 
 /** A primeira regra que vale decide. */

@@ -105,7 +105,7 @@ describe("a faixa", () => {
     await montar({ terminais: [cto({ cwd: "C:/worktrees/loja-nova" })], runs: [vitrine] });
     expect(faixas().map((f) => f.querySelector("h2")!.textContent)).toEqual(["loja (CTO)"]);
     const menu = within(screen.getByRole("navigation", { name: "Menu" }));
-    expect(within(menu.getByRole("list", { name: "Times" })).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.title)).toEqual(["Tarefas: loja (CTO)", "loja (CTO)"]);
+    expect(within(menu.getByRole("list", { name: "Times" })).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.title).slice(0, 2)).toEqual(["Tarefas: loja (CTO)", "loja (CTO), Claude: abrir terminal"]);
     await clicar(/^Abrir terminal: loja \(CTO\)$/);
     expect(document.querySelector(".terminal .cabecalho span")!.textContent).toBe("loja (CTO)");
     await noMenu(/^Times(?!, grupo)/);

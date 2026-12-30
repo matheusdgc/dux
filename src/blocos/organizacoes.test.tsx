@@ -69,7 +69,7 @@ const clicar = (el: Element) => act(async () => { fireEvent.click(el); });
 const passar = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const nomes = (els: Iterable<Element>) => [...els].map((e) => e.textContent!.trim());
 const todos = (seletor: string) => nomes(document.querySelectorAll(seletor)).sort();
-const linha = (nome: string) => [...document.querySelectorAll(".linha-do-time button")].find((b) => b.querySelector("b")!.textContent === nome)!;
+const linha = (nome: string) => [...document.querySelectorAll(".linha-do-time > button")].find((b) => b.querySelector("b")!.textContent === nome)!;
 
 describe("cada bloco só com a organização da tela", () => {
   const naTela = async (ver: () => unknown, so: { pessoal: unknown; empresa: unknown; todas: unknown }, irPara: (id: string | null) => Promise<void>) => {
@@ -279,7 +279,7 @@ test("nomes e cores não mudam ao trocar, com dois projetos de mesmo nome", asyn
   await abrir("Times");
   const cor = (el: Element) => el.querySelector<HTMLElement>(".letra-do-projeto")!.style.background;
   const times = () => [...document.querySelectorAll(".times .nome-do-time")].map((t) => [t.querySelector("h2")!.textContent, cor(t)]).sort();
-  const noMenu = () => [...menu().getByRole("list", { name: "Times" }).querySelectorAll("button[data-item]")].map((b) => [b.querySelector(".texto")!.textContent, cor(b)]).sort();
+  const noMenu = () => [...menu().getByRole("list", { name: "Times" }).querySelectorAll("button[data-item]:has(.letra-do-projeto)")].map((b) => [b.querySelector(".texto")!.textContent, cor(b)]).sort();
   const antes = [times(), noMenu()];
   expect(antes[0].map(([nome]) => nome)).toEqual(["site, em clienteA (CTO)", "site, em clienteB (CTO)"]);
   expect(antes[0][0][1]).not.toBe(antes[0][1][1]);
