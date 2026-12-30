@@ -3,6 +3,7 @@ import { pendente, run, terminal } from "../../tests/exemplos";
 import type { Organizacoes, Terminal } from "../tipos";
 import type { ItemEspera } from "./espera";
 import { naTela, orgDaPasta, orgDoItem } from "./organizacoes";
+import { MAXIMO_DE_TAREFAS } from "./times";
 
 const orgs: Organizacoes = {
   lista: [{ id: "pessoal", nome: "Pessoal", cor: 0 }, { id: "a", nome: "Padaria", cor: 1 }, { id: "b", nome: "Jardim", cor: 2 }],
@@ -60,6 +61,23 @@ describe("orgDoItem", () => {
     expect(segurada("login-front", [run(), run(noJardim)])).toBeNull();
     expect(de(front(), undefined, [run(), run(noJardim)])).toBeNull();
     expect(segurada("login-front", [run(), run()])).toBe("a");
+  });
+  it("a tarefa arquivada só decide sem uma aberta de mesmo run", () => {
+    expect(segurada("login-front", [run(), run({ ...noJardim, archived: true })])).toBe("a");
+    expect(de(front(), undefined, [run({ archived: true }), run(noJardim)])).toBe("b");
+    expect(segurada("login-front", [run({ ...noJardim, archived: true })])).toBe("b");
+  });
+  it("um líder mais novo que o papel não foi quem o abriu", () => {
+    const t = front({ parent: "cto", created_ms: 5, labels: { "herdr.project": "C:/projetos/loja" } });
+    expect(de(t, [lider({ cwd: "C:/projetos/jardim", created_ms: 9 }), t])).toBe("a");
+    expect(de(t, [lider({ cwd: "C:/projetos/jardim", created_ms: 5 }), t])).toBe("b");
+  });
+  it("o run vem antes do cwd", () => expect(de(front({ cwd: "C:/projetos/loja" }), undefined, [run(noJardim)])).toBe("b"));
+  it("com a lista de tarefas cortada, o run não dá para saber", () => {
+    const cheia = [run(), ...Array.from({ length: MAXIMO_DE_TAREFAS - 1 }, (_, i) => run({ run: `t${i}` }))];
+    expect(segurada("login-front", cheia)).toBeNull();
+    expect(de(front(), undefined, cheia)).toBeNull();
+    expect(segurada("login-front", cheia.slice(0, -1))).toBe("a");
   });
   it("sem nada encontrado, é null", () => expect(segurada("outra-front", [run()])).toBeNull());
 });
