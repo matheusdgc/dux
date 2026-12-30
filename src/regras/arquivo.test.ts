@@ -41,6 +41,11 @@ describe("porqueNaoArquiva", () => {
     expect(porque([andando], [back({ state: "finished" })])).toBeUndefined();
   });
 
+  test("quem entregou e voltou a trabalhar impede; quem entregou e perguntou em texto, não", () => {
+    expect(porque([entregue], [back({ status: "working" })])).toBe("Back está trabalhando nela.");
+    expect(porque([entregue], [back({ status: "idle" })], { esperando: new Set(["t2"]) })).toBeUndefined();
+  });
+
   test("sem conexão ou sem os terminais, ninguém sabe", () => {
     const naoSabe = "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.";
     expect([porque([entregue], [], {}, false), porque([entregue], null)]).toEqual([naoSabe, naoSabe]);

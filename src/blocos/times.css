@@ -49,7 +49,7 @@
 }
 
 .times > .lista:has(> .desfazer[data-foi]) {
-  scroll-padding-top: calc(3 * var(--controle));
+  scroll-padding-top: calc(var(--altura-do-desfazer, 0px) + var(--anel) + var(--anel-fora));
 }
 
 .bloco.times .time + .time {

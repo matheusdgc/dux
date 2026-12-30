@@ -1,10 +1,10 @@
 /** Depois de uma escolha de modelo, a mesma nas outras tarefas paradas pelo mesmo motivo. Não tem volta: por isso mostra antes o que faz em cada uma. */
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useDux, type Repeticao, type Resposta } from "../estado/useDux";
 import { idDoPedido, mesmoMotivo, nomeDaEscolha, type ItemEspera } from "../regras/espera";
 import { dicaDoRun, donoDaSegurada, nomeDoRun, runDaSegurada } from "../regras/times";
-import { Botao } from "./comum";
+import { Botao, useAlturaPresa } from "./comum";
 import { escolherModelo } from "./EsperandoVoce";
 
 const noMeio = (frase: string) => frase[0].toLowerCase() + frase.slice(1);
@@ -28,19 +28,7 @@ export function RepetirEscolha() {
   const [aberta, setAberta] = useState<Repeticao>();
   const resultado = repeticao?.resultado, enviando = resultado ? undefined : repeticao;
   const caixa = useRef<HTMLDivElement>(null), id = useId();
-  // Ela acompanha a rolagem, e a altura depende do texto e da largura: quem rola precisa saber quanto ela cobre.
-  useLayoutEffect(() => {
-    const oferta = caixa.current!;
-    const altura = new ResizeObserver(() => {
-      const rola = oferta.parentElement!, foco = document.activeElement!;
-      rola.style.setProperty("--altura-da-oferta", `${oferta.offsetHeight}px`);
-      // Ela pode nascer em cima do botão que a pessoa acabou de clicar.
-      const dela = oferta.getBoundingClientRect(), dele = foco.getBoundingClientRect();
-      if (foco !== rola && rola.contains(foco) && !oferta.contains(foco) && dele.top < dela.bottom && dele.bottom > dela.top) foco.scrollIntoView({ block: "nearest" });
-    });
-    altura.observe(oferta, { box: "border-box" });
-    return () => altura.disconnect();
-  }, []);
+  useAlturaPresa(caixa, "--altura-da-oferta");
 
   const esta = (lista: ItemEspera[], item: ItemEspera) => lista.some((i) => idDoPedido(i) === idDoPedido(item));
   // A que ainda espera, mas a pessoa tirou da tela: outra organização, ou "Responder depois".

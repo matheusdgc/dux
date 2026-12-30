@@ -15,7 +15,7 @@ import { DEMORANDO } from "../regras/volta";
 import { liderDentro, listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Arquivadas, noArquivo, useArquivo } from "./Arquivo";
-import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO, UmaLinha } from "./comum";
+import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO, UmaLinha, useAlturaPresa } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Mover, nomeDaPasta, Tirar, useMudarProjetos } from "./MudarProjetos";
@@ -216,7 +216,12 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
     if (moveu?.comando === "arquivar_tarefa" && moveu.chave === escolhida) setAbriu(false);
   }
 
+  /** Sem as que já foram, e a lista ainda não mostra. */
+  const ficam = naLista.filter(({ linha: { cartao } }) => !cartao || !arquivo.vai(cartao.runs));
+
   const mudar = useMudarProjetos(), { foi, lugar: desfazer } = mudar;
+  const presa = useRef<HTMLDivElement>(null);
+  useAlturaPresa(presa, "--altura-do-desfazer");
   const coluna = useRef<HTMLDivElement>(null), detalhe = useRef<HTMLElement>(null);
   // Antes do `useFocoQueFica`, que só conhece os times com líder: o foco que saiu com o time vai para o vizinho.
   useLayoutEffect(() => {
@@ -237,18 +242,20 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
       // Já está à vista, preso no alto.
       arquivo.lugar.current!.querySelector("button")?.focus({ preventScroll: true });
     }
-    const outras = naLista.filter(({ linha }) => linha.chave !== moveu.chave);
-    if (escolhida === moveu.chave && outras.length) escolher(outras[Math.min(moveu.lugar, outras.length - 1)].linha.chave);
+    if (escolhida === moveu.chave && ficam.length) escolher(ficam[Math.min(moveu.lugar, ficam.length - 1)].linha.chave);
   }, [moveu]);
-  /** A que voltou para onde estava e já teve o foco. */
+  /** A que voltou para onde estava e já teve o foco, ou não veio na leitura que a traria: mais tarde, seria por outro motivo. */
   const voltou = useRef<typeof moveu>(undefined);
   useLayoutEffect(() => {
     const restaurou = moveu?.comando === "restaurar_tarefa";
     if (!moveu || !(restaurou || moveu.desfaz) || voltou.current === moveu) return;
     const chave = restaurou ? moveu.chave : noArquivo(moveu.chave);
     const linha = [...coluna.current!.querySelectorAll<HTMLElement>("[data-chave]")].find((li) => li.dataset.chave === chave);
+    const fechado = restaurou && !linha && grupos.find(({ vistas }) => vistas.some((v) => v.chave === chave))?.time.chave;
+    // Com ele aberto, isto roda de novo e acha a linha.
+    if (fechado) return setMostrando((m) => ({ ...m, [fechado]: true }));
+    if (linha || arquivo.leu) voltou.current = moveu;
     if (!linha) return;
-    voltou.current = moveu;
     if (!semDono()) return;
     linha.focus();
     if (restaurou && moveu.desfaz) escolher(moveu.chave);
@@ -307,8 +314,8 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {mudar.aviso}
           {/* Com o bloco Esperando você aberto, é ele que diz. */}
           {!separado && <SobreOsPedidos emTimes />}
-          {/* Juntos, para um não ficar atrás do outro no alto. */}
-          <div className="desfazer" data-foi={mudar.temDesfazer || arquivo.temDesfazer || !!naoFoi || undefined}>
+          {/* Juntos, para um não ficar atrás do outro no alto. O foco chega aqui no meio de um Enter segurado, que desfaria. */}
+          <div ref={presa} className="desfazer" onKeyDown={(e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); }} data-foi={mudar.temDesfazer || arquivo.temDesfazer || !!naoFoi || undefined}>
             {mudar.desfazer}
             {arquivo.frase}
             {naoFoi}
@@ -343,7 +350,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           ))}
           <Arquivadas lista={guardadas} cortou={(runs ?? []).filter((r) => r.archived).length >= MAXIMO_DE_ARQUIVADAS} aberta={arquivoAberto} aoMostrar={() => setArquivoAberto(!arquivoAberto)} arquivo={arquivo} />
         </div>
-        <Detalhe ref={detalhe} linha={atual?.linha} time={atual?.time} sumiu={escolhida !== null} voltar={voltar} arquivo={arquivo} aoArquivar={(cartao) => arquivo.arquivar(cartao, naLista.indexOf(atual!))} />
+        <Detalhe ref={detalhe} linha={atual?.linha} time={atual?.time} sumiu={escolhida !== null} voltar={voltar} arquivo={arquivo} aoArquivar={(cartao) => arquivo.arquivar(cartao, ficam.indexOf(atual!))} />
       </div>
       <Recusa recusa={recusa} />
     </>

@@ -1,6 +1,6 @@
 /** Arquivar uma tarefa em Times, desfazer, e ver e restaurar as arquivadas. */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
 import { duasOrganizacoes, entregou, papel, pendente, run, soPessoal, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
@@ -75,7 +75,7 @@ describe("Arquivar", () => {
     expect([nome(), document.querySelector(".times")!.hasAttribute("data-abriu")]).toEqual([CARRINHO, false]);
     await escolher(carrinho);
     await clicar(`Arquivar: ${CARRINHO}`);
-    expect(nome()).toBe(LOGIN);
+    expect(nome()).toBe(VITRINE);
   });
 
   test("a última da lista não deixa o foco perdido", async () => {
@@ -140,9 +140,97 @@ describe("Arquivar", () => {
     await clicar(`Arquivar: ${LOGIN}`);
     expect(within(detalhe()).getByRole("alert").textContent).toBe(`Não deu para arquivar ${LOGIN}${motivo}`);
     expect([nome(), comFoco(), tem(/^Desfazer/)]).toEqual([LOGIN, botao(`Arquivar: ${LOGIN}`), 0]);
-    // Quem foi ver outra tarefa ainda lê por que esta não foi.
     await escolher(carrinho);
-    expect([within(detalhe()).queryByRole("alert"), bloco().getByRole("alert").textContent]).toEqual([null, `Não deu para arquivar ${LOGIN}${motivo}`]);
+    expect(bloco().queryByRole("alert")).toBeNull();
+  });
+
+  test("a recusa some quando uma leitura não tem mais a tarefa no lugar", async () => {
+    const { ler } = await montar({ arquivar_tarefa: () => Promise.reject("A tarefa mudou de lugar. Confira a lista.") });
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    await ler([vitrine, fix, login, carrinho]);
+    expect(bloco().getByRole("alert").textContent).toContain(LOGIN);
+    await ler([vitrine, fix, carrinho, arquivo(login)]);
+    expect(bloco().queryByRole("alert")).toBeNull();
+  });
+
+  test("a recusa que chega com outra tarefa aberta fica no alto, e a volta a ela não rola o detalhe até o fim", async () => {
+    const { comando, recusar } = lento(), rolou = vi.fn();
+    Element.prototype.scrollIntoView = function () { if (this.matches(".arquivar")) rolou(); };
+    await montar({ arquivar_tarefa: comando });
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    await escolher(carrinho);
+    await recusar("Não deu.");
+    expect([within(detalhe()).queryByRole("alert"), bloco().getByRole("alert").textContent]).toEqual([null, `Não deu para arquivar ${LOGIN}Não deu.`]);
+    await escolher(login);
+    expect([within(detalhe()).getByRole("alert").textContent, rolou.mock.calls.length]).toEqual([`Não deu para arquivar ${LOGIN}Não deu.`, 0]);
+    // De novo, agora com ela aberta.
+    await clicar(`Arquivar: ${LOGIN}`);
+    await recusar("Não deu.");
+    expect(rolou).toHaveBeenCalledTimes(1);
+  });
+
+  test("a recusa de uma tarefa de outra organização não aparece", async () => {
+    const { comando, recusar } = lento();
+    const { emitir } = await montar({ runs: [login, massa], organizacoes: duasOrganizacoes("pessoal"), arquivar_tarefa: comando });
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    await emitir("organizacoes", duasOrganizacoes("empresa"));
+    await recusar("Não deu.");
+    expect([bloco().queryByRole("alert"), texto().includes("login")]).toEqual([null, false]);
+  });
+
+  test("arquivar uma atrás da outra não escolhe nem solta a que já foi", async () => {
+    const { ler } = await montar();
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    await clicar(`Arquivar: ${CARRINHO}`);
+    expect(nome()).toBe(VITRINE);
+    await escolher(login);
+    expect(preso(`Arquivar: ${LOGIN}`)).toBe(true);
+    // Uma leitura do meio: só a primeira saiu.
+    await ler([vitrine, fix, carrinho, arquivo(login)]);
+    await escolher(carrinho);
+    expect(preso(`Arquivar: ${CARRINHO}`)).toBe(true);
+  });
+
+  test("a desfeita antes de a lista mudar pode ser arquivada de novo", async () => {
+    await montar({ restaurar_tarefa: () => [login.dir] });
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    await clicar(`Desfazer: ${LOGIN}`);
+    expect([nome(), preso(`Arquivar: ${LOGIN}`)]).toEqual([LOGIN, false]);
+  });
+
+  test("desfeita com o arquivo cheio, que nunca a mostrou, ainda espera a leitura", async () => {
+    const { ler } = await montar();
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    await ler([vitrine, fix, carrinho]);
+    await clicar(`Desfazer: ${LOGIN}`);
+    await ler([vitrine, fix, login, carrinho]);
+    expect([comFoco(), nome()]).toEqual([linha(login), LOGIN]);
+  });
+
+  test("a que volta pelo Herdr leva a frase embora", async () => {
+    const { ler } = await montar();
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    // Uma leitura que começou antes.
+    await ler([vitrine, fix, login, carrinho]);
+    expect(tem(`Desfazer: ${LOGIN}`)).toBe(1);
+    await ler([vitrine, fix, carrinho, arquivo(login)]);
+    await ler([vitrine, fix, login, carrinho]);
+    expect([tem(/^Desfazer/), texto().includes("foi arquivada")]).toEqual([0, false]);
+  });
+
+  test("um Enter segurado não chega a desfazer, e um novo sim", async () => {
+    await montar();
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    const vale = (repeat: boolean) => fireEvent.keyDown(botao(`Desfazer: ${LOGIN}`), { key: "Enter", repeat });
+    expect([vale(true), vale(false)]).toEqual([false, true]);
   });
 
   test("dois cliques são uma chamada, e o segundo clique do mouse não cai no Desfazer", async () => {
@@ -188,6 +276,21 @@ describe("Arquivar", () => {
     await clicar(`Desfazer: ${LOGIN}`);
     expect(bloco().getByRole("alert").textContent).toBe(`Não deu para restaurar ${LOGIN}Já existe uma tarefa com esse nome em andamento.`);
     expect(comFoco()).toBe(botao(`Desfazer: ${LOGIN}`));
+  });
+
+  test("a recusa do Desfazer fica até a leitura que tira a tarefa do arquivo", async () => {
+    const { ler } = await montar({ arquivar_tarefa: () => [arquivo(login).dir], restaurar_tarefa: () => Promise.reject("Não deu.") });
+    await escolher(login);
+    await clicar(`Arquivar: ${LOGIN}`);
+    await clicar(`Desfazer: ${LOGIN}`);
+    const recusas = () => bloco().queryAllByRole("alert").length;
+    // A primeira começou antes de arquivar.
+    await ler([vitrine, fix, login, carrinho]);
+    expect(recusas()).toBe(1);
+    await ler([vitrine, fix, carrinho, arquivo(login)]);
+    expect(recusas()).toBe(1);
+    await ler([vitrine, fix, login, carrinho]);
+    expect(recusas()).toBe(0);
   });
 });
 
@@ -248,6 +351,34 @@ describe("Arquivadas", () => {
     expect([comFoco(), nome()]).toEqual([linha(login), CARRINHO]);
   });
 
+  test("uma antiga abre as entregas já vistas do time dela, onde ela está", async () => {
+    const velha = tarefa("login", 90_000), outra = tarefa("massa", 90_000, {}, PADARIA);
+    const { ler } = await montar({ runs: [carrinho, outra, arquivo(velha)] });
+    await clicar(/^Mostrar: tarefas arquivadas/);
+    await clicar(`Restaurar: ${LOGIN}`);
+    await ler([carrinho, outra, velha]);
+    expect([linha(velha), linha(outra)]).toEqual([expect.any(HTMLElement), null]);
+    expect(comFoco()).toBe(linha(velha));
+    // Fechada depois pela pessoa, fica fechada.
+    await clicar(/^Esconder: entregas já vistas/);
+    await ler([carrinho, outra, velha]);
+    expect(linha(velha)).toBeNull();
+  });
+
+  test("com 8 mais novas, a frase diz por que ela não aparece, e ela não toma o foco depois", async () => {
+    const novas = Array.from({ length: 8 }, (_, i) => tarefa(`t${i}`, i));
+    const { ler } = await montar({ runs: [...novas, arquivo(login)] });
+    await clicar(/^Mostrar: tarefas arquivadas/);
+    await clicar(`Restaurar: ${LOGIN}`);
+    expect(texto()).not.toContain("O Herdr só mostra");
+    await ler(novas);
+    expect(botao(`Desfazer: ${LOGIN}`).closest("p")!.textContent).toBe(`${LOGIN} voltou para a lista. O Herdr só mostra as 8 mais novas. Desfazer`);
+    const foco = comFoco();
+    await ler([...novas.slice(1), login]);
+    expect([linha(login), comFoco()]).toEqual([expect.any(HTMLElement), foco]);
+    expect(texto()).not.toContain("O Herdr só mostra");
+  });
+
   test("restaurar também se desfaz, e o foco volta para a linha do arquivo", async () => {
     const { de, ler } = await montar({ runs: [carrinho, ...guardadas] });
     await clicar(/^Mostrar: tarefas arquivadas/);
@@ -273,5 +404,29 @@ describe("Arquivadas", () => {
     expect(texto()).toContain("Arquivadas (2)");
     await emitir("tirados", { "c:/projetos/padaria": AGORA });
     expect(texto()).toContain("Arquivadas (1)");
+  });
+});
+
+describe("o que está preso no alto", () => {
+  let mediu = () => {};
+  beforeEach(() => {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private aoMudar: () => void) {}
+      observe(el: Element) { if (el.matches(".lista > .desfazer")) mediu = this.aoMudar; }
+      unobserve() {}
+      disconnect() {}
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(210);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("diz à lista quanto cobre", async () => {
+    await montar();
+    await clicar(`Arquivar: ${VITRINE}`);
+    act(() => mediu());
+    expect(document.querySelector<HTMLElement>(".times > .lista")!.style.getPropertyValue("--altura-do-desfazer")).toBe("210px");
   });
 });
