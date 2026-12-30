@@ -529,6 +529,21 @@ describe("o tamanho do texto", () => {
     expect([px(), xterm().cols, xterm().rows, envios(chamadas)]).toEqual([18, 80, 24, []]);
   });
 
+  test("atrás de outra aba, o texto muda na hora, e o tamanho novo só vai quando ele volta à vista", async () => {
+    const { de, ativarTudo } = await montar();
+    await ativarTudo();
+    const largura = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(0);
+    Object.assign(medida, { cols: 2, rows: 1 });
+    act(() => mudar({ terminal: "12" }));
+    await passar(1000);
+    expect([px(), xterm().cols, de("redimensionar")]).toEqual([12, 100, []]);
+    largura.mockReturnValue(800);
+    Object.assign(medida, { cols: 125, rows: 37 });
+    observados.forEach((mudou) => mudou());
+    await passar(1000);
+    expect(de("redimensionar")).toEqual([{ sessao: 2, cols: 125, rows: 37 }]);
+  });
+
   test("um terminal aberto depois já começa nele", async () => {
     await montar({ aparencia: { terminal: "11" } });
     expect(px()).toBe(11);

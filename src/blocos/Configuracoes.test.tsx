@@ -27,9 +27,10 @@ const lider = (cwd: string) => terminal({ address: "l1", name: "cto-loja", templ
 const vitrine = run({ run: "vitrine", grupo: "vitrine", objetivo: "vitrine", mtime: SEG - 100, project: LOJA, folder: LOJA, dir: `${LOJA}/.herdr/runs/vitrine`, roles: [entregou("back")], cto: { address: "z9", name: "cto-de-antes" } });
 
 /** O núcleo de mentira: a lista e as organizações mudam como no de verdade, que avisa antes de responder. */
-let orgs: Organizacoes, projetos: string[], tirados: Record<string, number>;
+let orgs: Organizacoes, projetos: string[], tirados: Record<string, number>, escritos: string[];
 const mover = ({ pasta, id }: { pasta: string; id: string }) => emit("dux://organizacoes", orgs = { ...orgs, projetos: { ...orgs.projetos, [norm(pasta)]: id } });
 const tirar = async ({ pasta }: { pasta: string }) => {
+  escritos = [...escritos, pasta];
   projetos = projetos.filter((p) => norm(p) !== norm(pasta));
   tirados = { ...tirados, [norm(pasta)]: AGORA };
   await emit("dux://projetos", projetos);
@@ -46,10 +47,11 @@ interface Inicio { organizacoes?: Organizacoes; pastas?: string[]; fora?: string
 async function montar({ organizacoes = duasOrganizacoes(), pastas = [LOJA, PADARIA, JARDIM], fora = [], estado = {}, ...respostas }: Inicio = {}) {
   orgs = organizacoes;
   projetos = pastas;
+  escritos = fora;
   tirados = Object.fromEntries(fora.map((p, i) => [norm(p), 1000 + i]));
   const nucleo = nucleoFalso({
     estado_atual: () => ({ ...tudoLido, tarefas: { runs: [vitrine], lido_em: SEG }, projetos, tirados, organizacoes: orgs, ...(estado as object) }),
-    equipes: () => projetos.map((p) => equipe(p)), projetos_tirados: () => fora.filter((p) => norm(p) in tirados),
+    equipes: () => projetos.map((p) => equipe(p)), projetos_tirados: () => escritos.filter((p) => norm(p) in tirados),
     mover_projeto: mover, tirar_projeto: tirar, devolver_projeto: devolver, ...respostas,
   });
   await act(async () => {
@@ -254,6 +256,38 @@ describe("Projetos", () => {
     expect(nomes()).toEqual(["jardim", "loja", "padaria"]);
   });
 
+  test("depois de Devolver, as frentes que voltam não viram projetos enquanto o time delas não foi lido", async () => {
+    const LONGE = `${LOJA}/app`, frentes = [`${LOJA}/marketing`, LONGE];
+    let ler!: (equipes: unknown) => void;
+    const { respostas } = await montar({ organizacoes: duasOrganizacoes(null, { [norm(LONGE)]: "empresa" }), pastas: [JARDIM], fora: [LOJA] });
+    respostas.equipes = () => new Promise((certo) => { ler = certo; });
+    respostas.devolver_projeto = async () => { await emit("dux://projetos", projetos = [JARDIM, LOJA, ...frentes]); await emit("dux://tirados", tirados = {}); };
+    await clicar(botao(linha("Projetos", "loja", FORA), /^Devolver/));
+    // A de outra organização tem linha própria, também depois.
+    const pastas = () => linhas("Projetos").map((l) => l.querySelector(".pasta")!.textContent).sort();
+    expect([pastas(), linha("Organizações", "Pessoal").textContent]).toEqual([[LOJA, LONGE, JARDIM], expect.stringContaining("2 projetos")]);
+    await act(async () => ler([equipe(JARDIM), equipe(LOJA), ...frentes.map((p) => equipe(p, CMO))]));
+    expect(pastas()).toEqual([LOJA, LONGE, JARDIM]);
+  });
+
+  test("uma frente de outra organização tem linha própria, com a dela", async () => {
+    const frente = `${LOJA}/marketing`, equipes = [equipe(LOJA), equipe(frente, CMO)];
+    await montar({ organizacoes: duasOrganizacoes(null, { [norm(frente)]: "empresa" }), pastas: [LOJA, frente], equipes });
+    expect(linhas("Projetos").map((l) => [l.querySelector(".pasta")!.textContent, l.querySelector(".org")!.textContent])).toEqual(expect.arrayContaining([[LOJA, "Pessoal"], [frente, "Empresa"]]));
+  });
+
+  test("com uma organização na tela, o de outra também sai e muda com Desfazer, que fica quando a tela troca", async () => {
+    await montar({ organizacoes: duasOrganizacoes("pessoal") });
+    const desfazer = () => secao("Projetos").queryByRole("button", { name: "Desfazer: padaria" });
+    await clicar(botao(linha("Projetos", "padaria"), /^Tirar da lista/));
+    expect(document.activeElement).toBe(desfazer());
+    await clicar(desfazer()!);
+    await levar("padaria", "Pessoal");
+    expect(desfazer()).toBeTruthy();
+    await act(() => emit("dux://organizacoes", orgs = { ...orgs, na_tela: "empresa" }));
+    expect(desfazer()).toBeTruthy();
+  });
+
   test("mover: a linha fica, com a organização nova, o foco no botão e o Desfazer", async () => {
     const { de } = await montar({ desfazer_mover: () => emit("dux://organizacoes", orgs = duasOrganizacoes()) });
     await levar("loja", "Empresa");
@@ -295,6 +329,8 @@ describe("Projetos", () => {
     await clicar(botao(linha("Projetos", "padaria"), /^Tirar da lista/));
     expect([de("tirar_projeto"), nomes(), nomes(FORA)]).toEqual([[{ pasta: PADARIA }], ["jardim", "loja"], ["padaria"]]);
     expect(document.activeElement).toBe(secao("Projetos").getByRole("button", { name: "Desfazer: padaria" }));
+    // Fica preso no alto: sem isso, o foco levaria a rolagem para lá.
+    expect(document.activeElement!.closest(".desfazer[data-foi]")).toBeTruthy();
     await clicar(document.activeElement as HTMLElement);
     expect([de("devolver_projeto"), nomes()]).toEqual([[{ pasta: PADARIA }], ["jardim", "loja", "padaria"]]);
   });
@@ -303,6 +339,31 @@ describe("Projetos", () => {
     const fora = ["C:/projetos/Horta", "C:/projetos/Horta/marketing", "C:/projetos/doca"];
     await montar({ fora, estado: { tirados: { "c:/projetos/horta": 5, "c:/projetos/horta/marketing": 5, "c:/projetos/doca": 6 } }, projetos_tirados: fora });
     expect(linhas("Projetos", FORA).map((l) => l.querySelector(".pasta")!.textContent)).toEqual(["C:/projetos/doca", "C:/projetos/Horta"]);
+  });
+
+  test("um que sai agora também aparece como estava escrito", async () => {
+    await montar({ pastas: ["C:/Projetos/Ateliê"] });
+    await clicar(botao(linha("Projetos", "Ateliê"), /^Tirar da lista/));
+    expect([nomes(FORA), linhas("Projetos", FORA)[0].querySelector(".pasta")!.textContent]).toEqual([["Ateliê"], "C:/Projetos/Ateliê"]);
+  });
+
+  test("um projeto na raiz de um disco também volta", async () => {
+    const { de } = await montar({ fora: ["D:\\"] });
+    await clicar(botao(linha("Projetos", "D:", FORA), /^Devolver/));
+    expect(de("devolver_projeto")).toEqual([{ pasta: "D:\\" }]);
+  });
+
+  test("Devolver um não apaga o Desfazer de outro, nem o motivo de um que não foi", async () => {
+    const { respostas, de } = await montar({ fora: ["C:/projetos/doca", "C:/projetos/horta"] });
+    await levar("loja", "Empresa");
+    respostas.mover_projeto = () => Promise.reject(FECHE);
+    await levar("padaria", "Pessoal");
+    await clicar(botao(linha("Projetos", "doca", FORA), /^Devolver/));
+    expect([!!secao("Projetos").getByRole("button", { name: "Desfazer: loja" }), within(linha("Projetos", "padaria")).getByRole("alert").textContent]).toEqual([true, FECHE]);
+    await clicar(botao(linha("Projetos", "jardim"), /^Tirar da lista/));
+    await clicar(botao(linha("Projetos", "horta", FORA), /^Devolver/));
+    await clicar(secao("Projetos").getByRole("button", { name: "Desfazer: jardim" }));
+    expect(de("devolver_projeto").map(({ pasta }) => pasta)).toEqual(["C:/projetos/doca", "C:/projetos/horta", JARDIM]);
   });
 
   test("Devolver traz o projeto de volta, e o foco vai para o vizinho; sem vizinho, para o título", async () => {
@@ -387,6 +448,18 @@ describe("Atualização", () => {
     expect(screen.getAllByRole("button", { name: /^Atualizar para 0\.8\.0/ })).toHaveLength(2);
     await clicar(secao("Atualização").getByRole("button", { name: /^Atualizar para/ }));
     expect([nucleo.de("atualizar").length, screen.getAllByRole("button", { name: /^Baixando/ }).length]).toEqual([1, 2]);
+  });
+
+  test("a resposta acompanha o que o Dux acha depois, sozinho", async () => {
+    const nucleo = await montar({ procurar_atualizacao: versao(null) });
+    const sozinho = async (nova: string) => { nucleo.respostas.procurar_atualizacao = versao(nova); await act(() => vi.advanceTimersByTimeAsync(6 * 3600 * 1000)); };
+    const dito = () => ["Este é o mais novo.", "A 0.8.0 está pronta.", "A 0.9.0 está pronta."].filter((frase) => secao("Atualização").queryByText(frase));
+    await procurar();
+    expect(dito()).toEqual(["Este é o mais novo."]);
+    await sozinho("0.8.0");
+    expect(dito()).toEqual(["A 0.8.0 está pronta."]);
+    await sozinho("0.9.0");
+    expect(dito()).toEqual(["A 0.9.0 está pronta."]);
   });
 
   test("a que falha diz o motivo na seção", async () => {

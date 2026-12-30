@@ -56,21 +56,23 @@ export function BotaoAtualizar({ versoes, baixando, atualizar }: Estado) {
 /** A seção de Configurações. */
 export function Atualizacao() {
   const atualizacao = useContext(DaAtualizacao)!, { versoes, falha, procurar } = atualizacao;
-  const [dito, setDito] = useState<string>();
-  const [procurando, setProcurando] = useState(false);
+  const [busca, setBusca] = useState<"procurando" | "respondeu" | { erro: string }>();
   async function pedir() {
-    setProcurando(true);
-    setDito("Procurando…");
-    const lido = await procurar().catch((e) => ({ nova: null, erro: String(e) }));
-    setDito(lido?.erro ? `Não deu para procurar. ${lido.erro}` : lido?.nova ? `A ${lido.nova} está pronta.` : "Este é o mais novo.");
-    setProcurando(false);
+    setBusca("procurando");
+    const erro = await procurar().then((lido) => lido?.erro, String);
+    setBusca(erro ? { erro } : "respondeu");
   }
+  // O Dux também procura sozinho: o que achou sai sempre de `versoes`.
+  const dito = !busca ? undefined
+    : busca === "procurando" ? "Procurando…"
+    : busca !== "respondeu" ? `Não deu para procurar. ${busca.erro}`
+    : versoes?.nova ? `A ${versoes.nova} está pronta.` : "Este é o mais novo.";
   return (
     <>
       {versoes && <p>Versão {versoes.atual}</p>}
       <p className="menor">O Dux procura sozinho a cada 6 horas. Ao atualizar, ele fecha e abre de novo, e os agentes continuam.</p>
       <div className="botoes">
-        <Botao nome="Procurar atualização" de="Dux" preso={procurando} aoClicar={pedir} />
+        <Botao nome="Procurar atualização" de="Dux" preso={busca === "procurando"} aoClicar={pedir} />
         <BotaoAtualizar {...atualizacao} />
       </div>
       <p aria-live="polite">{dito}</p>

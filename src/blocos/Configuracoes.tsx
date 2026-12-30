@@ -29,7 +29,8 @@ function Parte({ secao, foco, children }: { secao: Secao; foco?: ReturnType<type
   );
 }
 
-const acima = (chave: string) => chave.replace(/\/[^/]*$/, "");
+/** A pasta que contém uma, por `norm`; nenhuma para a raiz de um disco. */
+const acima = (chave: string) => chave.replace(/\/?[^/]*$/, "");
 const porNome = (a: { nome: string }, b: { nome: string }) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true });
 
 /** Os projetos da lista, de todas as organizações; nada até ler os times, que dizem quais pastas são frentes. Uma frente vai com o projeto dela, e só tem linha se é de outra organização. */
@@ -38,10 +39,12 @@ function useProjetos() {
   const pronto = !lendo || !!naoLeu;
   return useMemo(() => {
     if (!pronto) return;
-    const ficam = new Set(projetosDaCaixa(equipes)), org = (pasta: string) => orgDaPasta(pasta, orgs);
-    const frentes = new Set(equipes.filter((e) => !ficam.has(e) && org(e.pasta) === org(acima(norm(e.pasta)))).map((e) => norm(e.pasta)));
+    const org = (pasta: string) => orgDaPasta(pasta, orgs), chaves = (pastas: string[]) => new Set(pastas.map(norm));
+    const lidas = chaves(equipes.map((e) => e.pasta)), ficam = chaves(projetosDaCaixa(equipes).map((e) => e.pasta)), sabidas = chaves(conhecidos);
+    // Uma que acabou de voltar ainda não foi lida: dentro de um projeto da lista, é frente dele.
+    const frente = (chave: string) => (lidas.has(chave) ? !ficam.has(chave) : sabidas.has(acima(chave))) && org(chave) === org(acima(chave));
     const semPasta = new Set(equipes.filter((e) => !e.existe).map((e) => norm(e.pasta)));
-    return conhecidos.filter((p) => !frentes.has(norm(p))).map((pasta) => ({ pasta, nome: nomeNaCaixa(pasta, equipes, pastas), org: org(pasta), existe: !semPasta.has(norm(pasta)) })).sort(porNome);
+    return conhecidos.filter((p) => !frente(norm(p))).map((pasta) => ({ pasta, nome: nomeNaCaixa(pasta, equipes, pastas), org: org(pasta), existe: !semPasta.has(norm(pasta)) })).sort(porNome);
   }, [conhecidos, orgs, pastas, equipes, pronto]);
 }
 

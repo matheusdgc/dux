@@ -98,17 +98,20 @@ export function useMudarProjetos(todas = false) {
   // O botão clicado sumiu com o projeto. Só se o foco se perdeu: a pessoa já pode estar num terminal.
   useEffect(() => {
     if ((nomeTirado || naoDesfez) && document.activeElement?.contains(lugar.current)) {
-      lugar.current!.querySelector("button")?.focus();
+      // O aviso fica preso no alto, à vista: o navegador ainda rolaria a lista para pô-lo no meio.
+      lugar.current!.querySelector("button")?.focus({ preventScroll: true });
       // O texto da falha vem antes do botão.
       if (naoDesfez) lugar.current!.scrollIntoView({ block: "nearest" });
     }
   }, [nomeTirado, tirada, naoDesfez]);
 
   function mudarLista(comando: "tirar_projeto" | "devolver_projeto", pasta: string) {
-    // Devolver um que saiu há dias não é tirá-lo agora.
-    setTirada((t) => (comando === "tirar_projeto" || (t && norm(t) === norm(pasta)) ? pasta : undefined));
-    setMovido(undefined);
-    setTentativa(undefined);
+    // Devolver um que saiu há dias não mexe no "Desfazer" da última mudança.
+    if (comando === "tirar_projeto" || (tirada && norm(tirada) === norm(pasta))) {
+      setTirada(pasta);
+      setMovido(undefined);
+      setTentativa(undefined);
+    }
     invoke(comando, { pasta }).then(salvou, (e) => setNaoSalvou(String(e)));
   }
   function mover({ chave, pasta, nome }: Pick<Mudanca, "chave" | "pasta" | "nome">, para: string, lugar = 0) {
@@ -141,7 +144,7 @@ export function useMudarProjetos(todas = false) {
     recusaDe: (chave: string) => (tentativa?.chave === chave && orgDaPasta(tentativa.pasta, orgs) === tentativa.de ? tentativa.recusa : undefined),
     aviso: naoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={naoSalvou} />,
     desfazer: (
-      <div className="desfazer" data-foi={!!foiPara || undefined} ref={lugar}>
+      <div className="desfazer" data-foi={!!(foiPara || nomeTirado) || undefined} ref={lugar}>
         <div aria-live="polite">
           {foiPara && <p>{movido!.nome} foi para {foiPara}. <Botao nome="Desfazer" de={movido!.nome} escreve aoClicar={() => voltar(movido!)} /></p>}
           {nomeTirado && <p>{nomeTirado} saiu da lista. <Botao nome="Desfazer" de={nomeTirado} escreve aoClicar={() => mudarLista("devolver_projeto", tirada)} /></p>}
