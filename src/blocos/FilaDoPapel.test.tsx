@@ -23,6 +23,7 @@ const FRONT = ["codex-dev", "antigravity-dev", "deepseek-dev", "claude-dev"], UI
 const COM_CLAUDE = ["codex-dev", "claude-dev", "antigravity-dev", "deepseek-dev"];
 const modelo = (name: string, label: string, removed = false) => ({ name, template: `${name}-dev`, label, removed });
 const MODELOS = [modelo("codex", "Codex"), modelo("claude", "Claude"), modelo("antigravity", "Antigravity"), modelo("deepseek", "DeepSeek"), modelo("qwen", "Qwen3 Coder"), modelo("velho", "Velho", true)];
+const REMOVIDO = { existe: false, login: null };
 const uso = (codex = 100) => [usoDe("codex", "Codex", codex, VOLTA), usoDe("claude", "Claude", 20), usoDe("antigravity", "Antigravity", 10), usoDe("deepseek", "DeepSeek"), usoDe("qwen", "Qwen3 Coder")];
 
 interface Inicio {
@@ -230,13 +231,41 @@ describe("depois do clique", () => {
     expect(filas.front).toEqual(["claude-dev", "codex-dev"]);
   });
 
-  test("tirar um que já foi removido do Herdr leva o foco ao vizinho", async () => {
-    await montar({ filas: { front: ["codex-dev", "velho-dev", "claude-dev"] }, confere: { modelos: { "velho-dev": { existe: false, login: null } } } });
+  test("tirar da fila do papel um que já foi removido do Herdr: sem Desfazer, com o porquê, e o foco vai ao vizinho", async () => {
+    const { gravadas } = await montar({ filas: { front: ["codex-dev", "velho-dev", "claude-dev"] }, confere: { modelos: { "velho-dev": REMOVIDO } } });
     await abrir();
-    await apertar(botao(/^Tirar/, "removido"));
-    expect(resultado()).toMatch(/ saiu da fila\.$/);
+    // Uma mudança antes: o Desfazer dela também sai.
+    await apertar(botao("Descer: Codex", "Codex"));
+    expect(soltos()).toContain("Desfazer");
+    await apertar(botao("Tirar: Velho", "Velho"));
+    expect(gravadas()[1]).toMatchObject({ para: ["codex-dev", "claude-dev"] });
+    expect(resultado()).toBe("Velho saiu da fila. Ele não existe mais no Herdr, e por isso não dá para desfazer.");
+    expect(fila().queryByRole("button", { name: /^Desfazer/ })).toBeNull();
     expect(fila().queryByText("removido")).toBeNull();
-    expect(document.activeElement).toBe(linha("Claude"));
+    expect(document.activeElement).toBe(linha("Codex"));
+    // A mudança seguinte volta a ter.
+    await apertar(botao("Tirar: Claude", "Claude"));
+    expect(resultado()).toBe("Claude saiu da fila.");
+    expect(fila().getByRole("button", { name: /^Desfazer/ })).toBeTruthy();
+  });
+
+  test("Tirar um removido com a fila já mudada em outro lugar não diz que ele saiu", async () => {
+    const { filas } = await montar({ filas: { front: ["codex-dev", "velho-dev"] }, confere: { modelos: { "velho-dev": REMOVIDO } } });
+    await abrir();
+    filas.front = ["claude-dev", "velho-dev"];
+    await apertar(botao("Tirar: Velho", "Velho"));
+    expect(resultado()).toBe("A fila de Front mudou enquanto isso. Esta é a de agora.");
+    expect(filas.front).toEqual(["claude-dev", "velho-dev"]);
+  });
+
+  test("num papel sem fila, Tirar um removido tem Desfazer, que volta a não ter fila", async () => {
+    const { filas } = await montar({ confere: { modelos: { "deepseek-dev": REMOVIDO } } });
+    await abrir("PO");
+    await apertar(within(linha("DeepSeek", "PO")).getByRole("button", { name: "Tirar: DeepSeek" }));
+    expect(filas.po).toEqual(["claude-dev", "antigravity-dev"]);
+    expect(resultado("PO")).toBe("DeepSeek saiu da fila.");
+    await clicar(fila("PO").getByRole("button", { name: /^Desfazer/ }));
+    expect(filas.po).toBeNull();
   });
 
   test("num papel sem fila, Tirar grava a ordem padrão sem ele, e Desfazer volta a não ter fila", async () => {
@@ -249,22 +278,33 @@ describe("depois do clique", () => {
     expect(filas.po).toBeNull();
   });
 
-  test("num papel sem fila, os removidos saem na primeira mudança: a frase diz o lugar que ficou, e o único que sobra não se tira", async () => {
-    const REMOVIDO = { existe: false, login: null };
-    const { gravadas, filas } = await montar({ confere: { modelos: { "deepseek-dev": REMOVIDO } } });
+  test.each([
+    ["DeepSeek", ["1º DeepSeek removido Tirar", "2º Claude assume agora Descer Tirar", "3º Antigravity Usar no lugar do DeepSeek Subir Tirar"]],
+    ["Claude", ["1º DeepSeek Tirar", "2º Claude removido Tirar", "3º Antigravity Tirar"]],
+    ["Antigravity", ["1º DeepSeek Descer Tirar", "2º Claude Subir Tirar", "3º Antigravity removido Tirar"]],
+  ])("num papel sem fila, com %s removido, Subir e Descer só aparecem se mudam a ordem de quem fica", async (nome, linhas) => {
+    await montar({ confere: { modelos: { [`${nome.toLowerCase()}-dev`]: REMOVIDO } } });
     await abrir("PO");
-    await apertar(within(linha("Claude", "PO")).getByRole("button", { name: "Descer: Claude" }));
+    expect(listas("PO")[0]).toEqual(linhas);
+  });
+
+  test("num papel sem fila, a frase conta o lugar sem os removidos", async () => {
+    const { gravadas } = await montar({ confere: { modelos: { "deepseek-dev": REMOVIDO } } });
+    await abrir("PO");
+    await apertar(within(linha("Antigravity", "PO")).getByRole("button", { name: "Subir: Antigravity" }));
     expect(gravadas()[0].para).toEqual(["antigravity-dev", "claude-dev"]);
-    expect(resultado("PO")).toBe("Claude desceu para 2º.");
-    await clicar(fila("PO").getByRole("button", { name: /^Desfazer/ }));
-    expect(filas.po).toBeNull();
-    await apertar(within(linha("DeepSeek", "PO")).getByRole("button", { name: "Descer: DeepSeek" }));
-    expect(filas.po).toEqual(["claude-dev", "antigravity-dev"]);
-    expect(resultado("PO")).toBe("DeepSeek saiu da fila.");
+    expect(resultado("PO")).toBe("Antigravity subiu para 1º.");
+  });
+
+  test("na fila do papel, um removido sobe e desce como os outros", async () => {
+    const { gravadas } = await montar({ filas: { front: ["codex-dev", "velho-dev", "claude-dev"] }, confere: { modelos: { "velho-dev": REMOVIDO } } });
+    await abrir();
+    await apertar(botao("Descer: Velho", "Velho"));
+    expect(gravadas()[0].para).toEqual(["codex-dev", "claude-dev", "velho-dev"]);
+    expect(resultado()).toBe("Velho desceu para 3º.");
   });
 
   test("num papel sem fila com um só que o Herdr abriria, esse não se tira", async () => {
-    const REMOVIDO = { existe: false, login: null };
     await montar({ confere: { modelos: { "deepseek-dev": REMOVIDO, "antigravity-dev": REMOVIDO } } });
     await abrir("PO");
     expect(within(linha("Claude", "PO")).queryByRole("button", { name: /^Tirar/ })).toBeNull();
