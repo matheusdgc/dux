@@ -486,6 +486,77 @@ p.nao-voltou:empty {
   width: 100%;
 }
 
+.bloco > .menor:has(+ ul > .modelo) {
+  margin-bottom: var(--e1);
+}
+
+/* A frase de um lado e "Mudar" do outro, como o nome e o uso; os campos e o que aconteceu, embaixo. */
+.pausa {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e2);
+  justify-content: space-between;
+}
+
+/* Sem fundo, o que se vê é o texto: ele termina onde termina a linha ou, sem lugar, começa onde ela começa. */
+.pausa > button {
+  margin-inline: calc(-1 * var(--e1));
+}
+
+.pausa > :is(form, .resultado) {
+  width: 100%;
+}
+
+.pausa form p {
+  margin-block: var(--e1);
+}
+
+.pausa label {
+  color: var(--tinta);
+}
+
+/* Os dois campos começam no mesmo lugar. */
+.pausa .outra span:first-child {
+  min-width: 10.5em;
+}
+
+.pausa .numero {
+  white-space: nowrap;
+}
+
+.pausa input[type="number"] {
+  width: calc(4.5rem * var(--tamanho));
+}
+
+.pausa [aria-invalid] {
+  border-color: var(--ruim);
+}
+
+/* Junto do campo de que ele fala. */
+.pausa form .errado {
+  color: var(--ruim);
+  margin-block: 0;
+}
+
+.pausa .resultado {
+  align-items: center;
+  color: var(--tinta);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1) var(--e2);
+  margin-top: var(--e1);
+}
+
+.pausa .resultado > [role="alert"] {
+  width: 100%;
+}
+
+/* Vazia, ela só não abre espaço: uma região que nasce junto com o texto não é lida. */
+.pausa .resultado:has(> :only-child:empty) {
+  position: absolute;
+}
+
 /* Times. O nome e o resumo de um lado, os botões do outro. */
 .time > .cabecalho {
   min-height: var(--controle);

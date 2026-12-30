@@ -148,7 +148,7 @@ function FaixaDoTime({ chave, nome, pasta, terminal, lider, estado, pedido, etap
   );
 }
 
-function useAVista(api: IDockviewPanelProps["api"]): boolean {
+export function useAVista(api: IDockviewPanelProps["api"]): boolean {
   const seguir = useCallback((mudou: () => void) => {
     const bloco = api.onDidVisibilityChange(mudou);
     document.addEventListener("visibilitychange", mudou);
@@ -161,7 +161,7 @@ function useAVista(api: IDockviewPanelProps["api"]): boolean {
 }
 
 /** O segundo clique só vale quando o que o primeiro gravou já está na tela. */
-function useUmaPorVez() {
+export function useUmaPorVez() {
   const [preso, setPreso] = useState(false);
   const gravando = useRef(false);
   useLayoutEffect(() => {

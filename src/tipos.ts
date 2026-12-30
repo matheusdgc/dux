@@ -107,7 +107,17 @@ export interface LiderAberto {
 export interface Limites {
   uso: unknown;
   pendentes: Pendente[] | null;
+  /** Por `nome` do `uso`, só dos modelos que têm uma. `null` antes da primeira leitura. */
+  pausas?: Record<string, PausaDoModelo> | null;
+  /** De qualquer uma das três leituras, sem dizer de qual. */
   erro: string | null;
+}
+
+/** O Herdr pergunta antes de usar o modelo a partir destas porcentagens. */
+export interface PausaDoModelo {
+  on: boolean;
+  "5 horas": number;
+  semana: number;
 }
 
 /** Um modelo do `herdr-uso`, só com o que a tela usa. Qualquer campo pode faltar. As horas em segundos. */

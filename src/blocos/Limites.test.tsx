@@ -57,7 +57,7 @@ test("com erro, a mensagem, Tentar de novo e o último dado marcado como antigo"
   expect(linhas()).toHaveLength(3);
   expect(painel().textContent).toContain("da última leitura que deu certo");
   await act(async () => { fireEvent.click(bloco().getByRole("button", { name: /^Tentar de novo/ })); });
-  expect(de("tentar_de_novo")).toEqual([{ qual: "limites" }]);
+  expect(de("tentar_de_novo").slice(-1)).toEqual([{ qual: "limites" }]);
   await emitir("limites", comUso);
   expect(bloco().queryByRole("alert")).toBeNull();
 });
@@ -66,4 +66,32 @@ test("um erro sem dado nenhum não diz que está vazio nem carregando", async ()
   await montar({ uso: null, pendentes: null, erro: "Falta o Python." });
   expect(bloco().getByRole("alert").textContent).toContain("Falta o Python.");
   expect(painel().textContent).not.toMatch(/Nenhum|Lendo|última leitura/);
+});
+
+const PAUSA = { on: true, "5 horas": 80, semana: 80 };
+const relidas = (de: (c: string) => unknown[]) => de("tentar_de_novo").length;
+
+test("só os modelos que têm pausa a mostram e mudam", async () => {
+  const { emitir } = await montar();
+  expect(bloco().queryByRole("button")).toBeNull();
+  expect(painel().textContent).not.toContain("antes de usar");
+  await emitir("limites", { ...comUso, pausas: { codex: PAUSA, "outro-codex": PAUSA } });
+  expect(bloco().getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Mudar: a pausa do Codex"]);
+  expect(linhas()[0]).toContain("Pergunta antes de usar: 80% nas 5 h, 80% na semana");
+  await emitir("limites", { ...comUso, pausas: null });
+  expect(linhas()).toHaveLength(3);
+});
+
+test("diz para quem os limites valem", async () => {
+  await montar();
+  expect(bloco().getByText("Vale para todas as organizações, neste computador.")).toBeTruthy();
+});
+
+test("abrir o bloco e voltar para a janela releem só as pausas", async () => {
+  const { de } = await montar({ ...comUso, pausas: { codex: PAUSA } });
+  const aoAbrir = relidas(de);
+  expect(aoAbrir).toBeGreaterThan(0);
+  await act(async () => { fireEvent.focus(window); });
+  expect(relidas(de)).toBe(aoAbrir + 1);
+  expect(de("tentar_de_novo").every(({ qual }) => qual === "pausas")).toBe(true);
 });

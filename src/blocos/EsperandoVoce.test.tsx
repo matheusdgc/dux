@@ -963,7 +963,9 @@ test("montar, receber 20 eventos e reler as telas não escreve em ninguém", asy
   expect(de("ler_tela").length).toBeGreaterThan(5);
   expect(bloco().getByRole("heading", { name: "loja (CTO), ajudante" })).toBeTruthy();
   // Tudo o que foi chamado só lê.
-  expect([...new Set(chamadas.map(([c]) => c))].sort()).toEqual(["equipes", "estado_atual", "ler_tela", "procurar_atualizacao"]);
+  expect([...new Set(chamadas.map(([c]) => c))].sort()).toEqual(["equipes", "estado_atual", "ler_tela", "procurar_atualizacao", "tentar_de_novo"]);
+  // O de Limites, ao lado, que relê as pausas ao abrir.
+  expect(de("tentar_de_novo").every(({ qual }) => qual === "pausas")).toBe(true);
 });
 
 test("a região que anuncia o que houve com o clique está sempre na árvore, também vazia", async () => {
@@ -1128,7 +1130,7 @@ describe("sem itens", () => {
     await emitir("limites", { ...semLimites, pendentes: [pendente()] });
     expect(botoes()).toContain("Continuar no Claude");
     await clicar(/^Tentar de novo/);
-    expect(de("tentar_de_novo")).toEqual([{ qual: "conexao" }]);
+    expect(de("tentar_de_novo").filter(({ qual }) => qual !== "pausas")).toEqual([{ qual: "conexao" }]);
     expect(botao(/^Tentando de novo…/)).toBeTruthy();
     await emitir("conexao", { ok: true, erro: null });
     expect(bloco().queryByText(/voltam quando a conexão voltar/)).toBeNull();
@@ -1140,7 +1142,7 @@ describe("sem itens", () => {
     expect(bloco().getByRole("alert").textContent).toContain("sem Python");
     expect(bloco().queryByText(VAZIO)).toBeNull();
     await clicar(/^Tentar de novo/);
-    expect(de("tentar_de_novo")).toEqual([{ qual }]);
+    expect(de("tentar_de_novo").filter((p) => p.qual !== "pausas")).toEqual([{ qual }]);
     await emitir(qual, { ...semLimites, runs: [] });
     await waitFor(() => expect(bloco().getByText(VAZIO)).toBeTruthy());
   });

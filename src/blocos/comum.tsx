@@ -181,4 +181,4 @@ export const SEM_CONEXAO = "Sem conexão com o Herdr";
 export const ULTIMO_ESTADO = "O estado dos agentes é o último que se sabia.";
 export const PERGUNTAS_VOLTAM = "As perguntas dos agentes voltam quando a conexão voltar.";
 /** O "Tentar de novo" do que o núcleo lê. */
-export const lerDeNovo = { conexao: pedir("conexao"), tarefas: pedir("tarefas"), limites: pedir("limites") };
+export const lerDeNovo = { conexao: pedir("conexao"), tarefas: pedir("tarefas"), limites: pedir("limites"), pausas: pedir("pausas") };

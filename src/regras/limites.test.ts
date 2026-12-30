@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import uso from "../../tests/fixtures/uso.json";
-import { linhasDeUso } from "./limites";
+import type { UsoModelo } from "../tipos";
+import { comPausas, fraseDaPausa, linhasDeUso } from "./limites";
 
 const AGORA = new Date(2026, 11, 21, 10).getTime() / 1000;
 const as = (h: number, dia = 21) => new Date(2026, 11, dia, h).getTime() / 1000;
@@ -84,4 +85,29 @@ test("campos que faltam ou vêm vazios não quebram", () => {
   ]) expect(de(m)).toEqual({ nome: "Codex", ...nada });
   expect(linhasDeUso([{}, null], AGORA)).toEqual([{ nome: "Modelo sem nome", ...nada }]);
   for (const x of [null, undefined, {}, "texto"]) expect(linhasDeUso(x, AGORA)).toEqual([]);
+});
+
+describe("a pausa que o Dux leu do Herdr", () => {
+  const velho = [{ nome: "codex", rotulo: "Codex", limites: { em: AGORA, janelas: [janela("5 horas", 75)] }, pausa: PAUSA }, { nome: "modelo-a", pausa: null }, null];
+  test("sem ela, o uso é o mesmo", () => {
+    expect(comPausas(velho, null)).toBe(velho);
+    expect(comPausas(velho, undefined)).toBe(velho);
+    expect(comPausas({}, { codex: { ...PAUSA } })).toEqual({});
+  });
+  test("vale no lugar da que veio com o uso, só nos modelos que ela traz", () => {
+    const novo = comPausas(velho, { codex: { ...PAUSA, "5 horas": 70 }, "modelo-z": { ...PAUSA } });
+    expect(novo).toEqual([{ ...velho[0], pausa: { ...PAUSA, "5 horas": 70 } }, velho[1], null]);
+    expect(linhasDeUso(velho, AGORA)[0].estado).toBe("");
+    expect(linhasDeUso(novo, AGORA)[0].estado).toBe("pausado em 70%");
+  });
+});
+
+test("a frase da pausa diz só as janelas que o modelo informa; sem nenhuma, as duas", () => {
+  const frase = (janelas: unknown[], pausa: object = { ...PAUSA, semana: 70 }) => fraseDaPausa({ limites: { em: AGORA, janelas }, pausa } as UsoModelo);
+  expect(frase([janela("5 horas", 10), janela("semana", 20)])).toBe("Pergunta antes de usar: 80% nas 5 h, 70% na semana");
+  expect(frase([janela("semana", 20)])).toBe("Pergunta antes de usar: 70% na semana");
+  expect(frase([janela("5 horas", 10), janela("semana", null)])).toBe("Pergunta antes de usar: 80% nas 5 h");
+  expect(frase([])).toBe("Pergunta antes de usar: 80% nas 5 h, 70% na semana");
+  expect(fraseDaPausa({ pausa: PAUSA })).toBe("Pergunta antes de usar: 80% nas 5 h, 80% na semana");
+  expect(frase([janela("5 horas", 10)], { ...PAUSA, on: false })).toBe("Não pergunta antes de usar.");
 });
