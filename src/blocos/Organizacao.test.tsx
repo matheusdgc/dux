@@ -2,12 +2,12 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { duasOrganizacoes, soPessoal, terminal } from "../../tests/exemplos";
+import { duasOrganizacoes, run, soPessoal, terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL, type Aparencia } from "../regras/aparencia";
-import type { Organizacoes, Terminal } from "../tipos";
+import type { Organizacoes, Run, Terminal } from "../tipos";
 import { Arranjo } from "./Arranjo";
 import { esquecerEscritas } from "./EscreverPedido";
 
@@ -62,9 +62,9 @@ const pergunta = { status: "blocked", status_kind: "question", status_msg: "answ
 const daLoja = lider("l1", "loja"), daPadaria = lider("p1", "padaria"), doJardim = lider("j1", "jardim");
 const TRES: Organizacoes = { lista: [...duasOrganizacoes().lista, { id: "estudo", nome: "Estudo", cor: 2 }], projetos: { "c:/projetos/padaria": "empresa" }, na_tela: "pessoal" };
 
-interface Inicio { orgs?: Organizacoes; terminais?: Terminal[]; projetos?: string[]; rascunho?: { texto: string; para: string[] }; aparencia?: Partial<Aparencia>; [comando: string]: unknown }
-async function montar({ orgs = duasOrganizacoes("pessoal"), terminais = [], projetos = [LOJA, PADARIA], rascunho = { texto: "", para: [] }, aparencia, ...respostas }: Inicio = {}) {
-  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, projetos, organizacoes: orgs, pedidos: { lista: [], rascunho, erro: null } }, ...respostas });
+interface Inicio { orgs?: Organizacoes; terminais?: Terminal[]; runs?: Run[]; projetos?: string[]; rascunho?: { texto: string; para: string[] }; aparencia?: Partial<Aparencia>; [comando: string]: unknown }
+async function montar({ orgs = duasOrganizacoes("pessoal"), terminais = [], runs = [], projetos = [LOJA, PADARIA], rascunho = { texto: "", para: [] }, aparencia, ...respostas }: Inicio = {}) {
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais, tarefas: { runs }, projetos, organizacoes: orgs, pedidos: { lista: [], rascunho, erro: null } }, ...respostas });
   await act(async () => { render(<AparenciaProvider salva={{ ...INICIAL, ...aparencia }}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   return { ...nucleo, irPara: (id: string | null) => nucleo.emitir("organizacoes", { ...orgs, na_tela: id }) };
 }
@@ -344,6 +344,42 @@ describe("mudar e apagar", () => {
   });
 });
 
+describe("um clique duplo", () => {
+  const clique = (el: Element, detail: number) => act(async () => { fireEvent.click(el, { detail }); });
+  const foco = () => screen.getByRole("button", { name: "Foco" });
+  /** O botão que fecha a caixa, com ela pronta para ele. */
+  const fecham: [string, () => Promise<Element>][] = [
+    ["uma organização", async () => { await abrir(); return botao("Pessoal"); }],
+    ["Criar", async () => { await abrir(NOVA); await escrever("Estudo"); return botao("Criar"); }],
+    ["Salvar", async () => { await abrir(MUDAR); return botao("Salvar"); }],
+    ["Apagar", async () => { await abrir(MUDAR, "Apagar organização"); return botao("Apagar"); }],
+  ];
+  const parado = () => act(() => vi.advanceTimersByTimeAsync(1000));
+
+  test.each(fecham)("o segundo em %s não cai no que está atrás da caixa; o próximo clique vale", async (_, chegar) => {
+    await montar({ orgs: duasOrganizacoes("empresa", {}), criar_organizacao: "estudo" });
+    const el = await chegar();
+    await parado();
+    await clique(el, 1);
+    expect(aberta()).toBe(false);
+    // Apertar já levaria o foco do teclado.
+    expect(fireEvent.mouseDown(foco(), { detail: 2 })).toBe(false);
+    for (const detail of [2, 3]) await clique(foco(), detail);
+    expect(foco().getAttribute("aria-pressed")).toBe("false");
+    expect(fireEvent.mouseDown(foco(), { detail: 1 })).toBe(true);
+    await clique(foco(), 1);
+    expect(foco().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test.each(fecham.slice(1))("o segundo de um que veio de outro lugar não vale em %s", async (_, chegar) => {
+    const { chamadas } = await montar({ orgs: duasOrganizacoes("empresa", {}) });
+    const el = await chegar();
+    await parado();
+    await clique(el, 2);
+    expect([aberta(), chamadas.filter(([c]) => /_organizacao$/.test(c))]).toEqual([true, []]);
+  });
+});
+
 describe("“Para” da Central com um líder de outra organização", () => {
   const central = () => within(screen.getByRole("tabpanel", { name: "Central" }));
   const campo = () => central().getByRole("textbox", { name: "O que você precisa" }) as HTMLTextAreaElement;
@@ -416,6 +452,25 @@ describe("“Para” da Central com um líder de outra organização", () => {
     expect(aviso()).toBe("padaria (CTO) é de outra organização e não vai receber.");
     await emitir("terminais", [daLoja]);
     expect(aviso()).toBe("padaria (CTO) fechou e não vai receber.");
+  });
+
+  test("com dois de mesmo nome, o de cada um não muda com a troca", async () => {
+    // O segundo também cuida de uma tarefa da outra organização, e aparece nas duas.
+    const outro = lider("l3", "loja", { name: "cto-loja-2" });
+    const runs = [LOJA, PADARIA].map((pasta, i) => run({ run: `r${i}`, grupo: `r${i}`, project: pasta, folder: pasta, dir: `${pasta}/.herdr/runs/r${i}`, cto: { address: "l3", name: "cto-loja-2" } }));
+    const { irPara } = await comecar({ terminais: [daLoja, outro], runs, orgs: duasOrganizacoes(null) });
+    expect(marcados().map(([nome]) => nome)).toEqual(["loja (CTO), cto-loja", "loja (CTO), cto-loja-2"]);
+    await irPara("empresa");
+    expect(marcados().map(([nome]) => nome)).toEqual(["loja (CTO), cto-loja-2"]);
+  });
+
+  test("durante o envio, o aviso some: pareceria falar do que já está saindo", async () => {
+    let foi!: () => void;
+    const { de } = await comecar({ orgs: DUAS("pessoal"), rascunho: { texto: "Trocar a vitrine", para: ["l1|1", "p1|1"] }, enviar_pedido: () => new Promise<void>((r) => { foi = r; }) });
+    expect(aviso()).toBeTruthy();
+    await clicar(enviar());
+    expect([de("enviar_pedido").length, campo().value, aviso()]).toEqual([1, "Trocar a vitrine", undefined]);
+    await act(async () => foi());
   });
 
   test("sem conexão, nada é dito: não se sabe quem ainda está aberto", async () => {

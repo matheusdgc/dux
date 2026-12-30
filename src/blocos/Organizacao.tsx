@@ -1,6 +1,6 @@
 /** A organização na tela: a troca, no alto do menu, e o que cria, muda e apaga uma. */
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { useDux, type Dux } from "../estado/useDux";
 import { orgDaPasta } from "../regras/organizacoes";
 import type { Organizacao } from "../tipos";
@@ -92,6 +92,14 @@ function Mudar({ org, erro, limparErro, voltar, fazer, apagar }: Parte & { org: 
   );
 }
 
+const DO_CLIQUE = ["mousedown", "click"] as const;
+/** Depois de a caixa fechar, o segundo clique de um duplo cairia no que estava atrás dela, e o foco iria junto. O próximo clique já vale. */
+function segundoClique(e: globalThis.MouseEvent) {
+  if (e.detail <= 1) return DO_CLIQUE.forEach((tipo) => window.removeEventListener(tipo, segundoClique, true));
+  e.preventDefault();
+  e.stopPropagation();
+}
+
 /** `id`: a de "mudar" e "apagar". */
 interface Vista { parte: "lista" | "nova" | "qual" | "mudar" | "apagar"; id?: string }
 const LISTA: Vista = { parte: "lista" };
@@ -121,6 +129,7 @@ export function TrocaDeOrganizacao({ faixa }: { faixa: boolean }) {
     setErro(undefined);
     try {
       await acao();
+      DO_CLIQUE.forEach((tipo) => window.addEventListener(tipo, segundoClique, true));
       foco.ref.current?.hidePopover();
       setVista(LISTA);
     } catch (e) {
@@ -135,6 +144,11 @@ export function TrocaDeOrganizacao({ faixa }: { faixa: boolean }) {
       setVista(LISTA);
       throw e;
     });
+  }
+  function aoClicarNaCaixa(e: MouseEvent) {
+    aoClicar(e);
+    // Um clique recusado em "Criar" ou "Salvar" ainda enviaria o formulário.
+    if (e.isPropagationStopped()) e.preventDefault();
   }
   const daParte = { erro, limparErro: () => setErro(undefined), voltar: () => ir(LISTA), fazer: (acao: () => Promise<unknown>) => void fazer(acao) };
   const mudar = na_tela ?? (lista.length === 1 ? lista[0].id : undefined);
@@ -159,7 +173,7 @@ export function TrocaDeOrganizacao({ faixa }: { faixa: boolean }) {
       </button>
       {/* O `popover` do navegador cuida do Esc, do clique fora e do foco que volta ao botão. Fechada durante um pedido, ela
           guarda a parte: o motivo de não ter dado ainda pode chegar. */}
-      <div id="menu-organizacoes" popover="auto" role="group" aria-labelledby={titulo} {...foco} onClickCapture={aoClicar} onToggle={(e) => { if (e.newState === "closed" && !trava.current) ir(LISTA); }}>
+      <div id="menu-organizacoes" popover="auto" role="group" aria-labelledby={titulo} {...foco} onClickCapture={aoClicarNaCaixa} onToggle={(e) => { if (e.newState === "closed" && !trava.current) ir(LISTA); }}>
         <h2 id={titulo} className={parte === "lista" ? "so-leitor" : undefined}>
           {{ lista: "Organizações", nova: "Nova organização", qual: "Qual delas?", mudar: `Mudar ${org?.nome}`, apagar: `Apagar ${org?.nome}?` }[parte]}
         </h2>
