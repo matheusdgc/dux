@@ -82,7 +82,7 @@ function Ramo({ chave, seta, aberto, aoAbrir, item, children }: { chave: string;
 }
 
 function Itens({ faixa }: { faixa: boolean }) {
-  const { itens, adiados, terminais, conexao, ctx, limites, erro, erroTarefas, agora, escolhida } = useDux();
+  const { itens, adiados, runs, terminais, conexao, ctx, limites, erro, erroTarefas, agora, escolhida } = useDux();
   const { atual: { menuFoco, menuFechados }, mudar } = useAparencia();
   const { abrirBloco, novoLider } = useArranjo();
   const { equipes, motivo } = useAbrirLider();
@@ -108,7 +108,7 @@ function Itens({ faixa }: { faixa: boolean }) {
   // O que a busca acha tem de estar à vista; fechar vale só para ela, e nada disso é guardado.
   const grupoTimes = { ...grupo("times"), ...(busca && ramo(`${busca}|`, true)) };
   const all = terminais ?? [];
-  const { grupos } = listaDeTimes(times ?? [], itens, adiados, all);
+  const { grupos } = listaDeTimes(times ?? [], itens, adiados, all, runs ?? []);
   const nos = arvore(grupos, all, ctx, { busca, foco: menuFoco }).map((no) => {
     // Achado por uma tarefa, abre nela, e fechar também vale só para esta busca.
     const porTarefa = !!busca && !achaTime(no.time, busca);

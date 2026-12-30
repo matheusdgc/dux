@@ -36,7 +36,7 @@ function orgDoTerminal(t: Terminal, runs: Run[], all: Terminal[], orgs: Organiza
 }
 
 /** `null`: não dá para saber. */
-export function orgDoItem({ terminal, pendente }: ItemEspera, runs: Run[], all: Terminal[], orgs: Organizacoes): string | null {
+export function orgDoItem({ terminal, pendente }: Pick<ItemEspera, "terminal" | "pendente">, runs: Run[], all: Terminal[], orgs: Organizacoes): string | null {
   if (terminal) return orgDoTerminal(terminal, runs, all, orgs);
   // O nome do run e o do papel podem ter hífen: não dá para cortar o texto, e vale o run mais longo que couber.
   const cabem = runs.filter((r) => pendente?.terminal.startsWith(`${r.run}-`));
@@ -45,3 +45,6 @@ export function orgDoItem({ terminal, pendente }: ItemEspera, runs: Run[], all: 
 }
 
 export const naTela = (org: string | null, { na_tela }: Organizacoes) => org === null || na_tela === null || org === na_tela;
+
+/** O mesmo, para o que é de uma pasta: um time, uma tarefa. Sem ela, não dá para saber. */
+export const pastaNaTela = (pasta: string | undefined, orgs: Organizacoes) => naTela(pasta ? orgDaPasta(pasta, orgs) : null, orgs);

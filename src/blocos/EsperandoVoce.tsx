@@ -5,6 +5,7 @@ import { useDux, type Dux } from "../estado/useDux";
 import { ha, proxima } from "../regras/datas";
 import { idDoPedido, mensagemDe, nomeDaTarefa, nomeDoModelo, pastaDe, pedidoDe, type ItemEspera, type TipoEspera } from "../regras/espera";
 import { rotuloDoModelo } from "../regras/limites";
+import { orgDoItem } from "../regras/organizacoes";
 import { isCto } from "../regras/painel";
 import { donoDaSegurada, runDaSegurada } from "../regras/times";
 import { deAntes } from "../regras/volta";
@@ -147,12 +148,18 @@ export function Pedido({ item, naTarefa, comComplemento }: { item: ItemEspera; n
 
 /**
  * Leva ao pedido `chave`, na linha dele em Times ou no bloco Esperando você, se ele está aberto; sem `chave`, abre o
- * bloco. O foco vai para o item, nunca para um botão dele: um Enter repetido responderia.
+ * bloco. O foco vai para o item, nunca para um botão dele: um Enter repetido responderia. O de outra organização não está
+ * em nenhum dos dois: abre o terminal dele ou, sem terminal, vai para ela.
  */
 export function useIrAosPedidos() {
   const { api, abrirBloco } = useArranjo();
   const irALinha = useIrALinha();
+  const { itens, adiados, todosItens, runs, terminais, orgs, escolherOrganizacao } = useDux();
   return (chave?: string) => {
+    const fora = [...itens, ...adiados].some((i) => i.chave === chave) ? undefined : todosItens.find((i) => i.chave === chave);
+    if (fora?.terminal) return abrirBloco("terminal", alvoDe(fora.terminal));
+    // Se falhar, a tela só não muda.
+    if (fora) escolherOrganizacao(orgDoItem(fora, runs ?? [], terminais ?? [], orgs)).catch(() => {});
     const separado = !chave || !!api?.getPanel("esperando");
     abrirBloco(separado ? "esperando" : "times");
     if (!chave) return;

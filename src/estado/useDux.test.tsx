@@ -3,7 +3,7 @@ import { act, render } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AGORA, chaves, cto, dux, front, lado, lidas, montar, passar, times } from "../../tests/dux";
-import { papel, pedido, pendente, rodada, run, terminal } from "../../tests/exemplos";
+import { duasOrganizacoes, entregou, papel, pedido, pendente, rodada, run, soPessoal, terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, semLimites, semTarefas, tudoLido } from "../../tests/nucleo";
 import { rememberAgents } from "../regras/painel";
 import { listaCortada, MAXIMO_DE_TAREFAS } from "../regras/times";
@@ -21,7 +21,7 @@ afterEach(() => {
 test("uma assinatura de cada evento, mesmo com dois blocos e StrictMode, e nenhuma ao desmontar", async () => {
   const nucleo = nucleoFalso({ estado_atual: tudoLido });
   const { unmount } = await montar();
-  expect(nucleo.assinaturas()).toBe(8);
+  expect(nucleo.assinaturas()).toBe(9);
   unmount();
   await vi.advanceTimersByTimeAsync(0);
   expect(nucleo.assinaturas()).toBe(0);
@@ -398,5 +398,83 @@ describe("um líder sem agente", () => {
     await act(() => dux.retomarLider(velho));
     await nucleo.emitir("terminais", [{ ...velho, created_ms: AGORA - 500_000 }]);
     expect([estado(), dux.naoVoltou]).toEqual(["não voltou", {}]);
+  });
+});
+
+describe("as organizações", () => {
+  const PADARIA = "C:/projetos/padaria", SEG = AGORA / 1000;
+  const doPadeiro = cto({ address: "p1", name: "cto-padaria", cwd: PADARIA });
+  const pergunta = { status: "blocked", status_msg: "answer: Pode? (Sim · Não)", status_ms: AGORA - 60_000 };
+  const daPadaria = (nome: string, r = {}) => run({ run: nome, grupo: nome, project: PADARIA, folder: PADARIA, dir: `${PADARIA}/.herdr/runs/${nome}`, cto: { address: "p1", name: "cto-padaria" }, mtime: SEG - 100, ...r });
+  const forno = daPadaria("forno", { roles: [entregou("back", { report_em: SEG - 100 })] });
+  const comecar = async (na_tela: string | null, mais = {}, respostas = {}) => {
+    const nucleo = nucleoFalso({
+      estado_atual: { ...tudoLido, terminais: [cto(pergunta), { ...doPadeiro, ...pergunta }], tarefas: { runs: [forno], lido_em: SEG }, organizacoes: duasOrganizacoes(na_tela), ...mais },
+      ler_tela: "", marcar_visto: ({ ate }: { ate: number }) => ate, ...respostas,
+    });
+    await montar();
+    return nucleo;
+  };
+  const nomes = (lista: { nome: string }[] | null) => lista!.map((x) => x.nome).sort();
+
+  test("antes do primeiro valor, e com uma que não existe na tela, valem todas", async () => {
+    nucleoFalso({ estado_atual: () => new Promise(() => {}) });
+    const { unmount } = await montar();
+    expect(dux.orgs).toEqual(soPessoal);
+    unmount();
+    await comecar("apagada");
+    expect([dux.orgs.na_tela, chaves(), nomes(times)]).toEqual([null, ["t1", "p1"], ["loja (CTO)", "padaria (CTO)"]]);
+  });
+
+  test("itens, adiados, times e líderes da tela são só da escolhida; todosItens e lideres, de todas", async () => {
+    const nucleo = await comecar("pessoal");
+    expect([chaves(), nomes(times), nomes(dux.lideresDaTela)]).toEqual([["t1"], ["loja (CTO)"], ["loja (CTO)"]]);
+    expect([dux.todosItens.map((i) => i.chave), nomes(dux.lideres)]).toEqual([["t1", "p1"], ["loja (CTO)", "padaria (CTO)"]]);
+    await nucleo.emitir("organizacoes", duasOrganizacoes("empresa"));
+    expect([chaves(), nomes(times), nomes(dux.lideresDaTela)]).toEqual([["p1"], ["padaria (CTO)"], ["padaria (CTO)"]]);
+    await act(() => dux.responderDepois(dux.itens[0]));
+    expect([chaves(), dux.adiados.map((i) => i.chave), dux.todosItens.map((i) => i.chave)]).toEqual([[], ["p1"], ["t1", "p1"]]);
+    await nucleo.emitir("organizacoes", duasOrganizacoes("pessoal"));
+    expect(dux.adiados).toEqual([]);
+  });
+
+  test("esperamFora conta os pedidos das outras, sem os que ficaram para depois nem os de quem não se sabe", async () => {
+    const solto = terminal({ address: "x1", name: "sumida-front-claude", cwd: "D:/worktrees/x", ...pergunta });
+    const nucleo = await comecar("pessoal", { terminais: [cto(pergunta), { ...doPadeiro, ...pergunta }, solto], limites: { ...semLimites, pendentes: [pendente({ terminal: "forno-back" })] } });
+    expect([chaves().sort(), dux.esperamFora]).toEqual([["t1", "x1"], { empresa: 2 }]);
+    await act(() => dux.responderDepois(dux.todosItens.find((i) => i.chave === "p1")!));
+    expect(dux.esperamFora).toEqual({ empresa: 1 });
+    await nucleo.emitir("organizacoes", duasOrganizacoes("empresa"));
+    expect([chaves().sort(), dux.esperamFora]).toEqual([["modelo:forno-back", "x1"], { pessoal: 1 }]);
+    await nucleo.emitir("organizacoes", duasOrganizacoes());
+    expect(dux.esperamFora).toEqual({});
+  });
+
+  test("escolherOrganizacao pede ao núcleo, e a tela só muda com o que ele manda", async () => {
+    const nucleo = await comecar(null);
+    await act(() => dux.escolherOrganizacao("empresa"));
+    expect([nucleo.de("escolher_organizacao"), dux.orgs.na_tela]).toEqual([[{ id: "empresa" }], null]);
+  });
+
+  test("marcar como visto não marca o que ainda não foi lido nas outras, que segue novo ao voltar", async () => {
+    const massa = daPadaria("massa", { roles: [entregou("back", { report_em: SEG - 50 }), papel("front")] });
+    const daLoja = run({ dir: "C:/projetos/loja/.herdr/runs/login", roles: [entregou("back", { report_em: SEG - 100 })], mtime: SEG - 100 });
+    const nucleo = await comecar("pessoal", { tarefas: { runs: [forno, massa, daLoja], lido_em: SEG } });
+    // Fechar o Dux grava `naTela`.
+    expect(dux.naTela.emAndamento).toEqual(expect.arrayContaining([forno.dir, massa.dir]));
+    await act(() => dux.marcarVisto());
+    expect(nucleo.de("marcar_visto")).toEqual([{ ate: SEG, emAndamento: [massa.dir, forno.dir] }]);
+    expect(times![0]).toMatchObject({ cartoes: [], vistas: [{ retornos: [{ novo: false }] }] });
+    const novos = () => times!.flatMap((t) => t.cartoes).map((c) => [c.runs[0].run, c.retornos[0].novo]).sort();
+    await nucleo.emitir("organizacoes", duasOrganizacoes("empresa"));
+    expect(novos()).toEqual([["forno", true], ["massa", true]]);
+    expect(dux.naoLidas).toEqual({ [forno.dir]: SEG - 100 });
+    // Marcar de novo de fora não apaga; marcar aqui, sim.
+    await nucleo.emitir("organizacoes", duasOrganizacoes("pessoal"));
+    await act(() => dux.marcarVisto());
+    await nucleo.emitir("organizacoes", duasOrganizacoes("empresa"));
+    expect(novos()).toEqual([["forno", true], ["massa", true]]);
+    await act(() => dux.marcarVisto());
+    expect(novos()).toEqual([["massa", false]]);
   });
 });

@@ -6,6 +6,7 @@ import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
 import { estadoDoTime, listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
+import { pastaNaTela } from "../regras/organizacoes";
 import { norm } from "../regras/painel";
 import { alvoDoTime, estadoSemLider } from "../regras/projetos";
 import { DEMORANDO } from "../regras/volta";
@@ -154,7 +155,7 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
 /** Uma lista à esquerda e, ao lado, a linha escolhida inteira. O que chega muda a lista, nunca a escolha, a rolagem ou o foco da pessoa. */
 export function Times({ api, containerApi }: IDockviewPanelProps) {
   const {
-    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler,
+    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler, orgs,
   } = useDux();
   const [marcando, setMarcando] = useState(false);
   const [naoSalvou, setNaoSalvou] = useState<string>();
@@ -168,17 +169,17 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
   const separado = useNoArranjo(containerApi, (api) => !!api.getPanel("esperando"));
   const { novoLider } = useArranjo();
   const lista = useTimesDaTela();
-  const faltam = ausentes.filter((p) => !(norm(p) in tirados));
+  const faltam = ausentes.filter((p) => !(norm(p) in tirados) && pastaNaTela(p, orgs));
   const cortou = !!runs && listaCortada(runs);
   const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false);
   const completo = !falhou && conexao?.ok !== false && !faltam.length && !cortou;
 
   const { soltos, grupos } = useMemo(() => {
-    const { soltos, grupos } = listaDeTimes(lista ?? [], itens, adiados, terminais ?? []);
+    const { soltos, grupos } = listaDeTimes(lista ?? [], itens, adiados, terminais ?? [], runs ?? []);
     return { soltos, grupos: grupos.map((g) => ({
       ...g, vistas: g.time.vistas.filter((c) => !g.linhas.some((l) => l.cartao === c)).map((cartao): Linha => ({ chave: cartao.chave, cartao, pedidos: [], paraDepois: false })),
     })) };
-  }, [lista, itens, adiados, terminais]);
+  }, [lista, itens, adiados, terminais, runs]);
   const naLista = [
     ...soltos.map((linha) => ({ linha, time: undefined })),
     ...grupos.flatMap(({ time, linhas, vistas }) => [...linhas, ...(mostrando[time.chave] ? vistas : [])].map((linha) => ({ linha, time }))),
@@ -222,7 +223,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
     setTirada(pasta);
     invoke(comando, { pasta }).then(() => setListaNaoSalvou(undefined), (e) => setListaNaoSalvou(String(e)));
   }
-  const nomeTirado = tirada && norm(tirada) in tirados && nomeDaPasta(tirada);
+  const nomeTirado = tirada && norm(tirada) in tirados && pastaNaTela(tirada, orgs) && nomeDaPasta(tirada);
   const desfazer = useRef<HTMLDivElement>(null);
   // O botão clicado sumiu com o projeto. Só se o foco se perdeu: a pessoa já pode estar num terminal.
   useEffect(() => {
@@ -262,7 +263,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {conexao?.ok === false && lista && <p>{ULTIMO_ESTADO}</p>}
           {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
           {lista?.every((t) => !t.lider && !t.cartoes.length) && completo && (
-            runs?.length ? <p>Nada novo desde a última visita.</p>
+            runs?.some((r) => pastaNaTela(r.project || r.folder, orgs)) ? <p>Nada novo desde a última visita.</p>
               : !lista.length && <p>Nenhum time ainda. Ele aparece quando um líder abre no Herdr. <Botao nome="Novo líder" de="Times" aoClicar={novoLider} /></p>
           )}
           {soltos.length > 0 && (

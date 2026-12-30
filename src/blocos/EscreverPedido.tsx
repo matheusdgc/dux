@@ -133,7 +133,7 @@ const certas = (para: string[]) => para.filter((marca) => /\|\d+$/.test(marca));
 
 /** `rascunho`: só o do primeiro momento em que o quadro aparece. Depois, quem manda é o que a pessoa escreveu. */
 export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) {
-  const { lideres, terminais, conexao, ctx, enviarPedido, salvarRascunho } = useDux();
+  const { lideresDaTela: lideres, terminais, conexao, ctx, enviarPedido, salvarRascunho } = useDux();
   const { novoLider } = useArranjo();
   useState(() => escritas.has(NOVO) || escritas.set(NOVO, { ...rascunho }));
   const { texto, para, enviando, naoGuardou } = useEscrita(NOVO);

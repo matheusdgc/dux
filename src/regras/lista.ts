@@ -1,5 +1,5 @@
 /** A lista de Times: cada tarefa e cada pergunta de um líder numa linha, com os pedidos que são dela. */
-import type { Terminal } from "../tipos";
+import type { Run, Terminal } from "../tipos";
 import type { ItemEspera } from "./espera";
 import { isCto, roleLabel } from "./painel";
 import { faseDoPapel, papeisDe } from "./papeis";
@@ -22,16 +22,18 @@ export interface GrupoDaLista {
   linhas: Linha[];
 }
 
-/** `soltos`: pedidos de quem não é de nenhum time. As entregas já vistas só entram com um pedido. */
-export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEspera[], terminais: Terminal[]): { grupos: GrupoDaLista[]; soltos: Linha[] } {
-  // shortcut: sem as tarefas de um projeto tirado da lista, uma lista cortada pode parecer inteira. Só muda onde o pedido aparece; a resposta vai pelo terminal dele.
+/**
+ * `soltos`: pedidos de quem não é de nenhum time. As entregas já vistas só entram com um pedido. `runs`: todos, também os
+ * de fora destes times: sem eles, uma tarefa segurada que pode ser de dois projetos pareceria ser de um só.
+ */
+export function listaDeTimes(times: Time[], itens: ItemEspera[], adiados: ItemEspera[], terminais: Terminal[], runs?: Run[]): { grupos: GrupoDaLista[]; soltos: Linha[] } {
   const tarefas = times.flatMap((t) => [...t.cartoes, ...t.vistas]).flatMap((cartao) => cartao.runs.map((run) => ({ cartao, run })));
   const comVivos = tarefas.map(({ cartao, run }) => ({ cartao, vivos: new Set(Object.values(vivosDoRun(terminais, run)).map((v) => v.address)) }));
 
   function cartaoDe({ terminal, pendente }: ItemEspera): CartaoTime | undefined {
     if (terminal) return comVivos.find(({ vivos }) => vivos.has(terminal.address))?.cartao;
-    const run = pendente && runDaSegurada(pendente.terminal, tarefas.map((t) => t.run));
-    return run && tarefas.find((t) => t.run === run)!.cartao;
+    const run = pendente && runDaSegurada(pendente.terminal, runs ?? tarefas.map((t) => t.run));
+    return run && tarefas.find((t) => t.run === run)?.cartao;
   }
   const doCartao = new Map<CartaoTime, ItemEspera[]>(), doLider = new Map<Time, Linha[]>(), soltos: Linha[] = [];
   const paraDepois = (pedidos: ItemEspera[]) => pedidos.length > 0 && pedidos.every((i) => adiados.includes(i));

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pendente, run, terminal } from "../../tests/exemplos";
 import type { Organizacoes, Terminal } from "../tipos";
 import type { ItemEspera } from "./espera";
-import { naTela, orgDaPasta, orgDoItem } from "./organizacoes";
+import { naTela, orgDaPasta, orgDoItem, pastaNaTela } from "./organizacoes";
 import { MAXIMO_DE_TAREFAS } from "./times";
 
 const orgs: Organizacoes = {
@@ -91,4 +91,9 @@ describe("naTela", () => {
     expect(naTela("b", { ...orgs, na_tela: "a" })).toBe(false);
     expect(naTela("b", orgs)).toBe(true);
   });
+});
+
+it("pastaNaTela: a da organização da tela, qualquer uma em todas, e a que não se sabe sempre", () => {
+  const ver = (na_tela: string | null) => ["C:/projetos/loja", "C:/outra", "", undefined].map((p) => pastaNaTela(p, { ...orgs, na_tela }));
+  expect([ver("a"), ver("pessoal"), ver(null)]).toEqual([[true, false, true, true], [false, true, true, true], [true, true, true, true]]);
 });

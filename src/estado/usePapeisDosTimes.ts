@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { aLer } from "../regras/mapa";
 import type { PapeisDoTime, PapeisLidos, PapelDoTime } from "../tipos";
-import { useDux, useTimes } from "./useDux";
+import { useDux, useTodosTimes } from "./useDux";
 
 /** Um papel novo é um arquivo, e nada avisa que ele chegou. */
 const RELEITURA = 30_000;
@@ -35,7 +35,8 @@ export function usePapeisDosTimes(aVista: boolean): {
   mudar(pasta: string, papel: PapelDoTime, para: string[] | null): Promise<boolean>;
 } {
   const { terminais } = useDux();
-  const times = useTimes();
+  // De todas as organizações: trocar a da tela não lê nada de novo.
+  const times = useTodosTimes();
   const [lidos, setLidos] = useState<PapeisLidos | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const bons = useRef(new Map<string, PapeisDoTime>());

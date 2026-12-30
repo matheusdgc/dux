@@ -119,10 +119,10 @@ function donoDe(card: Run[], all: Terminal[], lideres: Terminal[]): Dono {
 /**
  * `desde` e `ctx.agora` em segundos: as entregas até `desde` já foram vistas, menos as de `emAndamento`. `tirados`: os
  * projetos que a pessoa tirou da lista, por `norm`, e quando, em ms. `pastas`: as de todos os projetos que o Dux conhece, para
- * separar dois de mesmo nome mesmo com um deles fora da lista.
+ * separar dois de mesmo nome mesmo com um deles fora da lista. `antes`: ver `retornos`.
  */
 export function times(
-  runs: Run[], all: Terminal[], desde: number, ctx: ContextoTarefa, emAndamento: string[] = [], tirados: Record<string, number> = {}, pastas: string[] = [],
+  runs: Run[], all: Terminal[], desde: number, ctx: ContextoTarefa, emAndamento: string[] = [], tirados: Record<string, number> = {}, pastas: string[] = [], antes?: Record<string, number>,
 ): Time[] {
   const lideres = lideresVivos(all);
   const todos = cartoes(runs);
@@ -145,7 +145,7 @@ export function times(
     const { tipo } = dono.tipo ? dono : [...donos.values()].find((d) => d.tipo && !d.lider && norm(d.pasta) === norm(dono.pasta)) ?? dono;
     grupo({ ...dono, tipo })[visiveis.has(card) ? "cartoes" : "vistas"].push({
       chave: chaveDoCartao(card[0]), runs: card, situacao: estadoCartao(card, all, ctx), liderFechado: !!dono.lider && dono.fechado,
-      retornos: retornos(card, desde, ctx.agora),
+      retornos: retornos(card, desde, ctx.agora, antes),
     });
   }
   for (const lider of lideres) {

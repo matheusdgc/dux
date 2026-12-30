@@ -83,11 +83,11 @@ function Anteriores({ rodadas, quem, time }: { rodadas: Rodada[]; quem: string; 
 
 /** Uma linha que abre no que foi pedido, no relatório, no terminal e nas rodadas. */
 function LinhaDoPapel({ papel: x, run, vivo, time }: { papel: Papel; run: Run; vivo?: PapelVivo; time: string }) {
-  const { terminais, ctx, desde, agora } = useDux();
+  const { terminais, ctx, desde, antes, agora } = useDux();
   const { abrirBloco } = useArranjo();
   const [aberto, setAberto] = useState(false);
   const t = vivo && terminais?.find((t) => t.address === vivo.address), { report } = x, quem = `${roleLabel(x)}, ${nomeDoRun(run)}`, de = `${quem}, ${time}`;
-  const r = retorno(x, desde, agora / 1000);
+  const r = retorno(x, antes[run.dir] ?? desde, agora / 1000);
   // Estes dois só a tarefa sabe: o papel está segurado, sem terminal, ou o agente dele sumiu.
   const [, fase] = faseDoPapel({ role: x.role, phase: x.phase, papel: x, run, vivo }, terminais ?? [], ctx);
   const estado = fase === "esperando você" || fase === "parou sem entregar" ? fase : estadoPapel(x, vivo, ctx.esperando);
@@ -125,22 +125,22 @@ function LinhaDoPapel({ papel: x, run, vivo, time }: { papel: Papel; run: Run; v
 }
 
 function Papeis({ run, time }: { run: Run; time: string }) {
-  const { terminais, desde, agora } = useDux();
+  const { terminais, desde, antes, agora } = useDux();
   const vivos = vivosDoRun(terminais ?? [], run);
   const semRetorno = phases(run.roles, [], runOrder(run)).flatMap(([, papeis]) => papeis).filter((x) => !x.report);
   return (
     <ul className="papeis">
-      {[...retornos([run], desde, agora / 1000).map((r) => r.papel), ...semRetorno].map((x) => <LinhaDoPapel key={x.role} papel={x} run={run} vivo={vivos[x.role]} time={time} />)}
+      {[...retornos([run], desde, agora / 1000, antes).map((r) => r.papel), ...semRetorno].map((x) => <LinhaDoPapel key={x.role} papel={x} run={run} vivo={vivos[x.role]} time={time} />)}
     </ul>
   );
 }
 
 /** `lider`: o de agora; sem ele, fechou. */
 export function TarefaAberta({ run, time, lider }: { run: Run; time: string; lider: Terminal | undefined }) {
-  const { terminais, ctx, desde, agora } = useDux();
+  const { terminais, ctx, desde, antes, agora } = useDux();
   const { resumo, objetivo, etapas } = run;
   const texto = resumo?.texto.trim();
-  const [ultimo] = retornos([run], desde, agora / 1000);
+  const [ultimo] = retornos([run], desde, agora / 1000, antes);
   // Ou alguém já entregou depois dele, ou foi chamado de novo e ainda não entregou.
   const antigo = !!resumo && (resumo.em < (ultimo?.em ?? 0) || run.roles.some((x) => x.task && !x.fresh));
   const falta = faltaResumo(run, estadoTarefa(run, terminais ?? [], ctx).estado, lider, terminais);

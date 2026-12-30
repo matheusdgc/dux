@@ -1,7 +1,7 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useAparencia } from "../estado/aparencia";
-import { useDux, useTimes } from "../estado/useDux";
+import { useDux, useTodosTimes } from "../estado/useDux";
 import { useModelos } from "../estado/useModelos";
 import { usePapeisDosTimes } from "../estado/usePapeisDosTimes";
 import { ha } from "../regras/datas";
@@ -179,17 +179,17 @@ function useUmaPorVez() {
 const doTimeDe = (f: Faixa) => f.etapas.flatMap((e) => e.papeis).flatMap((p) => p.doTime ?? []);
 
 export function Mapa({ api }: IDockviewPanelProps) {
-  const { runs, terminais, ctx, itens, lideres, conexao, erro, erroTarefas } = useDux();
+  const { runs, terminais, ctx, itens, lideres, conexao, erro, erroTarefas, orgs } = useDux();
   const { abrirBloco, novoLider } = useArranjo();
   const { atual, mudar } = useAparencia();
-  const times = useTimes();
+  const times = useTodosTimes();
   const aVista = useAVista(api);
   const { lidos, erro: erroPapeis, reler, mudar: mudarFila } = usePapeisDosTimes(aVista);
   // Sem as tarefas, valem os papéis e o que os terminais dizem.
   const semTarefas = erroTarefas !== null;
   const desenho = useMemo(
-    () => terminais && (runs || semTarefas) ? mapa({ times: times ?? [], runs: runs ?? [], terminais, ctx, itens, lideres, papeis: lidos }) : null,
-    [times, runs, semTarefas, terminais, ctx, itens, lideres, lidos],
+    () => terminais && (runs || semTarefas) ? mapa({ times: times ?? [], runs: runs ?? [], terminais, ctx, itens, lideres, papeis: lidos, orgs }) : null,
+    [times, runs, semTarefas, terminais, ctx, itens, lideres, lidos, orgs],
   );
   const { faixas = [], semTime = [], fechados = 0 } = desenho ?? {};
   const semConexao = conexao?.ok === false;

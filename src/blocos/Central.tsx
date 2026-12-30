@@ -9,7 +9,7 @@ import { Aviso, AvisoDoLink, Botao, lerDeNovo, Novo, SEM_CONEXAO } from "./comum
 import { EscreverPedido } from "./EscreverPedido";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 
-/** De quantos concluídos, os últimos, o Rust ainda procura as tarefas. */
+/** De quantos concluídos, os últimos de todas as organizações, o Rust ainda procura as tarefas. */
 const SEGUIDOS = 20;
 const COMO_ATUALIZAR = "https://github.com/matheusdgc/dux/blob/main/docs/dux-herdr.md#atualizar";
 
@@ -23,6 +23,8 @@ export function Central() {
   const [naoAbriu, setNaoAbriu] = useState<string>();
   const cartoes = useCartoesDePedido(lugares);
   const { abertos, concluidos } = cartoes ?? { abertos: [], concluidos: [] };
+  const feitos = (pedidos?.lista ?? []).flatMap((p) => p.concluido ?? []).sort((a, b) => b - a);
+  const seguido = ({ pedido }: Cartao) => pedido.concluido! >= (feitos[SEGUIDOS - 1] ?? 0);
 
   const foco = useFocoQueFica([...abertos, ...(mostrando ? concluidos : [])].map((c) => c.pedido.id));
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
@@ -77,7 +79,7 @@ export function Central() {
               <h2 id="pedidos-concluidos">Concluídos ({concluidos.length}){concluidos.some((c) => c.novo) && <>{" "}<Novo /></>}</h2>
               <Botao nome={mostrando ? "Esconder" : "Mostrar"} de="pedidos concluídos" quieto aoClicar={() => setMostrando(!mostrando)} />
             </div>
-            {mostrando && <ul className="cartoes">{concluidos.map((c, i) => cartao(c, i < SEGUIDOS))}</ul>}
+            {mostrando && <ul className="cartoes">{concluidos.map((c) => cartao(c, seguido(c)))}</ul>}
           </section>
         )}
         {cartoes && <p className="menor">As tarefas pedidas no terminal estão em Times.</p>}

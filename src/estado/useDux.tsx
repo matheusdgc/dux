@@ -3,13 +3,14 @@ import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
+import { naTela, orgDoItem, pastaNaTela } from "../regras/organizacoes";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
-import { cartoesDePedido } from "../regras/pedidos";
+import { cartoesDePedido, type CartaoPedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
 import { comOutras, estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
 import { deAntes, mesmaVolta, semAgente } from "../regras/volta";
-import type { Conexao, Copia, Limites, NovoDestino, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
+import type { Conexao, Copia, Limites, NovoDestino, Organizacoes, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
 /** Um agente que não começou nesse tempo depois de abrir parou num aviso. */
@@ -40,6 +41,8 @@ interface Dados {
   erroPedidos: string | null;
   /** Os líderes que o Dux traz de volta ao ligar o núcleo; `null` antes do primeiro valor. */
   volta: Volta | null;
+  /** Antes do primeiro valor, só Pessoal e todas na tela. */
+  orgs: Organizacoes;
   /** Por que a tela não conseguiu falar com o núcleo do Dux. */
   erro: string | null;
   /** Endereço → o fim da tela, de quem pode estar parado num diálogo que só ela mostra. */
@@ -84,15 +87,23 @@ export interface Dux extends Dados, AcoesDosPedidos {
   agora: number;
   /** Líderes e papéis que não começaram. */
   travados: Set<string>;
-  /** Quem espera a pessoa, sem os que ela deixou para depois. Sem conexão, só as tarefas seguradas. */
+  /** Quem espera a pessoa na organização da tela, sem os que ela deixou para depois. Sem conexão, só as tarefas seguradas. */
   itens: ItemEspera[];
+  /** Os `itens` e, depois, os `adiados`, de todas as organizações. */
+  todosItens: ItemEspera[];
+  /** Os que estariam em `itens` se a organização deles, que é a chave, estivesse na tela. */
+  esperamFora: Record<string, number>;
   /** As pastas das tarefas: ver `time`. */
   projetos: string[];
   /** As de todos os projetos que o Dux conhece, e as dos líderes: ver `times`. */
   pastas: string[];
-  /** Os vivos, com o nome que têm em Times. */
+  /** Os vivos, com o nome que têm em Times, de todas as organizações. */
   lideres: Lider[];
-  /** Os que ela deixou para depois, enquanto o pedido é o mesmo. */
+  /** Os da organização da tela. */
+  lideresDaTela: Lider[];
+  /** `null`: todas. Só a partir de um clique. O que mudou chega em `orgs`. Rejeita se não deu para salvar. */
+  escolherOrganizacao(id: string | null): Promise<void>;
+  /** Os da tela que ela deixou para depois, enquanto o pedido é o mesmo. */
   adiados: ItemEspera[];
   /** O `ctx` de `estadoTarefa`: ignora o "Responder depois". */
   ctx: ContextoTarefa;
@@ -116,11 +127,13 @@ export interface Dux extends Dados, AcoesDosPedidos {
   ultima: number | null;
   /** As entregas até esta hora, em segundos, já foram vistas. Só muda com `marcarVisto`: senão elas sumiriam sozinhas. */
   desde: number;
-  /** O `dir` das tarefas que não estavam entregues na tela quando a pessoa marcou: entregues, ainda têm de aparecer. */
+  /** Por `dir`, o `desde` de cada tarefa que estava fora da tela quando a pessoa marcou: os retornos dela continuam novos. */
+  antes: Record<string, number>;
+  /** O `dir` das tarefas que não estavam entregues quando a pessoa marcou, ou não lidas em outra organização: ainda têm de aparecer. */
   emAndamento: string[];
   /** Até onde a leitura que está na tela mostra, em segundos, e o `dir` das tarefas dela ainda não entregues ou não lidas. */
   naTela: { ate: number | null; emAndamento: string[] };
-  /** Marca até onde a tela mostra, também as não lidas. Só a partir de um clique. Rejeita se não deu para salvar, e aí nada some. */
+  /** Marca até onde a tela mostra, também as não lidas, menos as de uma organização fora dela. Só a partir de um clique. Rejeita se não deu para salvar, e aí nada some. */
   marcarVisto(): Promise<void>;
   /** O `dir` de cada entrega que a pessoa ainda não leu e a hora do retorno mais novo dela, em segundos. */
   naoLidas: Record<string, number>;
@@ -135,7 +148,7 @@ export interface Dux extends Dados, AcoesDosPedidos {
 }
 
 const NADA: Dados = {
-  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, volta: null, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, volta: null, orgs: { lista: [{ id: "pessoal", nome: "Pessoal", cor: 0 }], projetos: {}, na_tela: null }, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
 };
 
 /** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
@@ -220,6 +233,8 @@ function ligar(mudou: (dados: Dados) => void): () => void {
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
     projetos: (conhecidos: string[]) => publicar({ conhecidos }),
     volta: (volta: Volta) => mesmaVolta(dados.volta, volta) || publicar({ volta }),
+    // Uma que não existe deixaria todas as telas vazias.
+    organizacoes: (orgs: Organizacoes) => publicar({ orgs: { ...orgs, na_tela: orgs.lista.some((o) => o.id === orgs.na_tela) ? orgs.na_tela : null } }),
     pedidos(valor: (Pedidos & { erro: string | null }) | null) {
       const { lista, rascunho, erro = null } = valor ?? {};
       if (!Array.isArray(lista) || !lista.every(ePedido) || typeof rascunho?.texto !== "string" || !Array.isArray(rascunho.para)) {
@@ -303,7 +318,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [agora, setAgora] = useState(Date.now);
   const [depois, setDepois] = useState(inicial);
   // Uma hora no futuro, de um relógio que foi acertado, esconderia entregas que ninguém viu.
-  const [visto, setVisto] = useState({ ultima: ultimaVisita !== null && ultimaVisita * 1000 > Date.now() ? null : ultimaVisita, emAndamento: salvas });
+  const [visto, setVisto] = useState({ ultima: ultimaVisita !== null && ultimaVisita * 1000 > Date.now() ? null : ultimaVisita, emAndamento: salvas, antes: {} as Record<string, number> });
   const [abertura] = useState(() => Date.now() / 1000);
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const [escolhida, escolher] = useState<string | null>(null);
@@ -369,6 +384,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   }, [guardarVoltas]);
 
   const ler = useCallback((novas: Record<string, number>) => setLidas((l) => ({ ...l, ...novas })), []);
+  const escolherOrganizacao = useCallback((id: string | null) => invoke<void>("escolher_organizacao", { id }), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
   const comAgente = useRef(new Set<string>());
@@ -397,20 +413,33 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const desde = visto.ultima ?? abertura - 86_400;
     // Também as que vieram de uma visita anterior sem ser lidas: a hora delas já é de antes de `desde`.
     const naoLidas = Object.fromEntries(abertas.filter((r) => !emAndamento.includes(r.dir)).flatMap((r) => {
-      const [ultimo] = retornos([r], desde, ctx.agora), em = ultimo?.em ?? 0;
+      const [ultimo] = retornos([r], desde, ctx.agora, visto.antes), em = ultimo?.em ?? 0;
       return (ultimo?.novo || visto.emAndamento.includes(r.dir)) && !(lidas[r.dir] >= em) ? [[r.dir, em]] : [];
     }));
     // Uma tarefa segurada se responde sem o Herdr.
     const aVista = (itens: ItemEspera[]) => (dados.conexao?.ok === false ? itens.filter((i) => !i.terminal) : itens);
+    // O filtro só vem agora: com menos do que tudo, os nomes, as cores e os estados mudariam com a organização.
+    const { orgs } = dados;
+    const orgDe = new Map([...comAdiar, ...ficou].map((i) => [i, orgDoItem(i, dados.runs ?? [], all, orgs)]));
+    const daTela = (itens: ItemEspera[]) => itens.filter((i) => naTela(orgDe.get(i)!, orgs));
+    const esperam = aVista(comAdiar), paraDepois = aVista(ficou), esperamFora: Record<string, number> = {};
+    for (const i of esperam) {
+      const org = orgDe.get(i)!;
+      if (!naTela(org, orgs)) esperamFora[org] = (esperamFora[org] ?? 0) + 1;
+    }
     return {
       ...dados,
       agora,
       travados,
-      itens: aVista(comAdiar),
+      itens: daTela(esperam),
+      todosItens: [...esperam, ...paraDepois],
+      esperamFora,
       projetos,
       pastas,
       lideres,
-      adiados: aVista(ficou),
+      lideresDaTela: lideres.filter((l) => pastaNaTela(pastaDe(l.terminal), orgs)),
+      escolherOrganizacao,
+      adiados: daTela(paraDepois),
       ctx,
       responderDepois,
       trazerDeVolta,
@@ -427,7 +456,12 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       desde,
       naTela: { ate: dados.lidoEm, emAndamento: [...emAndamento, ...Object.keys(naoLidas)] },
       async marcarVisto() {
-        setVisto({ ultima: await invoke<number>("marcar_visto", { ate: dados.lidoEm, emAndamento }), emAndamento });
+        // A hora é uma só para todas as organizações: o que a pessoa não viu nas outras vai como por terminar.
+        const fora = abertas.filter((r) => !pastaNaTela(r.project || r.folder, orgs)).map((r) => r.dir);
+        const ficam = [...emAndamento, ...fora.filter((dir) => dir in naoLidas)];
+        // shortcut: só nesta sessão. Com o Dux aberto de novo, elas continuam na lista, mas sem o "Novo"; para guardar, `marcar_visto` teria de levar a hora de cada uma.
+        const antes = Object.fromEntries(fora.filter((dir) => ficam.includes(dir)).map((dir) => [dir, visto.antes[dir] ?? desde]));
+        setVisto({ ultima: await invoke<number>("marcar_visto", { ate: dados.lidoEm, emAndamento: ficam }), emAndamento: ficam, antes });
       },
       naoLidas,
       ler,
@@ -437,7 +471,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       abrirCartao,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao]);
 
   // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
   useEffect(() => {
@@ -455,20 +489,29 @@ export function useDux(): Dux {
   return dux;
 }
 
-/** Os times, na ordem da tela. Sem os terminais, toda tarefa em andamento pareceria parada, e todo líder, fechado. */
+/** Os times de todas as organizações, na ordem da tela. Sem os terminais, toda tarefa em andamento pareceria parada, e todo líder, fechado. */
+export function useTodosTimes(): Time[] | null {
+  const { runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes } = useDux();
+  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes), [runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes]);
+}
+
+/** Os da organização da tela. */
 export function useTimes(): Time[] | null {
-  const { runs, terminais, desde, ctx, emAndamento, tirados, pastas } = useDux();
-  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados, pastas), [runs, terminais, desde, ctx, emAndamento, tirados, pastas]);
+  const { orgs } = useDux(), todos = useTodosTimes();
+  return useMemo(() => todos && todos.filter((t) => pastaNaTela(t.pasta, orgs)), [todos, orgs]);
 }
 
 /**
- * Os cartões da Central. Se falta o que não deu para ler, com o que já se sabe: um pedido não some da tela.
+ * Os cartões da Central, com um líder da organização da tela entre os do pedido. Se falta o que não deu para ler, com o que já se sabe: um pedido não some da tela.
  * `lugares`: ver `cartoesDePedido`.
  */
 export function useCartoesDePedido(lugares?: Record<string, number>) {
-  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lideres, pastas } = useDux();
+  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lideres, pastas, orgs } = useDux();
   return useMemo(() => {
     const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
-    return pedidos && runs && all && cartoesDePedido(pedidos.lista, runs, all, ctx, lugares, lideres, pastas);
-  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares, lideres, pastas]);
+    if (!pedidos || !runs || !all) return null;
+    const { abertos, concluidos } = cartoesDePedido(pedidos.lista, runs, all, ctx, lugares, lideres, pastas);
+    const daTela = ({ pedido }: CartaoPedido) => pedido.destinos.some((d) => pastaNaTela(d.pastas[0], orgs));
+    return { abertos: abertos.filter(daTela), concluidos: concluidos.filter(daTela) };
+  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares, lideres, pastas, orgs]);
 }

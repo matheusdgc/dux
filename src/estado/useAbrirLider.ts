@@ -5,11 +5,12 @@ import { useArranjo } from "../blocos/Arranjo";
 import { SEM_CONEXAO } from "../blocos/comum";
 import { lideresVivos, pastaDe } from "../regras/espera";
 import { leaderStart, leaderTarget, norm, type AlvoLider } from "../regras/painel";
+import { pastaNaTela } from "../regras/organizacoes";
 import { comSemLider, semLider } from "../regras/projetos";
 import type { Time } from "../regras/times";
 import { voltando } from "../regras/volta";
 import type { Equipe, LiderAberto, NovoLider, Terminal } from "../tipos";
-import { useDux, useTimes } from "./useDux";
+import { useDux, useTodosTimes } from "./useDux";
 
 /** Um líder que a pessoa mandou abrir. */
 interface Mandado {
@@ -153,8 +154,8 @@ export function useAbrirLider(): AbrirLider {
 
 /** Os de `useTimes`, com os que estão montados e sem líder: a lista de Times e a árvore do menu. */
 export function useTimesDaTela(): Time[] | null {
-  const { terminais, tirados, pastas } = useDux();
+  const { terminais, tirados, pastas, orgs } = useDux();
   const { equipes } = useAbrirLider();
-  const times = useTimes();
-  return useMemo(() => times && comSemLider(times, semLider(equipes, terminais ?? [], tirados, pastas)), [times, equipes, terminais, tirados, pastas]);
+  const times = useTodosTimes();
+  return useMemo(() => times && comSemLider(times, semLider(equipes, terminais ?? [], tirados, pastas)).filter((t) => pastaNaTela(t.pasta, orgs)), [times, equipes, terminais, tirados, pastas, orgs]);
 }

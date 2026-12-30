@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act } from "@testing-library/react";
-import { conferidos, papeisLidos } from "./exemplos";
+import { conferidos, papeisLidos, soPessoal } from "./exemplos";
 
 type Dados = Record<string, unknown>;
 
@@ -9,7 +9,7 @@ export const conectado = { ok: true, erro: null };
 export const semTarefas = { runs: [] };
 export const semLimites = { uso: {}, pendentes: [], erro: null };
 /** O `estado_atual` de um Dux que já leu tudo e não achou nada. */
-export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites, projetos: [], volta: { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null } };
+export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites, projetos: [], volta: { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null }, organizacoes: soPessoal };
 
 /** O que as telas leem assim que aparecem: os papéis, os modelos e os times. */
 const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos(), modelos: [], conferir_modelos: conferidos([]), equipes: [] };

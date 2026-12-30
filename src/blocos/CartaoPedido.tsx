@@ -100,7 +100,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   /** O `id` de onde o cartão diz que não há conexão. */
   semConexao: string;
 }) {
-  const { itens, adiados, terminais, ctx, agora, conexao, todosRuns, ausentes, tentarEnvio } = useDux();
+  const { todosItens, terminais, ctx, agora, conexao, todosRuns, ausentes, tentarEnvio } = useDux();
   const { abrirBloco } = useArranjo();
   const irAosPedidos = useIrAosPedidos();
   const [erro, setErro] = useState<string>();
@@ -131,9 +131,8 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   const daTarefa = estado !== "Esperando você" && delas.some((r) => situacaoDaTarefa(r, terminais ?? [], ctx).motivo === motivo);
   const dito = estado === "Não enviado" || daTarefa ? undefined : motivo;
 
-  const todos = [...itens, ...adiados];
-  const espera = (estado === "Esperando você" ? esperaDaParte(parte, todos, terminais ?? []) : undefined)
-    ?? (recusadas.length ? todos.find((i) => lider && i.terminal?.address === lider.address) : undefined);
+  const espera = (estado === "Esperando você" ? esperaDaParte(parte, todosItens, terminais ?? []) : undefined)
+    ?? (recusadas.length ? todosItens.find((i) => lider && i.terminal?.address === lider.address) : undefined);
   const verPedido = espera && <Botao nome="Ver o que ele espera" de={de} aoClicar={() => irAosPedidos(espera.chave)} />;
 
   function tentar(n: number) {

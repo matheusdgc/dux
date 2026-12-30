@@ -1,6 +1,7 @@
 /** Quem fica em cada faixa do Mapa, e em que estado. */
-import type { Papel, PapeisDoTime, PapeisLidos, PapelDoTime, Pendente, Run, Terminal } from "../tipos";
+import type { Organizacoes, Papel, PapeisDoTime, PapeisLidos, PapelDoTime, Pendente, Run, Terminal } from "../tipos";
 import { lideresVivos, nomeDaTarefa, pastaDe, semEscolha, type ItemEspera } from "./espera";
+import { naTela, orgDoItem, pastaNaTela } from "./organizacoes";
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
 import { dentro, estadoCartao, estadoLider, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
@@ -51,6 +52,8 @@ type SemTime = Linha & { papel?: string };
 interface Dados {
   times: Time[]; runs: Run[]; terminais: Terminal[]; ctx: ContextoTarefa; itens: ItemEspera[];
   lideres: { terminal: Terminal; nome: string }[]; papeis: PapeisLidos | null;
+  /** Só o que é da que está na tela. O resto vem inteiro mesmo assim: sem ele, quem é de outra pareceria não ter time. */
+  orgs?: Organizacoes;
 }
 
 /** Da mais urgente à menos. */
@@ -159,6 +162,9 @@ const segura = (p: Pendente, run: Run, role: string) => ["", ...knownAgents().ma
 const nomeDoPapel = (role: string) => knownRoles()[role] ?? role;
 const pedidoEm = (itens: ItemEspera[], chave?: string) => itens.find((i) => i.chave === chave)?.chave;
 
+/** Se um sem equipe é da organização que está na tela. */
+const daTela = (quem: Pick<ItemEspera, "terminal" | "pendente">, { runs, terminais, orgs }: Dados) => !orgs || naTela(orgDoItem(quem, runs, terminais, orgs), orgs);
+
 /** Cada papel ou avulso que trabalha ou espera a pessoa, na equipe dele. Devolve os sem equipe, e os terminais que têm o nome de uma tarefa de cada cartão sem ser dela. */
 function colocarTerminais(equipes: Equipe[], { runs, terminais, ctx, itens, papeis }: Dados): { semTime: SemTime[]; deFora: Map<Cartao, Set<Terminal>> } {
   const semTime: SemTime[] = [], deFora = new Map<Cartao, Set<Terminal>>(), partes = partesDe(equipes);
@@ -192,7 +198,8 @@ function colocarTerminais(equipes: Equipe[], { runs, terminais, ctx, itens, pape
 }
 
 /** O mesmo para as tarefas que esperam a escolha de um modelo. */
-function colocarSeguradas(equipes: Equipe[], { ctx, itens }: Dados): SemTime[] {
+function colocarSeguradas(equipes: Equipe[], d: Dados): SemTime[] {
+  const { ctx, itens } = d;
   const semTime: SemTime[] = [], partes = partesDe(equipes);
   for (const p of ctx.pendentes.filter(semEscolha)) {
     const linha: Omit<Linha, "texto"> = { estado: "esperando você", pedido: pedidoEm(itens, `modelo:${p.terminal}`) };
@@ -200,7 +207,7 @@ function colocarSeguradas(equipes: Equipe[], { ctx, itens }: Dados): SemTime[] {
     // O nome pode vir sem o agente, que `roleName` exige.
     const papel = roleName(p.terminal) ?? roleName(`${p.terminal}-claude`);
     if (dona) dona.cartao.equipe.linhas.push({ role: dona.papel.role, cartao: dona.cartao, linha: { ...linha, ...dona.cartao.daTarefa } });
-    else semTime.push({ ...linha, texto: papel?.run ?? p.terminal, papel: papel ? nomeDoPapel(papel.role) : undefined });
+    else if (daTela({ pendente: p }, d)) semTime.push({ ...linha, texto: papel?.run ?? p.terminal, papel: papel ? nomeDoPapel(papel.role) : undefined });
   }
   return semTime;
 }
@@ -266,16 +273,19 @@ function resumir(todos: { estado: EstadoNoMapa }[], lido: PapeisDoTime | undefin
 }
 
 export function mapa(d: Dados): Mapa {
-  const { terminais, ctx, itens, papeis } = d;
+  const { terminais, ctx, itens, papeis, orgs } = d;
   const equipes = equipesDe(d.times, d.lideres);
-  const { semTime, deFora } = colocarTerminais(equipes, d);
+  const { semTime: semEquipe, deFora } = colocarTerminais(equipes, d);
+  const semTime = semEquipe.filter(({ terminal }) => daTela({ terminal }, d));
   semTime.push(...colocarSeguradas(equipes, d));
   // Antes de `colocarOutros`: num time de líder fechado, uma falha ou uma espera não bastam.
   const visiveis = equipes.filter((e) => e.lider || e.linhas.length);
 
   const abriu = (e: Equipe) => e.lider?.created_ms ?? Infinity;
   visiveis.sort((a, b) => alfabetica(a.nome, b.nome) || abriu(a) - abriu(b) || alfabetica(a.chave, b.chave));
-  const faixas = visiveis.map((e): Faixa => {
+  // Também a do líder que está numa pasta e comanda o time de outra.
+  const mostra = (e: Equipe) => !orgs || e.pastas.some((pasta) => pastaNaTela(pasta, orgs));
+  const faixas = visiveis.filter(mostra).map((e): Faixa => {
     colocarOutros(e, deFora, terminais, ctx);
     const { chave, nome, lider } = e, avulsos = ordenar(e.avulsos);
     const lido = papeis?.times.find((t) => t.pasta === e.pedido.pasta && t.tipo === e.pedido.tipo);
@@ -291,7 +301,7 @@ export function mapa(d: Dados): Mapa {
       erro: lido?.erro ?? undefined,
     };
   });
-  return { faixas, semTime: ordenar(semTime), fechados: equipes.length - visiveis.length };
+  return { faixas, semTime: ordenar(semTime), fechados: equipes.filter(mostra).length - faixas.length };
 }
 
 /** O que pedir ao `papeis_dos_times`: um por faixa, e o `cwd` de cada papel vivo. */

@@ -74,6 +74,6 @@ export function retorno(papel: Papel, desde: number, agora: number): Retorno | u
   return { papel, texto: resumir(linhas), em, novo: em !== undefined && em > desde, atual: papel.fresh };
 }
 
-/** Do mais novo ao mais velho; os sem hora no fim. */
-export const retornos = (runs: Run[], desde: number, agora: number): Retorno[] =>
-  runs.flatMap((r) => r.roles).flatMap((x) => retorno(x, desde, agora) ?? []).sort((a, b) => (b.em ?? 0) - (a.em ?? 0));
+/** Do mais novo ao mais velho; os sem hora no fim. `antes`: por `dir`, o `desde` das tarefas que têm outro. */
+export const retornos = (runs: Run[], desde: number, agora: number, antes: Record<string, number> = {}): Retorno[] =>
+  runs.flatMap((r) => r.roles.flatMap((x) => retorno(x, antes[r.dir] ?? desde, agora) ?? [])).sort((a, b) => (b.em ?? 0) - (a.em ?? 0));

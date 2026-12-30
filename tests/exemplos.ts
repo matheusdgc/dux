@@ -1,4 +1,4 @@
-import type { Conferidos, Destino, Envio, Mensagem, Papel, PapeisDoTime, PapeisLidos, PedidoDaCentral, Pendente, Rodada, Run, Terminal } from "../src/tipos";
+import type { Conferidos, Destino, Envio, Mensagem, Organizacoes, Papel, PapeisDoTime, PapeisLidos, PedidoDaCentral, Pendente, Rodada, Run, Terminal } from "../src/tipos";
 import { ROLE } from "../src/regras/painel";
 
 export const terminal = (t: Partial<Terminal> = {}): Terminal => ({
@@ -58,4 +58,12 @@ export const usoDe = (nome: string, rotulo: string, usado?: number, volta: numbe
 /** Estes modelos, prontos para abrir. */
 export const conferidos = (templates: string[], c: Partial<Conferidos> = {}): Conferidos => ({
   continuar: {}, reservas: {}, ...c, modelos: { ...Object.fromEntries(templates.map((t) => [t, { existe: true, login: true }])), ...c.modelos },
+});
+
+/** O de quem nunca criou uma organização. */
+export const soPessoal: Organizacoes = { lista: [{ id: "pessoal", nome: "Pessoal", cor: 0 }], projetos: {}, na_tela: null };
+
+/** A padaria é de Empresa; o resto, de Pessoal. */
+export const duasOrganizacoes = (na_tela: string | null = null, projetos: Record<string, string> = { "c:/projetos/padaria": "empresa" }): Organizacoes => ({
+  lista: [...soPessoal.lista, { id: "empresa", nome: "Empresa", cor: 1 }], projetos, na_tela,
 });
