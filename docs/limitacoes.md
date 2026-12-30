@@ -75,6 +75,8 @@
 ## No motor do Dux, ainda em construção
 
 - Com o computador muito ocupado, o fim da resposta de um agente pode chegar depois do aviso de que ele terminou.
+- Em `hc run`, o Git troca o que parece caminho do Linux antes de o programa receber: `/resume` chega como `C:/Program Files/Git/resume`. Acontece também com `rota=/api/login`, `--add-dir=/tmp/x`, `a/b:/c`, `"/x"`, `@/x` e um texto que começa com `(/api/x)`. Uma frase com `/api/login` no meio, um endereço da web e um texto de várias linhas chegam iguais.
+- Um programa aberto por um agente que pede ao Windows para sair do grupo de processos dele (`CREATE_BREAKAWAY_FROM_JOB`) recebe "Acesso negado".
 
 ## No resto do app
 

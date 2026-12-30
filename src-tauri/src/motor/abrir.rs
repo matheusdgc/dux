@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::comando::{Recusa, pedir, vivo};
+use super::comando::{Recusa, ligar, pedir_por, vivo};
 use super::ficha::{self, Ficha};
 use super::segurador::{self, Pedido};
 use super::sistema;
@@ -62,8 +62,15 @@ pub fn abrir(o: Opcoes, programa: &[String]) -> Result<Ficha, Recusa> {
     // fora dele.
     if let Some(d) = daqui
         && !sistema::fora_do_grupo().unwrap_or(true)
-        && let Ok(r) = pedir(&d, &json!({"op": "abrir", "pedido": pedido}))
+        // Se nem deu para ligar, nada foi pedido, e o terminal abre daqui.
+        && let Ok(canal) = ligar(&d)
     {
+        // Daqui em diante ele pode ter aberto, mesmo sem responder: abrir outro poria dois no mesmo trabalho.
+        let feito = pedir_por(canal, &json!({"op": "abrir", "pedido": pedido}));
+        let (r, _) = feito.map_err(|_| {
+            let perdida = "A resposta se perdeu, e o agente pode ter aberto. Confira com hc ls antes de tentar de novo.";
+            ("internal".to_owned(), perdida.to_owned())
+        })?;
         return ficha_ou_recusa(r);
     }
     segurador::abrir(pedido).map_err(|e| segurador::recusa(&e))
@@ -78,9 +85,10 @@ fn ficha_ou_recusa(r: Value) -> Result<Ficha, Recusa> {
 }
 
 /// Pela linha de comando, o `sh` do Git corta calado um argumento depois de 8 mil letras. Por uma variável, não.
-/// shortcut: um argumento que começa com `/` chega como `C:/...` a um programa do Windows, porque o Git o toma por
-/// caminho, como em qualquer `sh -c`; desligar isso valeria também para os comandos do agente. Rever se um modelo da
-/// etapa dos modelos precisar mandar um texto assim direto.
+/// shortcut: o que parece caminho do Linux chega trocado a um programa do Windows, como em qualquer `sh -c` do Git:
+/// `/resume`, `rota=/api/login`, `--add-dir=/tmp/x`, `a/b:/c`, `(/api/x) texto`, `"/x"`, `@/x`. Uma frase com `/api` no
+/// meio, um endereço da web e um texto de várias linhas chegam iguais. Desligar a troca valeria também para os comandos
+/// do agente. Rever se um modelo da etapa dos modelos precisar mandar um texto assim direto.
 fn roteiro(programa: &[String]) -> String {
     let mut r = format!("unset {ABRIR}; exec");
     for a in programa {

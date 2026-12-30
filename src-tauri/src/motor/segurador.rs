@@ -172,7 +172,7 @@ pub fn abrir(mut pedido: Pedido) -> io::Result<Ficha> {
         &serde_json::to_vec(&pedido)?,
     )?;
     let (avisar, saiu) = channel();
-    thread::spawn(move || avisar.send(sistema::esperar_fim(processo)));
+    thread::spawn(move || avisar.send(sistema::esperar(&processo)));
     loop {
         let fim = saiu.recv_timeout(Duration::from_millis(10));
         if let Some(f) = ficha::ler(&pedido.address)
@@ -183,8 +183,8 @@ pub fn abrir(mut pedido: Pedido) -> io::Result<Ficha> {
         match fim {
             Err(RecvTimeoutError::Timeout) => {}
             // O segurador que não abre sai com o número do erro do Windows.
-            Ok(Some(codigo)) => return Err(io::Error::from_raw_os_error(codigo as i32)),
-            _ => return Err(io::Error::other("o terminal não abriu")),
+            Ok(codigo) => return Err(io::Error::from_raw_os_error(codigo as i32)),
+            Err(e) => return Err(io::Error::other(e)),
         }
     }
 }

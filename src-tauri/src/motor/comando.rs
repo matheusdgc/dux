@@ -148,11 +148,14 @@ fn acabou(e: &io::Error) -> bool {
 }
 
 pub fn pedir(address: &str, pedido: &Value) -> io::Result<Value> {
-    pedir_por(address, pedido).map(|(resposta, _)| resposta)
+    pedir_por(ligar(address)?, pedido).map(|(resposta, _)| resposta)
 }
 
-fn pedir_por(address: &str, pedido: &Value) -> io::Result<(Value, File)> {
-    let mut canal = Canal::ligar(&ficha::canal(&ficha::raiz(), address)?, PRAZO)?;
+pub fn ligar(address: &str) -> io::Result<File> {
+    Canal::ligar(&ficha::canal(&ficha::raiz(), address)?, PRAZO)
+}
+
+pub fn pedir_por(mut canal: File, pedido: &Value) -> io::Result<(Value, File)> {
     canal.write_all(&codificar(&Quadro {
         canal: 0,
         tipo: Tipo::Data,
@@ -244,7 +247,8 @@ fn esperar(f: &Ficha, prazo: u64) -> Result<(Value, i32), Recusa> {
 
 /// Só volta com o terminal terminado e o nome livre: os scripts abrem outro igual logo depois.
 fn encerrar(f: &Ficha) -> Result<Value, Recusa> {
-    match pedir_por(&f.address, &json!({"op": "encerrar"})) {
+    let feito = ligar(&f.address).and_then(|c| pedir_por(c, &json!({"op": "encerrar"})));
+    match feito {
         // O canal fecha quando o segurador sai, o que pode aparecer como erro.
         Ok((_, mut canal)) => drop(io::copy(&mut canal, &mut io::sink())),
         Err(e) if acabou(&e) => {}

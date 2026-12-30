@@ -299,7 +299,8 @@ fn criar_processo(
 /// Abre um processo que segue vivo quando quem o abriu termina, e entrega `entrada` a ele. Quem chama deve sair logo:
 /// encerrar uma árvore de processos alcança os filhos de quem ainda vive.
 /// `args` são palavras simples: aparecem na lista de processos e não levam nada da pessoa.
-pub fn soltar(exe: &Path, args: &[&str], entrada: &[u8]) -> io::Result<u32> {
+/// Devolve o processo, e não o número: por um número não se acha quem já terminou.
+pub fn soltar(exe: &Path, args: &[&str], entrada: &[u8]) -> io::Result<OwnedHandle> {
     let (cano, mut nosso) = io::pipe()?;
     // SAFETY: `cano` está aberto e é nosso.
     conferir(unsafe {
@@ -321,14 +322,14 @@ pub fn soltar(exe: &Path, args: &[&str], entrada: &[u8]) -> io::Result<u32> {
             Herda::Entrada(&cano),
         )
     };
-    let (_processo, numero) = match criar(CREATE_BREAKAWAY_FROM_JOB) {
+    let (processo, _) = match criar(CREATE_BREAKAWAY_FROM_JOB) {
         // O grupo não deixa sair. Abre assim mesmo, e o novo processo diz isso em `fora_do_grupo`.
         Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => criar(0),
         r => r,
     }?;
     drop(cano);
     nosso.write_all(entrada)?;
-    Ok(numero)
+    Ok(processo)
 }
 
 /// Quem lê a saída deste programa ainda está lá. Um pedaço vazio não chega a quem lê, e o Windows recusa se não há mais
@@ -347,24 +348,8 @@ pub fn fora_do_grupo() -> io::Result<bool> {
     Ok(em_grupo == 0)
 }
 
-/// Espera um processo que não é nosso terminar e diz o código dele. Nada se ele já não existe.
-pub fn esperar_fim(processo: u32) -> Option<u32> {
-    // SAFETY: a chamada só lê números.
-    let h = unsafe {
-        OpenProcess(
-            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-            0,
-            processo,
-        )
-    };
-    if h.is_null() {
-        return None;
-    }
-    // SAFETY: OpenProcess acabou de entregar, e só este dono fecha.
-    Some(esperar(&unsafe { OwnedHandle::from_raw_handle(h) }))
-}
-
-fn esperar(processo: &OwnedHandle) -> u32 {
+/// Espera o processo terminar e diz o código dele.
+pub fn esperar(processo: &OwnedHandle) -> u32 {
     let mut codigo = 0;
     // SAFETY: `processo` está aberto durante as duas chamadas, e `codigo` recebe o resultado.
     unsafe {

@@ -2,12 +2,13 @@
 #![cfg(windows)]
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::Barrier;
 use std::sync::mpsc::channel;
 use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 mod motor;
 
 use motor::ficha::{Estado, Ficha};
-use motor::sistema::{self, prova};
+use motor::sistema::{self, Canal, prova};
 use motor::{BancaMotor, PRAZO, ate, git, recusa, resposta};
 
 fn agente(b: &BancaMotor) -> String {
@@ -79,6 +80,8 @@ fn o_hc_de_dentro_e_o_nosso() {
         "command -v hc > por-sh\n\
          bash -lc 'command -v hc' > por-bash\n\
          python dentro.py\n\
+         \"$SYSTEMROOT/System32/WindowsPowerShell/v1.0/powershell.exe\" -NoProfile -Command \
+         \"[IO.File]::WriteAllText('por-powershell', (Get-Command hc).Source)\"\n\
          echo > pronto\n",
     );
     fs::write(
@@ -99,6 +102,8 @@ fn o_hc_de_dentro_e_o_nosso() {
         ("HC_SESSION", "do-outro"),
         ("hc_socket", "do-outro"),
         ("SEGREDO", "meu"),
+        // Todo Windows tem, e sem ela o PowerShell não acha programa nenhum.
+        ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
     ]);
     let f = resposta(&hc.output().unwrap());
     deixou(&b, "pronto");
@@ -118,10 +123,12 @@ fn o_hc_de_dentro_e_o_nosso() {
         );
     }
     let v: Value = serde_json::from_str(&deixou(&b, "por-python")).unwrap();
-    assert_eq!(
-        v[0].as_str().unwrap().to_lowercase(),
-        b.hc_exe().to_str().unwrap().to_lowercase()
-    );
+    for achado in [v[0].as_str().unwrap(), &deixou(&b, "por-powershell")] {
+        assert_eq!(
+            achado.to_lowercase(),
+            b.hc_exe().to_str().unwrap().to_lowercase()
+        );
+    }
     assert_eq!(v[1]["address"], f["address"]);
     assert_eq!(v[1]["name"], "dentro");
     let ambiente = v[2].as_object().unwrap();
@@ -320,30 +327,34 @@ fn filho_cai_com_o_pai_que_caiu() {
     b.ate_terminar(&filho);
 }
 
+/// Chama o `hc` como a ferramenta de terminal de um agente: um processo dele, num grupo que acaba com ela.
+fn numa_ferramenta(b: &BancaMotor, hc: &Command) -> (Output, prova::Grupo) {
+    let mut preso = Command::new(git().join("bin/sh.exe"))
+        .env_clear()
+        .envs(hc.get_envs().filter_map(|(n, v)| Some((n, v?))))
+        .current_dir(b.casa())
+        .args(["-c", "read x; \"$0\" \"$@\""])
+        .arg(hc.get_program())
+        .args(hc.get_args())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let grupo = prova::Grupo::prender(&preso, false).unwrap();
+    preso.stdin.take().unwrap().write_all(b"\n").unwrap();
+    (preso.wait_with_output().unwrap(), grupo)
+}
+
 #[test]
 fn grupo_que_nao_deixa_sair() {
     let b = BancaMotor::nova();
     let pai = mandado(&b, "pai");
-    // Como a ferramenta de terminal de um agente: um processo dele, num grupo que acaba com ela.
-    let mut hc = b.hc(&[]);
-    let mut ferramenta = Command::new(git().join("bin/sh.exe"));
-    ferramenta
-        .env_clear()
-        .envs(hc.get_envs().filter_map(|(n, v)| Some((n, v?))))
-        .env("HC_TERMINAL_ID", &pai.address)
+    let mut hc = b.hc(&["run", "--name", "filho", &agente(&b)]);
+    hc.env("HC_TERMINAL_ID", &pai.address)
         // Só a ferramenta sabe dele: o filho abre com o ambiente de quem pediu, e não com o do pai.
-        .env("AGENTE_ARGUMENTOS", b.casa().join("argumentos.json"))
-        .current_dir(b.casa())
-        .args(["-c", "read x; \"$0\" run --name filho \"$1\""])
-        .args([b.hc_exe().as_os_str(), agente(&b).as_ref()])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    hc.args(["ls"]);
-    let mut preso = ferramenta.spawn().unwrap();
-    let grupo = prova::Grupo::prender(&preso, false).unwrap();
-    preso.stdin.take().unwrap().write_all(b"\n").unwrap();
-    let saida = preso.wait_with_output().unwrap();
+        .env("AGENTE_ARGUMENTOS", b.casa().join("argumentos.json"));
+    let (saida, grupo) = numa_ferramenta(&b, &hc);
     let r = resposta(&saida);
     assert_eq!(r["name"], "filho");
     let filho = b.ficha(r["address"].as_str().unwrap());
@@ -365,6 +376,45 @@ fn grupo_que_nao_deixa_sair() {
     let mut hc = b.hc(&["run", "--name", "filho", &agente(&b)]);
     let saida = hc.env("HC_TERMINAL_ID", "d1").output().unwrap();
     assert_eq!(recusa(&saida).0, "name_taken");
+}
+
+#[test]
+fn um_pedido_perdido_nao_abre_dois() {
+    let b = BancaMotor::nova();
+    let pai = mandado(&b, "pai");
+    motor::matar(pai.processo);
+    // No lugar do segurador do pai, um que aceita o pedido e cai antes de responder.
+    let mut canal = ate("o canal livre", || {
+        Canal::criar(&b.canal(&pai.address)).ok()
+    });
+    let mut hc = b.hc(&["run", &agente(&b)]);
+    hc.env("HC_TERMINAL_ID", &pai.address);
+    let _canal = thread::scope(|s| {
+        let segurador = s.spawn(move || {
+            let mut quem = canal.aceitar().unwrap();
+            assert!(quem.read(&mut [0; 4096]).unwrap() > 0);
+            canal
+        });
+        let (saida, _grupo) = numa_ferramenta(&b, &hc);
+        assert_eq!(recusa(&saida).0, "internal");
+        segurador.join().unwrap()
+    });
+    // Ele pode ter aberto: quem chamou é que confere.
+    assert_eq!(b.fichas().len(), 1);
+
+    // A que nem deu para ligar, nada foi pedido: o `hc` abre ele mesmo.
+    let _vaga = Canal::ligar(&b.canal(&pai.address), PRAZO).unwrap();
+    let (saida, _grupo) = numa_ferramenta(&b, &hc);
+    resposta(&saida);
+    assert_eq!(b.fichas().len(), 2);
+}
+
+#[test]
+fn quem_ja_saiu_ainda_diz_o_codigo() {
+    let cmd = std::env::var_os("ComSpec").unwrap();
+    let processo = sistema::soltar(Path::new(&cmd), &["/c", "exit", "183"], b"").unwrap();
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(sistema::esperar(&processo), 183);
 }
 
 /// O trecho do `state_of` do `herdr-delegate`, igual.
@@ -668,7 +718,7 @@ fn eventos() {
     b.hc_json(&["kill", "novo"]);
     assert_eq!(ate_dizer("state", "finished")["address"], *novo.address);
     // Sem mudança, silêncio.
-    let calado = linhas.recv_timeout(std::time::Duration::from_secs(1));
+    let calado = linhas.recv_timeout(Duration::from_secs(1));
     assert!(calado.is_err(), "{calado:?}");
 
     // Quem para de ler solta o comando, mesmo que nada mude.
