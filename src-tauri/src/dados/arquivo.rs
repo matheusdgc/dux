@@ -6,7 +6,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::thread::sleep;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -23,6 +24,11 @@ const ABERTO: &str =
 const DEMOROU: &str = "O disco não respondeu. Confira a lista antes de tentar de novo.";
 /// Entre o líder chamar um papel e o terminal dele abrir, em segundos.
 const RECENTE: f64 = 60.0;
+/// Chamado há mais que isto e sem terminal, o papel foi largado. Em segundos.
+const LARGADO: f64 = 12.0 * 3600.0;
+/// Quanto insistir num arquivo aberto: 1 s ao todo. Os testes não esperam.
+const TENTATIVAS: u32 = 20;
+const PAUSA: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 50 });
 
 /// Um movimento por vez: entre conferir e mover, nenhum outro passa.
 static VEZ: Mutex<()> = Mutex::const_new(());
@@ -61,18 +67,19 @@ pub fn conhecidas(
 
 /// Por que não arquivar este run agora. Na dúvida, há um motivo.
 pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
-    let mut papeis = BTreeMap::new();
-    let mut chamado = false;
-    let desde = UNIX_EPOCH + Duration::from_secs_f64((s.agora - RECENTE).max(0.0));
+    let dir = Path::new(run["dir"].as_str().unwrap_or_default());
+    let gravado = |nome: &str| fs::metadata(dir.join(nome)).and_then(|m| m.modified()).ok();
+    let ha = |segundos: f64| UNIX_EPOCH + Duration::from_secs_f64((s.agora - segundos).max(0.0));
+    // De cada papel, o nome na tela e quando ele foi chamado.
+    let mut papeis: BTreeMap<String, (String, Option<SystemTime>)> = BTreeMap::new();
     // Os do disco também: um papel pode ter sido chamado depois da última leitura.
-    match fs::read_dir(run["dir"].as_str().unwrap_or_default()) {
+    match fs::read_dir(dir) {
         Ok(arquivos) => {
             for arquivo in arquivos.flatten() {
                 let nome = arquivo.file_name().to_string_lossy().into_owned();
                 if let Some(papel) = nome.strip_suffix(".task.md") {
-                    papeis.insert(papel.to_owned(), papel.to_owned());
-                    let gravado = fs::metadata(arquivo.path()).and_then(|m| m.modified());
-                    chamado |= gravado.map_or(true, |g| g > desde);
+                    let chamado = gravado(&nome).unwrap_or(ha(0.0));
+                    papeis.insert(papel.to_owned(), (papel.to_owned(), Some(chamado)));
                 }
             }
         }
@@ -83,9 +90,14 @@ pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
     for papel in run["roles"].as_array().into_iter().flatten() {
         if let Some(role) = papel["role"].as_str() {
             let rotulo = papel["label"].as_str().unwrap_or(role);
-            papeis.insert(role.to_owned(), rotulo.to_owned());
+            papeis.entry(role.to_owned()).or_default().0 = rotulo.to_owned();
         }
     }
+    // Como o `fresh` do `herdr-runs`: a entrega mais velha que a tarefa é da rodada anterior.
+    let entregou = |papel: &str, chamado: &Option<SystemTime>| {
+        let entrega = gravado(&format!("{papel}.md"));
+        entrega.is_some() && entrega >= *chamado
+    };
 
     // `<run>-<papel>` ou `<run>-<papel>-<agente>`, e o agente pode ter hífen.
     let comeco = format!("{}-", run["run"].as_str().unwrap_or_default()).to_lowercase();
@@ -95,25 +107,47 @@ pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
             let agente = resto.strip_prefix(papel);
             agente.is_some_and(|a| a.is_empty() || a.starts_with('-'))
         };
-        let (_, rotulo) = papeis.iter().find(|(papel, _)| e_dele(papel))?;
-        Some(rotulo)
+        papeis.iter().find(|(papel, _)| e_dele(papel))
     };
-    for t in s.terminais.iter().filter(|t| t.state == "live") {
-        let Some(papel) = t.name.as_deref().and_then(papel_de) else {
+    let vivos = || s.terminais.iter().filter(|t| t.state == "live");
+    for t in vivos() {
+        let Some((papel, (rotulo, chamado))) = t.name.as_deref().and_then(papel_de) else {
             continue;
         };
-        match t.status.as_deref() {
-            Some("idle" | "done") => {}
-            _ if de_outro_projeto(t, run, s.runs) => {}
-            Some("blocked" | "error") => return Some(format!("{papel} espera você nela.")),
-            _ => return Some(format!("{papel} está trabalhando nela.")),
-        }
+        let motivo = match t.status.as_deref() {
+            // Sem estado: o núcleo reiniciou, e não sabe o de quem já estava aberto.
+            Some("idle" | "done") | None if entregou(papel, chamado) => continue,
+            _ if de_outro_projeto(t, run, s.runs) => continue,
+            // Pode estar abrindo, ou ter perguntado em texto: ainda vai escrever na pasta.
+            Some("idle" | "done") => "parou sem entregar. Feche o terminal dele para arquivar.",
+            Some("blocked" | "error") => "espera você nela.",
+            _ => "está trabalhando nela.",
+        };
+        return Some(format!("{rotulo} {motivo}"));
     }
     let mut seguradas = s.pendentes.iter().filter_map(|p| p["terminal"].as_str());
-    if let Some(papel) = seguradas.find_map(papel_de) {
-        return Some(format!("{papel} espera um modelo nela."));
+    if let Some((_, (rotulo, _))) = seguradas.find_map(papel_de) {
+        return Some(format!("{rotulo} espera um modelo nela."));
     }
-    chamado.then(|| "Um papel acabou de ser chamado. Espere um minuto.".into())
+
+    // Entre dois terminais, só os arquivos dizem que o papel ainda vai trabalhar: o líder vivo espera por ele, e o
+    // `herdr-role` grava o `.falhou` quando desiste.
+    let lider = fs::read(dir.join("cto.json")).unwrap_or_default();
+    let lider: Value = serde_json::from_slice(&lider).unwrap_or_default();
+    let nome = lider["name"].as_str().filter(|n| !n.is_empty());
+    // Depois de reiniciar o núcleo, o endereço pode ser de outro terminal.
+    let mesmo_nome = |t: &Terminal| nome.is_none() || t.name.is_none() || nome == t.name.as_deref();
+    if vivos().any(|t| lider["address"] == t.address && mesmo_nome(t)) {
+        let largado = Some(ha(LARGADO));
+        for (papel, (rotulo, chamado)) in &papeis {
+            let desistiu = gravado(&format!("{papel}.falhou")) > *chamado;
+            if *chamado > largado && !desistiu && !entregou(papel, chamado) {
+                return Some(format!("{rotulo} foi chamado e ainda não entregou."));
+            }
+        }
+    }
+    let recente = papeis.values().any(|(_, c)| *c > Some(ha(RECENTE)));
+    recente.then(|| "Um papel acabou de ser chamado. Espere um minuto.".into())
 }
 
 /// Se o terminal com certeza é da tarefa de mesmo nome em outro projeto: roda na pasta dela, e fora das deste run.
@@ -136,38 +170,80 @@ fn de_outro_projeto(t: &Terminal, run: &Value, runs: &[Value]) -> bool {
     !roda_em(run) && runs.iter().any(|r| outra(r) && roda_em(r))
 }
 
+/// Nada mudou de lugar, menos as que `ficaram`: foram, e não deu para trazer de volta.
+#[derive(Debug, PartialEq)]
+pub struct Falha {
+    pub motivo: String,
+    pub ficaram: Vec<PathBuf>,
+}
+
+impl From<&str> for Falha {
+    fn from(motivo: &str) -> Self {
+        Self {
+            motivo: motivo.into(),
+            ficaram: vec![],
+        }
+    }
+}
+
 /// Leva cada tarefa para o `_arquivo` ao lado dela. Devolve os lugares novos, na mesma ordem; com erro, as que já
-/// foram voltam. Quem chama já conferiu `conhecidas` e `quem_trabalha`.
-pub fn arquivar(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    mover_todas(dirs, true, renomear)
+/// foram voltam. Quem chama já conferiu `conhecidas` e `quem_trabalha`; `conferir` olha de novo quem trabalha, antes
+/// de cada nova tentativa.
+pub fn arquivar(
+    dirs: &[PathBuf],
+    conferir: impl Fn(&Path) -> Result<(), String>,
+) -> Result<Vec<PathBuf>, Falha> {
+    mover_todas(dirs, true, renomear, conferir)
 }
 
 /// O caminho de volta do `arquivar`, com as mesmas regras.
-pub fn restaurar(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    mover_todas(dirs, false, renomear)
+pub fn restaurar(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, Falha> {
+    mover_todas(dirs, false, renomear, |_| Ok(()))
 }
 
 fn mover_todas(
     dirs: &[PathBuf],
     arquivar: bool,
     renomear: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> Result<Vec<PathBuf>, String> {
+    conferir: impl Fn(&Path) -> Result<(), String>,
+) -> Result<Vec<PathBuf>, Falha> {
     let destinos = dirs.iter().map(|d| destino(d, arquivar).ok_or(FORA));
     let destinos = destinos.collect::<Result<Vec<_>, _>>()?;
     for (i, (de, para)) in dirs.iter().zip(&destinos).enumerate() {
-        let Err(mut erro) = mover(de, para, arquivar, &renomear) else {
+        let Err(motivo) = mover(de, para, arquivar, &renomear, &conferir) else {
             continue;
         };
+        let mut falha = Falha {
+            motivo,
+            ficaram: vec![],
+        };
         for (de, foi) in dirs.iter().zip(&destinos).take(i).rev() {
-            if renomear(foi, de).is_err() {
+            if !matches!(insistir(|| renomear(foi, de), || Ok(())), Ok(Ok(()))) {
                 let nome = de.file_name().unwrap_or_default().display();
                 let onde = foi.display();
-                erro += &format!(" A tarefa {nome} não voltou ao lugar e está em {onde}.");
+                falha.motivo += &format!(" A tarefa {nome} não voltou ao lugar e está em {onde}.");
+                falha.ficaram.push(foi.clone());
             }
         }
-        return Err(erro);
+        return Err(falha);
     }
     Ok(destinos)
+}
+
+/// Tenta de novo enquanto um arquivo estiver aberto: um antivírus, ou o próprio líder, o segura só por um instante.
+/// Quem o segurava pode ter chamado alguém, e por isso `conferir` vem antes de cada nova tentativa.
+fn insistir(
+    mudar: impl Fn() -> io::Result<()>,
+    conferir: impl Fn() -> Result<(), String>,
+) -> Result<io::Result<()>, String> {
+    for _ in 0..TENTATIVAS {
+        match mudar() {
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => sleep(PAUSA),
+            fim => return Ok(fim),
+        }
+        conferir()?;
+    }
+    Ok(mudar())
 }
 
 /// `None` se `dir` não é `.herdr/runs/<run>`, ou `.herdr/runs/_arquivo/<run>` ao restaurar.
@@ -194,6 +270,7 @@ fn mover(
     para: &Path,
     arquivar: bool,
     renomear: impl Fn(&Path, &Path) -> io::Result<()>,
+    conferir: impl Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     // Um atalho não conta como pasta: o que há nele fica em outro lugar.
     let e_pasta = |p: &Path| fs::symlink_metadata(p).map(|m| m.is_dir());
@@ -221,7 +298,7 @@ fn mover(
     if !e_pasta(arquivo).map_err(explicar)? {
         return Err(FORA.into());
     }
-    renomear(de, para).map_err(explicar)
+    insistir(|| renomear(de, para), || conferir(de))?.map_err(explicar)
 }
 
 fn falhou(e: io::Error) -> String {
@@ -274,10 +351,21 @@ mod tests {
         gravar(dir.join("back.task.md"), format!("Faça o {nome}.\n"));
         gravar(dir.join("back.md"), b"Pronto.\r\n\xff");
         gravar(dir.join("decis\u{f5}es da a\u{e7}\u{e3}o.md"), "Não.\n");
-        let task = File::options().write(true).open(dir.join("back.task.md"));
-        let antes = SystemTime::now() - Duration::from_secs(3600);
-        task.unwrap().set_modified(antes).unwrap();
+        datar(&dir.join("back.task.md"), 3600);
         dir
+    }
+
+    /// Põe no arquivo a hora de tantos segundos atrás. O que não existe nasce vazio.
+    fn datar(arquivo: &Path, segundos: u64) {
+        let mut abrir = File::options();
+        let abrir = abrir.write(true).create(true).truncate(false);
+        let quando = SystemTime::now() - Duration::from_secs(segundos);
+        abrir.open(arquivo).unwrap().set_modified(quando).unwrap();
+    }
+
+    /// Quem confere acha sempre que ninguém trabalha.
+    fn arquivar(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, Falha> {
+        super::arquivar(dirs, |_| Ok(()))
     }
 
     /// Os arquivos da pasta, com os bytes, em ordem.
@@ -322,10 +410,13 @@ mod tests {
             "roles": [{"role": "back", "label": "Back"}]})
     }
 
-    /// O que impede de arquivar o login, com estes terminais e perguntas.
+    /// O que impede de arquivar o login já entregue, com estes terminais e perguntas.
     fn impede(terminais: &[Value], pendentes: Value) -> Option<String> {
         let raiz = Pasta::nova();
-        let login = tarefa(&raiz, "login");
+        impede_em(&tarefa(&raiz, "login"), terminais, pendentes)
+    }
+
+    fn impede_em(dir: &Path, terminais: &[Value], pendentes: Value) -> Option<String> {
         let terminais: Vec<_> = terminais.iter().cloned().map(terminal).collect();
         let sabido = Sabido {
             runs: &[],
@@ -333,7 +424,7 @@ mod tests {
             pendentes: pendentes.as_array().unwrap(),
             agora: agora(),
         };
-        quem_trabalha(&run(&login), &sabido)
+        quem_trabalha(&run(dir), &sabido)
     }
 
     fn com_status(nome: &str, status: Value) -> Option<String> {
@@ -348,7 +439,80 @@ mod tests {
             let trabalha = com_status(nome, json!({"state": "working"}));
             assert_eq!(trabalha, motivo, "{nome}");
         }
-        assert_eq!(com_status("login-back-claude", json!(null)), motivo);
+    }
+
+    /// Alguns agentes aparecem parados enquanto abrem, e outros param para perguntar e escrevem depois.
+    #[test]
+    fn quem_parou_sem_entregar_impede() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        for estado in ["idle", "done"] {
+            let parou = [json!({"name": "login-back-claude", "status": {"state": estado}})];
+            let impede = || impede_em(&login, &parou, json!([]));
+            let motivo = "Back parou sem entregar. Feche o terminal dele para arquivar.";
+            // O resultado da rodada anterior não conta.
+            datar(&login.join("back.md"), 4000);
+            assert_eq!(impede().as_deref(), Some(motivo), "{estado}");
+            fs::remove_file(login.join("back.md")).unwrap();
+            assert_eq!(impede().as_deref(), Some(motivo), "{estado}");
+            datar(&login.join("back.md"), 3000);
+            assert_eq!(impede(), None, "{estado}");
+        }
+    }
+
+    /// O núcleo que reiniciou não sabe o estado de quem já estava aberto.
+    #[test]
+    fn sem_estado_vale_se_entregou() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let aberto = [json!({"name": "login-back-claude"})];
+        assert_eq!(impede_em(&login, &aberto, json!([])), None);
+        fs::remove_file(login.join("back.md")).unwrap();
+        let motivo = "Back está trabalhando nela.";
+        let impede = impede_em(&login, &aberto, json!([]));
+        assert_eq!(impede.as_deref(), Some(motivo));
+    }
+
+    /// Ao trocar de modelo, o `herdr-delegate` tira um terminal e só abre o outro depois de ler a cota.
+    #[test]
+    fn um_papel_entre_dois_terminais_impede() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let [entrega, falhou, cto] = ["back.md", "back.falhou", "cto.json"].map(|n| login.join(n));
+        fs::remove_file(&entrega).unwrap();
+        let lider = json!({"address": "c1", "name": "cto-loja", "status": {"state": "idle"}});
+        let impede = |lider: &Value| impede_em(&login, std::slice::from_ref(lider), json!([]));
+        let com = |campo: &str, valor: &str| {
+            let mut outro = lider.clone();
+            outro[campo] = json!(valor);
+            impede(&outro)
+        };
+        let motivo = Some("Back foi chamado e ainda não entregou.".to_owned());
+
+        assert_eq!(impede(&lider), None, "sem saber o líder");
+        gravar(cto.clone(), r#"{"address": "c1", "name": "cto-loja"}"#);
+        assert_eq!(impede(&lider), motivo);
+        assert_eq!(com("state", "finished"), None, "o líder acabou");
+        assert_eq!(com("address", "c2"), None, "o líder saiu");
+        assert_eq!(com("name", "cto-padaria"), None, "o endereço é de outro");
+        gravar(cto, r#"{"address": "c1", "name": ""}"#);
+        assert_eq!(com("name", "cto-padaria"), motivo, "líder sem nome");
+
+        datar(&falhou, 4000);
+        assert_eq!(impede(&lider), motivo, "falhou na chamada anterior");
+        datar(&falhou, 3000);
+        assert_eq!(impede(&lider), None, "a chamada acabou");
+        fs::remove_file(falhou).unwrap();
+
+        datar(&entrega, 3000);
+        assert_eq!(impede(&lider), None, "entregou");
+        datar(&entrega, 4000);
+        assert_eq!(impede(&lider), motivo, "a entrega é da chamada anterior");
+        datar(&login.join("back.task.md"), 11 * 3600);
+        fs::remove_file(login.join("back.md")).unwrap();
+        assert_eq!(impede(&lider), motivo, "11 h");
+        datar(&login.join("back.task.md"), 13 * 3600);
+        assert_eq!(impede(&lider), None, "13 h: largada");
     }
 
     #[test]
@@ -421,7 +585,9 @@ mod tests {
         let login = tarefa(&raiz, "login");
         let sabido = Sabido {
             runs: &[],
-            terminais: &[terminal(json!({"name": "login-back-claude"}))],
+            terminais: &[terminal(
+                json!({"name": "login-back-claude", "status": {"state": "working"}}),
+            )],
             pendentes: &[],
             agora: agora(),
         };
@@ -551,22 +717,94 @@ mod tests {
         gravar(no_arquivo(&tres[2]).join("back.md"), "A velha.");
         let antes = dentro_de(&tres[1]);
         let vezes = RefCell::new(0);
-        let fim = mover_todas(&tres, true, |de, para| {
+        let mudar = |de: &Path, para: &Path| {
             renomear(de, para)?;
             *vezes.borrow_mut() += 1;
             if *vezes.borrow() == 2 {
                 gravar(tres[1].join("nova.md"), "Outra.");
             }
             Ok(())
-        });
+        };
+        let fim = mover_todas(&tres, true, mudar, |_| Ok(()));
         let ficou = no_arquivo(&tres[1]);
         let motivo = "Já existe uma tarefa com esse nome no arquivo.";
         let onde = ficou.display();
-        let espera = format!("{motivo} A tarefa login2 não voltou ao lugar e está em {onde}.");
-        assert_eq!(fim, Err(espera));
+        let motivo = format!("{motivo} A tarefa login2 não voltou ao lugar e está em {onde}.");
+        let ficaram = vec![ficou.clone()];
+        assert_eq!(fim, Err(Falha { motivo, ficaram }));
         assert_eq!(dentro_de(&ficou), antes);
         assert_eq!(dentro_de(&tres[1]).len(), 1);
         assert!(tres[0].exists() && !no_arquivo(&tres[0]).exists());
+    }
+
+    /// Quem abre um arquivo de `dir` antes da mudança que `serve`, e o fecha antes da terceira tentativa dela.
+    #[cfg(windows)]
+    fn com_um_aberto(
+        dir: &Path,
+        serve: impl Fn(&Path) -> bool,
+    ) -> impl Fn(&Path, &Path) -> io::Result<()> {
+        let (vezes, aberto) = (RefCell::new(0), RefCell::new(None));
+        let arquivo = dir.join("back.md");
+        move |de, para| {
+            if serve(de) {
+                *vezes.borrow_mut() += 1;
+                match *vezes.borrow() {
+                    1 => *aberto.borrow_mut() = Some(File::open(&arquivo).unwrap()),
+                    3 => *aberto.borrow_mut() = None,
+                    _ => {}
+                }
+            }
+            renomear(de, para)
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn um_arquivo_aberto_por_um_instante_nao_impede() {
+        let raiz = Pasta::nova();
+        let duas = ["login", "login2"].map(|nome| tarefa(&raiz, nome));
+        let antes = dentro_de(&duas[1]);
+        let vezes = RefCell::new(0);
+        let conferir = |dir: &Path| {
+            assert_eq!(dir, duas[1]);
+            *vezes.borrow_mut() += 1;
+            Ok(())
+        };
+        let mudar = com_um_aberto(&duas[1], |de| de == duas[1]);
+        let foram = mover_todas(&duas, true, mudar, conferir).unwrap();
+        assert_eq!(foram, duas.each_ref().map(|t| no_arquivo(t)));
+        assert_eq!(dentro_de(&foram[1]), antes);
+        assert_eq!(*vezes.borrow(), 2, "confere a cada nova tentativa");
+    }
+
+    /// Quem segurava o arquivo pode ser o líder, chamando um papel.
+    #[cfg(windows)]
+    #[test]
+    fn quem_chega_entre_duas_tentativas_impede() {
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        let antes = dentro_de(&login);
+        let motivo = "Back está trabalhando nela.";
+        let mudar = com_um_aberto(&login, |_| true);
+        let fim = mover_todas(&uma(&login), true, mudar, |_| Err(motivo.into()));
+        assert_eq!(fim, Err(motivo.into()));
+        assert_eq!(dentro_de(&login), antes);
+        assert!(!no_arquivo(&login).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_volta_insiste_num_arquivo_aberto() {
+        let raiz = Pasta::nova();
+        let duas = ["login", "login2"].map(|nome| tarefa(&raiz, nome));
+        gravar(no_arquivo(&duas[1]).join("back.md"), "A velha.");
+        let antes = dentro_de(&duas[0]);
+        let foi = no_arquivo(&duas[0]);
+        let mudar = com_um_aberto(&foi, |de| de == foi);
+        let motivo = "Já existe uma tarefa com esse nome no arquivo.";
+        let fim = mover_todas(&duas, true, mudar, |_| Ok(()));
+        assert_eq!(fim, Err(motivo.into()));
+        assert_eq!((dentro_de(&duas[0]), foi.exists()), (antes, false));
     }
 
     fn atalho(de: &Path, para: &Path) {
@@ -590,11 +828,11 @@ mod tests {
             let lidas: Vec<_> = lidas.iter().map(|d| json!({"dir": d})).collect();
             let dirs = [dir.to_str().unwrap().to_owned()];
             let dirs = conhecidas(&dirs, &lidas, &HashSet::new())?;
-            if arquiva {
-                arquivar(&dirs)
-            } else {
-                restaurar(&dirs)
-            }
+            let fim = match arquiva {
+                true => arquivar(&dirs),
+                false => restaurar(&dirs),
+            };
+            fim.map_err(|falha| falha.motivo)
         };
         let fora = Err("Esta tarefa não está na lista do Dux.".to_owned());
         for arquiva in [true, false] {

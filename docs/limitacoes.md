@@ -76,6 +76,11 @@
 
 - O script do Herdr que grava as pausas não tem trava. Se você mudar uma pausa no Dux e outra no painel do Herdr no mesmo instante, vale a última gravação. A tela relê logo depois e mostra a que ficou.
 
+## Ao arquivar uma tarefa
+
+- Um papel que está sendo chamado naquele exato segundo não é visto, porque o Herdr ainda não gravou a tarefa dele no disco. Isso também vale ao arquivar pelo Herdr.
+- Um papel que foi chamado e não entregou impede de arquivar por até 12 horas, enquanto o líder que o chamou estiver aberto. Depois disso, ou sem esse líder, a tarefa conta como largada.
+
 ## No resto do app
 
 - Com três blocos lado a lado numa janela de 640 px e a letra "Muito maior", os títulos de Times quebram no meio da palavra.

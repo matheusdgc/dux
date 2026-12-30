@@ -266,7 +266,7 @@ mod tests {
         mudar(&loja);
         let mut rx = observar(vec![loja.to_path_buf()]);
         let r1 = [loja.join(".herdr/runs/r1")];
-        let guardada = arquivar(&r1).unwrap();
+        let guardada = arquivar(&r1, |_| Ok(())).unwrap();
         assert!(avisou(&mut rx).await, "arquivar");
         assert_eq!(restaurar(&guardada).unwrap(), r1);
         assert!(avisou(&mut rx).await, "restaurar");

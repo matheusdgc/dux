@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, watch};
 
 use crate::comandos::Guarda;
-use crate::dados::arquivo::{self, Sabido};
+use crate::dados::arquivo::{self, Falha, Sabido};
 use crate::dados::estado::EstadoDux;
 use crate::dados::observador::observar_pasta;
 use crate::dados::organizacoes::{Organizacoes, apagar, desfazer, mover, registrar_nova};
@@ -337,41 +337,57 @@ impl Painel {
     }
 
     fn tentar_mover(&self, dirs: &[String], arquivar: bool) -> Result<Vec<String>, String> {
-        let atual = self.atual();
-        let runs = atual.tarefas["runs"].as_array();
-        let pendentes = atual.limites["pendentes"].as_array();
-        let leu = runs.is_some() && pendentes.is_some() && atual.terminais.is_array();
-        if arquivar && (atual.conexao["ok"] != true || !leu) {
-            return Err(arquivo::SEM_SABER.into());
-        }
-        let runs = runs.map_or(&[][..], Vec::as_slice);
-        let pastas = arquivo::conhecidas(dirs, runs, &self.movidas.lock().unwrap())?;
-        if arquivar {
-            let sabido = Sabido {
-                runs,
-                terminais: &self.terminais.borrow().clone(),
-                pendentes: pendentes.map_or(&[], Vec::as_slice),
-                agora: agora(),
-            };
-            for (dir, pasta) in dirs.iter().zip(&pastas) {
-                let e_ela = |r: &&Value| r["dir"].as_str().is_some_and(|d| norm(d) == norm(dir));
-                // A que acabou de voltar pode ainda não estar na leitura.
-                let nome = pasta.file_name().unwrap_or_default().to_string_lossy();
-                let so_a_pasta = json!({"dir": dir, "run": nome});
-                let run = runs.iter().find(e_ela).unwrap_or(&so_a_pasta);
-                if let Some(motivo) = arquivo::quem_trabalha(run, &sabido) {
-                    return Err(motivo);
-                }
-            }
-        }
-        let foram = match arquivar {
-            true => arquivo::arquivar(&pastas)?,
-            false => arquivo::restaurar(&pastas)?,
+        let atual = match arquivar {
+            true => self.sabendo_quem_trabalha()?,
+            false => self.atual(),
         };
+        let runs = lista(&atual.tarefas["runs"]);
+        let pastas = arquivo::conhecidas(dirs, runs, &self.movidas.lock().unwrap())?;
+        let fim = if arquivar {
+            pastas.iter().try_for_each(|p| self.ninguem_em(p))?;
+            arquivo::arquivar(&pastas, |p| self.ninguem_em(p))
+        } else {
+            arquivo::restaurar(&pastas)
+        };
+        self.anotar_movidas(fim)
+    }
+
+    /// O estado de agora, se dá para confiar nele.
+    fn sabendo_quem_trabalha(&self) -> Result<EstadoAtual, String> {
+        let atual = self.atual();
+        let leu = [
+            &atual.tarefas["runs"],
+            &atual.limites["pendentes"],
+            &atual.terminais,
+        ];
+        let sabe = atual.conexao["ok"] == true && leu.iter().all(|v| v.is_array());
+        sabe.then_some(atual).ok_or(arquivo::SEM_SABER.into())
+    }
+
+    fn ninguem_em(&self, pasta: &Path) -> Result<(), String> {
+        let atual = self.sabendo_quem_trabalha()?;
+        let sabido = Sabido {
+            runs: lista(&atual.tarefas["runs"]),
+            terminais: &self.terminais.borrow().clone(),
+            pendentes: lista(&atual.limites["pendentes"]),
+            agora: agora(),
+        };
+        let dir = pasta.to_string_lossy();
+        let e_ela = |r: &&Value| r["dir"].as_str().is_some_and(|d| norm(d) == norm(&dir));
+        // A que acabou de voltar pode ainda não estar na leitura.
+        let nome = pasta.file_name().unwrap_or_default().to_string_lossy();
+        let so_a_pasta = json!({"dir": dir, "run": nome});
+        let run = sabido.runs.iter().find(e_ela).unwrap_or(&so_a_pasta);
+        arquivo::quem_trabalha(run, &sabido).map_or(Ok(()), Err)
+    }
+
+    /// Guarda onde cada uma ficou, também as que não voltaram depois de um erro.
+    fn anotar_movidas(&self, fim: Result<Vec<PathBuf>, Falha>) -> Result<Vec<String>, String> {
+        let (Ok(foram) | Err(Falha { ficaram: foram, .. })) = &fim;
         let foram: Vec<_> = foram.iter().map(|p| p.display().to_string()).collect();
         let mut movidas = self.movidas.lock().unwrap();
         movidas.extend(foram.iter().map(|p| norm(p)));
-        Ok(foram)
+        fim.map(|_| foram).map_err(|falha| falha.motivo)
     }
 
     fn publicar_projetos(&self, projetos: Value, emitir: &impl Fn(&str, &Value)) {
@@ -497,12 +513,13 @@ impl Painel {
             }
             Novidade::Terminais(lista) => {
                 let valor = json!(lista);
+                // Antes das gravações: com a conexão de volta, a de antes da queda não vale mais.
+                self.terminais.send_replace(lista.clone());
                 incluir(&|estado| juntar(estado, &lista));
                 // A lista só chega com a conexão de pé.
                 if let Err(e) = guarda.esquecer_adiados(&lista) {
                     eprintln!("{e}");
                 }
-                self.terminais.send_replace(lista);
                 self.publicar("dux://terminais", valor, |a| &mut a.terminais, &emitir);
             }
         };
@@ -563,6 +580,10 @@ impl Painel {
     }
 }
 
+fn lista(v: &Value) -> &[Value] {
+    v.as_array().map_or(&[], Vec::as_slice)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::cell::RefCell;
@@ -599,6 +620,16 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         roteiro: Value,
         passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
     ) {
+        com_falsos_e(pasta, roteiro, |_, _, _| {}, passos).await;
+    }
+
+    /// Como o `com_falsos`; `ao_emitir` roda dentro de cada evento.
+    async fn com_falsos_e(
+        pasta: &Path,
+        roteiro: Value,
+        ao_emitir: impl Fn(&Painel, &str, &Value),
+        passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
+    ) {
         let script = |nome: &str, codigo: &str| {
             let caminho = pasta.join(nome);
             let codigo = format!(
@@ -625,6 +656,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             // Quem ouve o evento e pergunta o estado atual já o encontra lá.
             let atual = json!(painel.atual());
             assert_eq!(&atual[&evento["dux://".len()..]], valor, "{evento}");
+            ao_emitir(&painel, evento, valor);
             vistos.borrow_mut().push((evento.to_owned(), valor.clone()));
         };
         tokio::select! {
@@ -707,6 +739,27 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             pedidos,
             [r#"doc.get {"name": "herdr-app"}"#, "events.subscribe {}"]
         );
+    }
+
+    /// Com a conexão de volta, a lista de antes da queda não pode dizer quem trabalha enquanto o disco grava.
+    #[tokio::test]
+    async fn a_lista_nova_vale_antes_das_gravacoes() {
+        let pasta = Pasta::nova();
+        let lider = json!({"address": "t1", "name": "cto-loja", "state": "live", "cwd": *pasta});
+        let mut roteiro = ligado_ha(3_600_000);
+        roteiro["respostas"]["events.subscribe"]["result"]["terminals"] = json!([lider]);
+        let vivos = RefCell::new(Vec::new());
+        let ao_emitir = |painel: &Painel, evento: &str, valor: &Value| {
+            // O projeto do líder acaba de ir para o disco.
+            if evento == "dux://projetos" && valor != &json!([]) {
+                vivos.borrow_mut().push(painel.terminais.borrow().len());
+            }
+        };
+        com_falsos_e(&pasta, roteiro, ao_emitir, async |painel, _, _| {
+            ate("a lista", || !painel.atual().terminais.is_null()).await;
+        })
+        .await;
+        assert_eq!(*vivos.borrow(), [1]);
     }
 
     #[test]
@@ -1769,6 +1822,19 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         assert_eq!(painel.mover_tarefas(&dirs, true), Err(motivo.into()));
         fs::remove_file(Path::new(&dirs[0]).join("qa.task.md")).unwrap();
         assert_eq!(painel.mover_tarefas(&dirs, true), Ok(foi));
+    }
+
+    #[test]
+    fn a_que_nao_voltou_ao_lugar_continua_conhecida() {
+        let pasta = Pasta::nova();
+        let (login, _) = entregue(&pasta, "_arquivo/login");
+        let painel = com_tarefas(json!([]));
+        let falha = Falha {
+            motivo: "Não voltou.".into(),
+            ficaram: vec![PathBuf::from(&login)],
+        };
+        assert_eq!(painel.anotar_movidas(Err(falha)), Err("Não voltou.".into()));
+        assert!(painel.mover_tarefas(&[login], false).is_ok());
     }
 
     /// Mesmo recusada: a lista da tela pode ser a de antes.
