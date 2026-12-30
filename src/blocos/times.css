@@ -23,7 +23,7 @@
 
 /* Um recado sobre a lista pesa menos que as tarefas dela. */
 .times > .lista > :is(p, .cabecalho),
-.times > .lista > [aria-live] > p {
+.times .desfazer > [aria-live] > p {
   color: var(--tinta-2);
   font-size: var(--t-detalhe);
   margin-bottom: var(--e2);
@@ -35,6 +35,21 @@
 
 .times > .lista > p:empty {
   margin-bottom: 0;
+}
+
+/* O foco vai para o time vizinho, que pode estar longe do alto: o Desfazer acompanha a rolagem. */
+.times > .lista > .desfazer[data-foi] {
+  background: var(--fundo);
+  border-bottom: var(--traco) solid var(--linha);
+  margin: calc(-1 * var(--e2)) 0 var(--e2);
+  padding: var(--e2) var(--e2) 0 var(--e3);
+  position: sticky;
+  top: calc(-1 * var(--e2));
+  z-index: 1;
+}
+
+.times > .lista:has(> .desfazer[data-foi]) {
+  scroll-padding-top: calc(3 * var(--controle));
 }
 
 .bloco.times .time + .time {
@@ -69,6 +84,27 @@
   flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 0 var(--e1);
+}
+
+/* O motivo ou as organizações vêm ao lado do botão, numa linha só deles. */
+.mover {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e1);
+}
+
+.mover:has(> :nth-child(2)) {
+  flex: 1 0 100%;
+}
+
+.mover:not(:has(> [aria-disabled="true"])) {
+  margin-inline-start: calc(-1 * var(--e1));
+}
+
+.bloco .mover > .menor {
+  margin: 0;
+  flex: 1 1 calc(8rem * var(--tamanho));
 }
 
 .bloco.times :is(.lista, .papeis) button[data-quieto] {

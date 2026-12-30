@@ -120,6 +120,17 @@
   min-width: 0;
 }
 
+/* De quem é uma pasta nova: embaixo do nome, e curta o bastante para ficar numa linha. */
+.novo-lider li > .ajuste {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.novo-lider li .opcoes {
+  align-items: center;
+  flex-direction: row;
+}
+
 /* Os botões ficam no fim da linha. */
 .novo-lider li > button:nth-child(1 of button) {
   margin-inline-start: auto;

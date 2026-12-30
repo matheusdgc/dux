@@ -1,6 +1,7 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { terminal } from "../../tests/exemplos";
+import { duasOrganizacoes, soPessoal, terminal } from "../../tests/exemplos";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
 import { AparenciaProvider } from "../estado/aparencia";
@@ -415,6 +416,92 @@ describe("Outra pasta", () => {
     nucleo.respostas.escolher_pasta = () => { throw "O Dux não consegue usar uma pasta com este nome."; };
     await clicar("Escolher: Outra pasta");
     expect(caixa().getByRole("alert").textContent).toBe("O Dux não consegue usar uma pasta com este nome.");
+  });
+});
+
+describe("com organizações", () => {
+  const PADARIA = "C:/projetos/padaria", OFICINA = "C:/projetos/oficina";
+  const equipes = [equipe(LOJA, DEV), equipe(JARDIM, DEV), equipe(PADARIA, DEV)];
+  const nomes = () => linhas().map((l) => l.split(":")[0]);
+  const pergunta = () => caixa().queryByRole("group", { name: "De qual organização é, se for nova?" });
+  const organizacao = (nome: string) => act(async () => { fireEvent.click(within(pergunta()!).getByRole("radio", { name: nome })); });
+
+  test("com uma só, nada muda: nenhuma pergunta, e a pasta vai sem organização", async () => {
+    const { de } = await montar({ equipes, estado: { organizacoes: soPessoal }, escolher_pasta: null });
+    await abrirCaixa();
+    expect([nomes(), pergunta(), preso(botao("Escolher: Outra pasta"))]).toEqual([["loja", "jardim", "padaria", "Outra pasta"], null, false]);
+    await clicar("Escolher: Outra pasta");
+    expect(de("escolher_pasta")).toEqual([{ organizacao: null }]);
+  });
+
+  test("numa organização, a caixa só tem os projetos dela, e uma pasta nova já nasce dela", async () => {
+    const nucleo = await montar({ equipes, estado: { organizacoes: duasOrganizacoes("empresa") }, escolher_pasta: OFICINA });
+    await abrirCaixa();
+    expect([nomes(), pergunta()]).toEqual([["padaria", "Outra pasta"], null]);
+    nucleo.respostas.equipes = [...equipes, equipe(OFICINA)];
+    nucleo.respostas.escolher_pasta = async () => {
+      await emit("dux://organizacoes", duasOrganizacoes("empresa", { "c:/projetos/padaria": "empresa", [OFICINA.toLowerCase()]: "empresa" }));
+      return OFICINA;
+    };
+    await clicar("Escolher: Outra pasta");
+    expect(nucleo.de("escolher_pasta")).toEqual([{ organizacao: "empresa" }]);
+    expect(linhas().slice(0, 2)).toEqual(["padaria: time montado [Abrir CTO]", "oficina: sem time: ele entrevista você [Abrir CTO]"]);
+  });
+
+  test("uma frente cujo projeto é de outra organização aparece na dela", async () => {
+    const orgs = duasOrganizacoes("empresa", { "c:/projetos/loja/marketing": "empresa" });
+    await montar({ equipes: [equipe(LOJA, DEV), equipe(`${LOJA}/marketing`, MKT)], estado: { organizacoes: orgs } });
+    await abrirCaixa();
+    expect(nomes()).toEqual(["loja/marketing", "Outra pasta"]);
+  });
+
+  test("em Todas, Outra pasta pergunta de quem ela é antes de abrir a janela, e Escolher espera a resposta", async () => {
+    const { de } = await montar({ equipes, estado: { organizacoes: duasOrganizacoes() }, escolher_pasta: null });
+    await abrirCaixa();
+    expect(nomes()).toEqual(["loja", "jardim", "padaria", "Outra pasta"]);
+    expect(within(pergunta()!).getAllByRole<HTMLInputElement>("radio").map((r) => [r.closest("label")!.textContent, r.closest("label")!.querySelector<HTMLElement>(".ponto")!.style.background, r.checked])).toEqual([
+      ["Pessoal", "var(--projeto-0)", false], ["Empresa", "var(--projeto-1)", false],
+    ]);
+    const escolher = botao("Escolher: Outra pasta");
+    expect([preso(escolher), porque(escolher)]).toEqual([true, "Escolha a organização."]);
+    await clicar("Escolher: Outra pasta");
+    expect(de("escolher_pasta")).toEqual([]);
+    await organizacao("Empresa");
+    expect([preso(escolher), escolher.getAttribute("aria-describedby"), caixa().queryByText("Escolha a organização.")]).toEqual([false, null, null]);
+    expect(caixa().getByRole<HTMLInputElement>("radio", { name: /^CTO/ }).checked).toBe(true);
+    await clicar("Escolher: Outra pasta");
+    expect([de("escolher_pasta"), de("mover_projeto")]).toEqual([[{ organizacao: "empresa" }], []]);
+  });
+
+  test("a que já é projeto de outra organização diz de qual, abre e não muda de lugar", async () => {
+    const nucleo = await montar({ equipes, estado: { organizacoes: duasOrganizacoes("pessoal") }, escolher_pasta: PADARIA });
+    await abrirCaixa();
+    expect(nomes()).toEqual(["loja", "jardim", "Outra pasta"]);
+    botao("Escolher: Outra pasta").focus();
+    await clicar("Escolher: Outra pasta");
+    expect(linhas()[2]).toBe("padaria: projeto de Empresa, time montado [Abrir CTO]");
+    expect(document.activeElement).toBe(botao("Abrir CTO: padaria"));
+    await clicar("Abrir CTO: padaria");
+    expect([pedidos(nucleo).map((p) => p.pasta), nucleo.de("mover_projeto")]).toEqual([[PADARIA], []]);
+  });
+
+  test("em Todas também, e mudar a resposta depois não muda o que a linha diz", async () => {
+    await montar({ equipes, estado: { organizacoes: duasOrganizacoes() }, escolher_pasta: PADARIA });
+    await abrirCaixa();
+    await organizacao("Pessoal");
+    await clicar("Escolher: Outra pasta");
+    expect(linhas()[2]).toBe("padaria: projeto de Empresa, time montado [Abrir CTO]");
+    await organizacao("Empresa");
+    expect(linhas()[2]).toBe("padaria: projeto de Empresa, time montado [Abrir CTO]");
+    await clicar("Escolher: Outra pasta");
+    expect(linhas()[2]).toBe("padaria: time montado [Abrir CTO]");
+  });
+
+  test("diz de qual é também a que está com o líder aberto", async () => {
+    await montar({ terminais: [{ ...cto, name: "cto-padaria", cwd: PADARIA }], equipes, estado: { organizacoes: duasOrganizacoes("pessoal") }, escolher_pasta: PADARIA });
+    await abrirCaixa();
+    await clicar("Escolher: Outra pasta");
+    expect(linhas()[2]).toBe("padaria: projeto de Empresa, CTO aberto [Abrir terminal]");
   });
 });
 

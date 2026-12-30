@@ -5,17 +5,19 @@ import { flushSync } from "react-dom";
 import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
+import { lideresVivos, pastaDe } from "../regras/espera";
 import { estadoDoTime, listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
-import { pastaNaTela } from "../regras/organizacoes";
+import { orgDaPasta, pastaNaTela } from "../regras/organizacoes";
 import { norm } from "../regras/painel";
 import { alvoDoTime, estadoSemLider } from "../regras/projetos";
 import { DEMORANDO } from "../regras/volta";
-import { listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
+import { dentro } from "../regras/tarefas";
+import { listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo, type Time } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
-import { AbrirLider, Andamento } from "./NovoLider";
+import { AbrirLider, Andamento, NomeDaOrganizacao } from "./NovoLider";
 import { alvoDe } from "./registro";
 import "./times.css";
 
@@ -106,14 +108,59 @@ function LinhaDaLista({ linha, atual, solta, escolher }: { linha: Linha; atual: 
 const Tirar = ({ projeto, de, aoTirar }: { projeto: string; de: string; aoTirar(): void }) =>
   <Botao nome="Tirar da lista" de={`${projeto} e frentes, ${de}`} quieto aoClicar={aoTirar} />;
 
+/** Leva o projeto do time, com o que há dentro da pasta, a outra organização. `recusa`: por que a última vez não deu. */
+function Mover({ time: { pasta, projeto, nome }, recusa, aoMover }: { time: Time; recusa?: string; aoMover(para: string): void }) {
+  const { orgs, terminais } = useDux();
+  const id = useId(), tudo = useRef<HTMLDivElement>(null), [aberta, setAberta] = useState(false);
+  // Como o núcleo: vale qualquer líder dentro da pasta, também o de outro time.
+  const preso = lideresVivos(terminais ?? []).some((t) => dentro(pastaDe(t), pasta));
+  const de = `${projeto} e frentes, ${nome}`;
+  function mover(para: string) {
+    // Antes de a lista sumir com o foco dentro.
+    tudo.current!.querySelector("button")!.focus();
+    setAberta(false);
+    aoMover(para);
+  }
+  return (
+    <div className="mover" ref={tudo}>
+      <Botao nome="Mover para" de={de} quieto preso={preso} porque={preso ? id : undefined} expandido={aberta && !preso} aoClicar={() => setAberta(!aberta)} />
+      {preso ? <p id={id} className="menor">Feche o líder deste projeto antes de mover.</p>
+        : aberta ? orgs.lista.filter((o) => o.id !== orgDaPasta(pasta, orgs)).map((o) => (
+          <button key={o.id} type="button" aria-label={`Mover para ${o.nome}: ${de}`} data-escreve data-quieto onClick={() => mover(o.id)}><NomeDaOrganizacao org={o} /></button>
+        ))
+        : recusa && <p role="alert" className="menor">{recusa}</p>}
+    </div>
+  );
+}
+
+/** O último projeto que a pessoa moveu. */
+interface Mudanca {
+  /** Do time em que ela clicou: outros podem ser da mesma pasta. */
+  chave: string;
+  pasta: string;
+  nome: string;
+  para: string;
+  /** A organização que estava na tela: noutra, o nome do projeto não aparece. */
+  tela: string | null;
+  /** O lugar do time na lista. */
+  lugar: number;
+  /** A pasta e o id de antes, dele e do que havia registrado dentro dele, do mais raso ao mais fundo: mover apaga estes. */
+  antes: [string, string][];
+  erro?: string;
+  naoDesfez?: string;
+}
+
 /** `completo`: nenhuma tarefa ficou sem ler. `aoTirar`: só se dá para tirar. */
-function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, escolher, aoTirar }: GrupoDaLista & {
+function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, escolher, recusa, aoMover, aoTirar }: GrupoDaLista & {
   vistas: Linha[];
   mostrando: boolean;
   aoMostrar(): void;
   completo: boolean;
   atual: string | null;
   escolher(chave: string): void;
+  /** Ver `Mover`. */
+  recusa?: string;
+  aoMover?(para: string): void;
   aoTirar?(): void;
 }) {
   const { chave, nome, projeto, pasta, lider, vaga, cartoes } = time;
@@ -137,6 +184,7 @@ function Grupo({ time, linhas, vistas, mostrando, aoMostrar, completo, atual, es
         {lider && <TrazerLider lider={lider} de={nome} />}
         {lider && <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
         {alvo && <><AbrirLider alvo={alvo} de={projeto} /><Andamento alvo={alvo} /></>}
+        {aoMover && <Mover time={time} recusa={recusa} aoMover={aoMover} />}
         {aoTirar && <Tirar projeto={projeto} de={nome} aoTirar={aoTirar} />}
       </div>
       {linhas.length > 0 && lista(linhas)}
@@ -162,6 +210,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
   /** A pasta do último projeto tirado, para o "Desfazer". */
   const [tirada, setTirada] = useState<string>();
   const [listaNaoSalvou, setListaNaoSalvou] = useState<string>();
+  const [movido, setMovido] = useState<Mudanca>();
   /** Os times com as entregas já vistas abertas, por `chave`. */
   const [mostrando, setMostrando] = useState<Record<string, boolean>>({});
   /** Onde só cabe um dos dois, é o detalhe que está na tela. */
@@ -191,9 +240,19 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
     if (escolhida === null && primeira !== undefined) escolher(primeira);
   }, [escolhida, primeira, escolher]);
 
+  // Quem diz que mudou é a lista: com o disco cheio, o pedido falha e o projeto muda até fechar o Dux.
+  const mudou = movido && orgDaPasta(movido.pasta, orgs) === movido.para, daTela = movido?.tela === orgs.na_tela;
+  const naoDesfez = daTela ? movido?.naoDesfez : undefined, foiPara = mudou && daTela && !naoDesfez && orgs.lista.find((o) => o.id === movido.para)?.nome;
+  const coluna = useRef<HTMLDivElement>(null), detalhe = useRef<HTMLElement>(null), desfazer = useRef<HTMLDivElement>(null);
+  // Antes do `useFocoQueFica`, que só conhece os times com líder: o foco que saiu com o time vai para o vizinho.
+  useLayoutEffect(() => {
+    if (!foiPara || document.activeElement !== document.body) return;
+    const times = coluna.current!.querySelectorAll<HTMLElement>("[data-time]");
+    (times[Math.min(movido!.lugar, times.length - 1)] ?? desfazer.current!.querySelector("button")).focus();
+  }, [foiPara, movido]);
+
   const foco = useFocoQueFica([...grupos.flatMap(({ time }) => (time.lider ? time.chave : [])), ...(atual?.linha.pedidos ?? []).map((i) => i.chave), "detalhe", ...naLista.map(({ linha }) => linha.chave)]);
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
-  const coluna = useRef<HTMLDivElement>(null), detalhe = useRef<HTMLElement>(null);
 
   useOlhada(api, foco.ref, lista && !erro && !erroTarefas && naTela.ate !== null ? JSON.stringify(naTela) : null, contarVisita);
   const porLer = (atual?.linha.cartao?.runs ?? []).filter((r) => r.dir in naoLidas).map((r) => [r.dir, naoLidas[r.dir]]);
@@ -221,14 +280,36 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
 
   function mudarLista(comando: "tirar_projeto" | "devolver_projeto", pasta: string) {
     setTirada(pasta);
+    setMovido(undefined);
     invoke(comando, { pasta }).then(() => setListaNaoSalvou(undefined), (e) => setListaNaoSalvou(String(e)));
   }
+  function mover({ chave, pasta, projeto }: Time, lugar: number, para: string) {
+    const registradas = Object.keys(orgs.projetos).filter((p) => p !== norm(pasta) && dentro(p, pasta)).sort((a, b) => a.length - b.length);
+    const mudanca: Mudanca = { chave, pasta, nome: projeto, para, tela: orgs.na_tela, lugar, antes: [pasta, ...registradas].map((p) => [p, orgDaPasta(p, orgs)]) };
+    setTirada(undefined);
+    setMovido(mudanca);
+    invoke("mover_projeto", { pasta, id: para }).then(() => setListaNaoSalvou(undefined), (e) => setMovido((m) => (m === mudanca ? { ...m, erro: String(e) } : m)));
+  }
+  // Um por vez, pela ordem: devolver o projeto apaga de novo o que há dentro dele.
+  async function devolver(mudanca: Mudanca) {
+    try {
+      for (const [pasta, id] of mudanca.antes) await invoke("mover_projeto", { pasta, id });
+      setMovido(undefined);
+    } catch (e) {
+      setMovido({ ...mudanca, naoDesfez: String(e) });
+    }
+  }
   const nomeTirado = tirada && norm(tirada) in tirados && pastaNaTela(tirada, orgs) && nomeDaPasta(tirada);
-  const desfazer = useRef<HTMLDivElement>(null);
   // O botão clicado sumiu com o projeto. Só se o foco se perdeu: a pessoa já pode estar num terminal.
   useEffect(() => {
-    if (nomeTirado && [document.body, foco.ref.current].includes(document.activeElement as HTMLDivElement)) desfazer.current?.querySelector("button")?.focus();
-  }, [nomeTirado, tirada, foco.ref]);
+    if ((nomeTirado || naoDesfez) && [document.body, foco.ref.current].includes(document.activeElement as HTMLDivElement)) {
+      desfazer.current?.querySelector("button")?.focus();
+      // O texto da falha vem antes do botão.
+      if (naoDesfez) desfazer.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [nomeTirado, tirada, naoDesfez, foco.ref]);
+
+  const naoMudou = (mudou && movido.erro) || listaNaoSalvou;
 
   return (
     <>
@@ -253,11 +334,15 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
             : <Aviso titulo="Não deu para trazer os líderes de volta" saida="Use “Trazer de volta” em cada time." erro={volta.erro} />)}
           {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
           {naoSalvou && <Aviso titulo="Não deu para marcar como visto. As entregas continuam aqui." erro={naoSalvou} />}
-          {listaNaoSalvou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={listaNaoSalvou} />}
+          {naoMudou && <Aviso titulo="Não deu para mudar a lista de projetos, ou a mudança pode valer só até fechar o Dux." erro={naoMudou} />}
           {/* Com o bloco Esperando você aberto, é ele que diz. */}
           {!separado && <SobreOsPedidos emTimes />}
-          <div aria-live="polite" ref={desfazer}>
-            {nomeTirado && <p>{nomeTirado} saiu da lista. <Botao nome="Desfazer" de={nomeTirado} aoClicar={() => mudarLista("devolver_projeto", tirada)} /></p>}
+          <div className="desfazer" data-foi={!!foiPara || undefined} ref={desfazer}>
+            <div aria-live="polite">
+              {foiPara && <p>{movido!.nome} foi para {foiPara}. <Botao nome="Desfazer" de={movido!.nome} aoClicar={() => void devolver(movido!)} /></p>}
+              {nomeTirado && <p>{nomeTirado} saiu da lista. <Botao nome="Desfazer" de={nomeTirado} aoClicar={() => mudarLista("devolver_projeto", tirada)} /></p>}
+            </div>
+            {naoDesfez && <Aviso titulo={`Não deu para desfazer a mudança de ${movido!.nome}.`} erro={naoDesfez} tentar={() => void devolver(movido!)} />}
           </div>
           {erroTarefas && lista && <p>As tarefas abaixo são da última leitura que deu certo.</p>}
           {conexao?.ok === false && lista && <p>{ULTIMO_ESTADO}</p>}
@@ -272,7 +357,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
               <ul>{soltos.map((l) => <LinhaDaLista key={l.chave} linha={l} solta atual={l.chave === escolhida} escolher={escolherLinha} />)}</ul>
             </section>
           )}
-          {grupos.map((g) => (
+          {grupos.map((g, i) => (
             <Grupo
               key={g.time.chave}
               {...g}
@@ -281,6 +366,8 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
               completo={completo}
               atual={escolhida}
               escolher={escolherLinha}
+              recusa={mudou || movido?.chave !== g.time.chave ? undefined : movido.erro}
+              aoMover={orgs.lista.length > 1 && conexao?.ok && g.time.pasta ? (para) => mover(g.time, i, para) : undefined}
               aoTirar={conexao?.ok && g.time.tiravel ? () => mudarLista("tirar_projeto", g.time.pasta) : undefined}
             />
           ))}

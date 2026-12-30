@@ -3,9 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { chaveDoAlvo, naoAbriu, quem, useAbrirLider } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
+import { orgDaPasta, pastaNaTela } from "../regras/organizacoes";
 import { frontOfTeam, leaderTarget, norm, slug, type AlvoLider } from "../regras/painel";
 import { nomeNaCaixa, projetosDaCaixa } from "../regras/projetos";
-import type { Terminal } from "../tipos";
+import type { Organizacao, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
 import { Aviso, Botao, LetraDoProjeto, TrazerLider } from "./comum";
 import { anotar, useEscrita } from "./EscreverPedido";
@@ -15,6 +16,9 @@ import { alvoDe } from "./registro";
 import "./novo-lider.css";
 
 const ESPERE = "Espere o outro líder abrir.";
+
+/** O nome escrito, com o ponto da cor dela ao lado. */
+export const NomeDaOrganizacao = ({ org }: { org: Organizacao }) => <><span className="ponto" style={{ background: `var(--projeto-${org.cor})` }} aria-hidden="true" />{org.nome}</>;
 
 /** "Abrir CTO", "Abrir CMO em marketing/". `de`: o projeto. `motivoEm`: o `id` de onde a tela já diz por que ele está preso. Com um `Andamento` ao lado. */
 export function AbrirLider({ alvo, de, tarefa = "", motivoEm, quieto, aoAbrir }: {
@@ -84,7 +88,7 @@ const FRENTE = "nova-frente";
 const OUTRA = "outra-pasta";
 
 export function NovoLider({ aoFechar }: { aoFechar(): void }) {
-  const { terminais, tirados, ctx, pastas } = useDux();
+  const { terminais, tirados, ctx, pastas, orgs } = useDux();
   const { abrirBloco } = useArranjo();
   const { equipes, lendo, naoLeu, reler, abrindo, motivo } = useAbrirLider();
   const id = useId();
@@ -94,7 +98,10 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
   // Sem letra nem número não há pasta para ela: é como não ter nome.
   const frente = slug(escrita) && escrita;
   const { texto } = useEscrita(TAREFA);
-  const [escolhida, setEscolhida] = useState<string>();
+  /** O `norm` da pasta de "Outra pasta", e a organização pedida para ela, se fosse nova. */
+  const [{ escolhida, pedida }, setEscolhida] = useState<{ escolhida?: string; pedida?: string | null }>({});
+  /** Em Todas, a resposta da pessoa. */
+  const [dela, setDela] = useState<string>();
   const [escolhendo, setEscolhendo] = useState(false);
   const [naoEscolheu, setNaoEscolheu] = useState<string>();
 
@@ -106,7 +113,9 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
   }, []);
   useEffect(reler, [reler]);
 
-  const daLista = equipes.filter((e) => !(norm(e.pasta) in tirados)), principais = projetosDaCaixa(daLista);
+  const varias = orgs.lista.length > 1, organizacao = varias ? orgs.na_tela ?? dela ?? null : null;
+  const semOrg = varias && !organizacao;
+  const daLista = equipes.filter((e) => !(norm(e.pasta) in tirados) && (pastaNaTela(e.pasta, orgs) || norm(e.pasta) === escolhida)), principais = projetosDaCaixa(daLista);
   const linhas = daLista.filter((e) => principais.includes(e) || norm(e.pasta) === escolhida).map(({ pasta, existe, time, erro: naoLeuDela }) => {
     const alvo = leaderTarget(terminais ?? [], pasta, frontOfTeam(time), tipo, frente);
     // A subpasta de uma frente que o Dux ainda não conhece passa por "sem time": o próprio líder descobre ao abrir.
@@ -114,12 +123,14 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
     const erro = !alvo.open && existe ? naoLeuDela ?? naoLeuDali : undefined;
     const deOutra = dela && (dela.kind !== alvo.kind || (dela.front ?? "").toLowerCase() !== alvo.front!.toLowerCase());
     const quemE = tipo === "lider" ? quem(tipo, alvo.open?.labels["herdr.frente"] || frente.trim() || frontOfTeam(time)?.front || "") : quem(tipo, "");
-    const diz = alvo.open ? `${quemE} ${ctx.semAgente?.get(alvo.open.address) ?? "aberto"}`
+    const org = orgDaPasta(pasta, orgs), deOutraOrg = norm(pasta) === escolhida && pedida && org !== pedida && `projeto de ${orgs.lista.find((o) => o.id === org)?.nome}`;
+    const situacao = alvo.open ? `${quemE} ${ctx.semAgente?.get(alvo.open.address) ?? "aberto"}`
       : !existe ? "não achei a pasta: escolha em Outra pasta"
       : erro ? "não consegui ler o time"
       : alvo.wait ? ""
       : deOutra ? `${alvo.folder!.split("/").pop()}/ já é do ${quem(dela.kind, dela.front ?? "")}`
       : montado ? "time montado" : "sem time: ele entrevista você";
+    const diz = [deOutraOrg, situacao].filter(Boolean).join(", ");
     return { chave: norm(pasta), pasta, nome: nomeNaCaixa(pasta, equipes, pastas), alvo, diz, erro, abre: existe && !erro && !alvo.open };
   });
   const outro = abrindo && linhas.some(({ alvo, abre }) => abre && chaveDoAlvo(alvo) !== abrindo.chave) && ESPERE;
@@ -139,10 +150,10 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
     setEscolhendo(true);
     setNaoEscolheu(undefined);
     try {
-      const pasta = await invoke<string | null>("escolher_pasta");
+      const pasta = await invoke<string | null>("escolher_pasta", { organizacao });
       if (pasta) {
         porFocar.current = true;
-        setEscolhida(norm(pasta));
+        setEscolhida({ escolhida: norm(pasta), pedida: organizacao });
         reler();
       }
     } catch (e) {
@@ -204,7 +215,18 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
           ))}
           <li ref={escolher} data-chave={OUTRA} tabIndex={-1}>
             <span className="projeto">Outra pasta</span>
-            <Botao nome="Escolher" de="Outra pasta" preso={escolhendo} aoClicar={() => void escolherPasta()} />
+            {varias && orgs.na_tela === null && (
+              <fieldset className="ajuste">
+                <legend>De qual organização é, se for nova?</legend>
+                <div className="opcoes">
+                  {orgs.lista.map((o) => (
+                    <label key={o.id}><input type="radio" name={`${id}-org`} checked={dela === o.id} onChange={() => setDela(o.id)} /><NomeDaOrganizacao org={o} /></label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {semOrg && <p id={`${id}-sem-org`} className="menor">Escolha a organização.</p>}
+            <Botao nome="Escolher" de="Outra pasta" preso={escolhendo || semOrg} porque={semOrg ? `${id}-sem-org` : undefined} aoClicar={() => void escolherPasta()} />
             {naoEscolheu && <p role="alert" className="menor nao-voltou">{naoEscolheu}</p>}
           </li>
         </ul>
