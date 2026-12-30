@@ -408,14 +408,18 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
         // À parte: em alguns Windows, fechar também espera por quem sobrou.
         let quem_fecha = t.clone();
         thread::spawn(move || quem_fecha.console.fechar());
-        let limite = Instant::now() + PRAZO_DO_FIM;
-        while !leitor.is_finished() && Instant::now() < limite {
-            thread::sleep(Duration::from_millis(10));
-        }
-        if !leitor.is_finished() {
+        let acabou = || {
+            let limite = Instant::now() + PRAZO_DO_FIM;
+            while !leitor.is_finished() && Instant::now() < limite {
+                thread::sleep(Duration::from_millis(10));
+            }
+            leitor.is_finished()
+        };
+        if !acabou() {
             t.console.encerrar_todos();
+            // Com prazo: um programa que não nasceu aqui pode ter se ligado a este terminal, e o grupo não o alcança.
+            acabou();
         }
-        let _ = leitor.join();
         t.terminar(codigo)
     });
     Ok((canal, terminal))
