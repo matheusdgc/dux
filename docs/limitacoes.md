@@ -72,6 +72,10 @@
 - Um arquivo de papel sem cabeçalho, só de leitura, que é um atalho ou com um nome de modelo mal escrito não é alterado: a tela diz o motivo.
 - Fechar a fila enquanto um disco lento ainda grava esconde o aviso, se der erro. Abra de novo para ver a fila que ficou.
 
+## Nos limites
+
+- O script do Herdr que grava as pausas não tem trava. Se você mudar uma pausa no Dux e outra no painel do Herdr no mesmo instante, vale a última gravação. A tela relê logo depois e mostra a que ficou.
+
 ## No resto do app
 
 - Com três blocos lado a lado numa janela de 640 px e a letra "Muito maior", os títulos de Times quebram no meio da palavra.

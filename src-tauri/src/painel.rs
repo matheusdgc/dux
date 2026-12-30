@@ -48,6 +48,7 @@ pub enum Laco {
     Conexao,
     Tarefas,
     Limites,
+    Pausas,
 }
 
 /// De onde vêm as tarefas e os limites, e quem traz os líderes de volta.
@@ -75,6 +76,7 @@ pub struct Painel {
     conexao: Notify,
     tarefas: Notify,
     limites: Notify,
+    pausas: Notify,
 }
 
 impl Painel {
@@ -91,6 +93,7 @@ impl Painel {
             conexao: Default::default(),
             tarefas: Default::default(),
             limites: Default::default(),
+            pausas: Default::default(),
         }
     }
 
@@ -109,6 +112,7 @@ impl Painel {
             Laco::Conexao => &self.conexao,
             Laco::Tarefas => &self.tarefas,
             Laco::Limites => &self.limites,
+            Laco::Pausas => &self.pausas,
         };
         laco.notify_one();
     }
@@ -497,8 +501,10 @@ impl Painel {
             seguir_limites(
                 observar_pasta(fontes.core.join("pausas")),
                 &self.limites,
+                &self.pausas,
                 || scripts::uso_por(&fontes.herdr_uso),
                 || scripts::pendentes_por(&fontes.herdr_uso),
+                || scripts::pausas_por(&fontes.herdr_uso),
                 |v| self.publicar("dux://limites", v, |a| &mut a.limites, &emitir),
             ),
         );
@@ -551,7 +557,10 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         };
         let fontes = Fontes {
             herdr_runs: script("runs.py", RUNS),
-            herdr_uso: script("uso.py", "print('[]')"),
+            herdr_uso: script(
+                "uso.py",
+                "print('{}' if sys.argv[1:] == ['pausas'] else '[]')",
+            ),
             herdr_retomar: falso_retomar(pasta),
             core: pasta.join("core"),
         };
@@ -615,7 +624,15 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             .await;
             assert!(painel.atual().tarefas["lido_em"].is_f64());
             assert_eq!(painel.atual().tarefas["ausentes"], json!([sumiu]));
-            ate("os limites", || painel.atual().limites["uso"].is_array()).await;
+            let limites = || {
+                let vistos = vistos.borrow();
+                vistos.iter().filter(|(e, _)| e == "dux://limites").count()
+            };
+            ate("os limites", || limites() == 3).await;
+            let vazios = json!({"uso": [], "pendentes": [], "pausas": {}, "erro": null});
+            assert_eq!(painel.atual().limites, vazios);
+            painel.tentar_de_novo(Laco::Pausas);
+            ate("a leitura só das pausas", || limites() == 4).await;
             let atual = painel.atual();
             assert_eq!(atual.conexao, json!({"ok": true, "erro": null}));
             assert_eq!(atual.terminais[0]["name"], "cto-loja");
@@ -1615,7 +1632,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
 
     #[test]
     fn nomes_dos_lacos() {
-        for nome in ["conexao", "tarefas", "limites"] {
+        for nome in ["conexao", "tarefas", "limites", "pausas"] {
             assert!(
                 serde_json::from_value::<Laco>(json!(nome)).is_ok(),
                 "{nome}"

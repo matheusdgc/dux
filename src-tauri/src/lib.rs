@@ -96,6 +96,7 @@ pub fn run() {
             comandos::ler_relatorio,
             comandos::papeis_dos_times,
             comandos::mudar_fila,
+            comandos::mudar_pausa,
             comandos::conferir_modelos,
             comandos::marcar_visto,
             comandos::times_na_tela,

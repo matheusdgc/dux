@@ -21,6 +21,7 @@ use crate::dados::fila::{self, Mudanca};
 use crate::dados::modelos::{self, Conferidos};
 use crate::dados::organizacoes::{self, Organizacoes};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
+use crate::dados::pausa::{self, MudancaDaPausa};
 use crate::dados::pedidos::{Caixa, NovoDestino, Pedidos, Rascunho, Saida, Vivo};
 use crate::dados::projetos::{devolver, tirados};
 use crate::dados::scripts::{self, Escolha};
@@ -725,6 +726,31 @@ pub async fn conferir_modelos(templates: Vec<String>) -> Conferidos {
     let var = |v: &str| std::env::var_os(v);
     let core = pasta_core(var, None).unwrap_or_default();
     modelos::conferir(templates, core, var, modelos::opencode()).await
+}
+
+/// Muda um campo da pausa de um modelo, neste computador: a tela só chama a partir de um clique. `campo` é `on`,
+/// `5h` ou `semana`, e `de` é o que ela mostrava: se não é mais assim, nada é gravado, e a resposta é `false`.
+#[tauri::command]
+pub async fn mudar_pausa(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    modelo: String,
+    campo: String,
+    de: Value,
+    para: Value,
+) -> Result<bool, String> {
+    let config = app.path().config_dir().ok();
+    let core = pasta_core(|v| std::env::var_os(v), config).unwrap_or_default();
+    let mudanca = MudancaDaPausa {
+        modelo,
+        campo,
+        de,
+        para,
+    };
+    let fim = pausa::mudar(mudanca, &scripts::herdr_uso(), &core).await;
+    // Mesmo com um erro: a tela tem de mostrar o que ficou.
+    painel.tentar_de_novo(Laco::Pausas);
+    fim
 }
 
 /// "Marcar como visto": a tela só chama a partir de um clique. `ate` é o `lido_em` das tarefas à
