@@ -303,6 +303,12 @@ describe("a busca", () => {
     for (const busca of ["r02", "trocar", "revisao"]) expect(tarefas(montar({ ...cena, busca })), busca).toEqual([["vitrine-R02-251217"]]);
   });
 
+  test("acha uma continuação pela sigla e pela descrição dela, com o nome da primeira", () => {
+    const cardapio = tarefa("loja", "cardapio", { objetivo: "Cardápio novo", sigla: "cardapio-R01-261230", descricao: "Cardápio novo" });
+    const cena = { all: [cto("loja")], runs: [cardapio, { ...cardapio, run: "cardapio-2", objetivo: "Corrigir preços", sigla: "cardapio-R02-261230", descricao: "Corrigir preços" }, nova("loja", "login")] };
+    for (const busca of ["cardapio-r01", "cardapio-R02-261230", "corrigir precos"]) expect(tarefas(montar({ ...cena, busca })), busca).toEqual([["cardapio-R01-261230"]]);
+  });
+
   const cena = { all: [cto("Padaria"), cto("loja", { template: "cmo", name: "cmo-loja" })], runs: [nova("Padaria", "Forno novo"), nova("Padaria", "Pão de queijo")] };
 
   test("sem acento nem maiúscula, no projeto e no tipo do líder, com todas as tarefas do time", () => {

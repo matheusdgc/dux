@@ -1,4 +1,6 @@
 /** O bloco Configurações: as seções numa rolagem só, e o que cada uma faz. Os ajustes de aparência estão em `Aparencia.test.tsx`. */
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -231,6 +233,9 @@ describe("Organizações", () => {
 });
 
 describe("Projetos", () => {
+  test("o caminho fica embaixo do nome: ao lado, ele quebraria um nome curto no meio", () =>
+    expect(readFileSync("src/blocos/configuracoes.css", "utf8")).toMatch(/\.configuracoes \.quem-e \{[^}]*display: block;/));
+
   const nomes = (lista?: string) => linhas("Projetos", lista).map((l) => l.querySelector("b")!.textContent);
   const FORA = "Fora da lista";
   const levar = async (projeto: string, org: string) => {

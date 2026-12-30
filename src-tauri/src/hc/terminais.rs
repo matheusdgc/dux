@@ -39,8 +39,11 @@ pub struct Terminal {
     pub rows: Option<u16>,
     /// Vivo mas sem programa: o hc espera poder abrir outro shell nele, e recusa o attach até lá.
     pub lost: bool,
-    /// O agente que roda nele: ver `agente_de`.
+    /// O modelo do agente que roda nele: ver `por_app` e `agente_de`.
     pub agente: Option<String>,
+    /// O status de agora diz quem ele é: o programa na frente pode ser um que ele mesmo abriu.
+    #[serde(skip)]
+    disse_quem_e: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -89,8 +92,8 @@ pub(super) fn ler_terminal(r: &Value) -> Option<Terminal> {
         cols: tamanho("cols"),
         rows: tamanho("rows"),
         lost: r["state"] == "live" && r["reason"].is_string(),
-        // Quem voltou com o núcleo tem no registro um shell vazio: o agente é o que roda agora na frente dele.
         agente: agente_de(&r["foreground"]).or_else(|| agente_de(r)),
+        disse_quem_e: false,
     };
     t.por_status(r);
     Some(t)
@@ -144,6 +147,21 @@ impl Terminal {
         self.status_msg = texto("msg");
         self.status_kind = texto("kind");
         self.status_ms = r["status_ms"].as_u64();
+        self.por_app(&raiz["app"]);
+    }
+
+    /// Quem voltou com o núcleo roda dentro de um shell, e só o próprio agente diz quem é. Um status sem isso, ou limpo,
+    /// não apaga o que já se sabe. O de um filho não conta: pode ser de um subagente.
+    fn por_app(&mut self, app: &Value) {
+        let app = app.as_str();
+        self.disse_quem_e = app.is_some();
+        self.agente = match app {
+            None => return,
+            Some("claude-code") => Some("claude".into()),
+            Some("codex") => Some("codex".into()),
+            // O nome que o Antigravity dá ainda não foi visto: dele, vale o programa.
+            Some(_) => self.agente.take().filter(|a| a == "antigravity"),
+        };
     }
 }
 
@@ -190,7 +208,9 @@ impl Terminais {
             ("finished", Some(t)) => (t.state, t.lost) = ("finished".into(), false),
             ("lost", Some(t)) => t.lost = true,
             // Um comando que o agente roda passa na frente dele: o agente continua lá.
-            ("foreground", Some(t)) => t.agente = agente_de(dados).or(t.agente.take()),
+            ("foreground", Some(t)) if !t.disse_quem_e => {
+                t.agente = agente_de(dados).or(t.agente.take());
+            }
             ("labels", Some(t)) => t.labels = ler_rotulos(&dados["labels"]),
             ("size", Some(t)) => {
                 let lado = |campo: &str| dados[campo].as_u64().and_then(|n| n.try_into().ok());
@@ -488,6 +508,72 @@ mod tests {
             agente(&Terminais::da_foto(&foto(14, &[r]))).as_deref(),
             Some("claude")
         );
+    }
+
+    /// Quem voltou com o núcleo roda dentro de um shell, e só o status diz quem ele é.
+    #[test]
+    fn agente_pelo_status() {
+        let agente = |t: &Terminais| t.lista()[0].agente.clone();
+        let do_registro = |argv: Value, status: Value| {
+            let mut r = registro("t1", "cto-loja");
+            r["argv"] = argv.clone();
+            r["foreground"] = json!({"argv": argv, "name": "x.exe", "pid": 7});
+            r["status"] = status;
+            r["records"] = json!({"a": {"app": "codex", "state": "blocked"}});
+            Terminais::da_foto(&foto(10, &[r]))
+        };
+        let shell = json!(["C:/Git/bin/bash.exe", "--login"]);
+        let diz = |app: &str| json!({"app": app, "state": "idle"});
+        let casos = [
+            (&shell, diz("claude-code"), Some("claude")),
+            (&shell, diz("codex"), Some("codex")),
+            // O de um filho não conta: pode ser um subagente.
+            (&shell, Value::Null, None),
+            (&shell, json!({"state": "idle"}), None),
+            // Um desconhecido não vira modelo, nem deixa valer o do programa que o abriu.
+            (&shell, diz("opencode"), None),
+            (&json!(["claude"]), diz("opencode"), None),
+            (&json!(["codex"]), diz("claude-code"), Some("claude")),
+            (&json!(["claude"]), json!({"state": "idle"}), Some("claude")),
+            // O nome que o Antigravity dá não se conhece: vale o programa.
+            (&json!(["agy"]), diz("outro"), Some("antigravity")),
+        ];
+        for (argv, status, esperado) in casos {
+            let visto = agente(&do_registro(argv.clone(), status.clone()));
+            assert_eq!(visto.as_deref(), esperado, "{argv} {status}");
+        }
+
+        let mut terminais = do_registro(shell, Value::Null);
+        let na_frente = |argv: Value| json!({"argv": argv, "name": "x.exe", "pid": 7});
+        let passos = [
+            (
+                "status",
+                json!({"status": diz("claude-code")}),
+                Some("claude"),
+            ),
+            // O Claude abriu um codex: quem fala ainda é ele.
+            ("foreground", na_frente(json!(["codex"])), Some("claude")),
+            ("status", json!({"status": null}), Some("claude")),
+            (
+                "status",
+                json!({"status": {"state": "idle"}}),
+                Some("claude"),
+            ),
+            // Calado o Claude, o programa volta a dizer.
+            ("foreground", na_frente(json!(["agy"])), Some("antigravity")),
+            (
+                "status",
+                json!({"status": diz("outro")}),
+                Some("antigravity"),
+            ),
+            ("status", json!({"status": diz("codex")}), Some("codex")),
+            ("status", json!({"status": diz("opencode")}), None),
+            ("foreground", na_frente(json!(["bash"])), None),
+        ];
+        for (seq, (tipo, dados, esperado)) in (11..).zip(passos) {
+            terminais.aplicar(&evento(seq, tipo, dados.clone()));
+            assert_eq!(agente(&terminais).as_deref(), esperado, "{tipo} {dados}");
+        }
     }
 
     #[test]

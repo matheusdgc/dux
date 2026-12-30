@@ -200,7 +200,7 @@ describe("nova organização", () => {
     await clicar(botao("Criar"));
     expect([nucleo.de("criar_organizacao"), nucleo.de("escolher_organizacao")]).toEqual([[{ nome: "Empresa" }], [{ id: "empresa" }]]);
     expect([aberta(), document.activeElement === troca(), ouvido(troca())]).toEqual([false, true, "Organização: Empresa"]);
-    expect(screen.getByText("Nenhum projeto aqui ainda. Abra um líder no “+” ou mova um projeto em Times.")).toBeTruthy();
+    expect(screen.getByText("Nenhum projeto aqui ainda. Abra um líder no “+” ou mova um projeto em Configurações.")).toBeTruthy();
     // Aberta de novo, o campo está vazio.
     await abrir(NOVA);
     expect((dentro().getByRole("textbox") as HTMLInputElement).value).toBe("");

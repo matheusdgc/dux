@@ -298,6 +298,12 @@
   text-overflow: ellipsis;
 }
 
+/* Com "espera você" ao lado, o lugar é do nome: sem ele, o tipo cai para a linha de baixo, que não aparece. O `title` o diz. */
+.arvore > li > .ramo .uma-linha:not([data-inteiro]) > .quem-e:has(> .estado) > .texto {
+  flex-wrap: wrap;
+  height: 1lh;
+}
+
 /* A pasta de cima, no fim do nome, é o que separa dois projetos iguais: cortada, não serviria. */
 .arvore [data-inteiro] .texto {
   display: block;

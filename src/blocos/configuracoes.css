@@ -123,6 +123,7 @@
 }
 
 .configuracoes .quem-e {
+  display: block;
   flex: 1 1 calc(9rem * var(--tamanho));
   min-width: 0;
 }

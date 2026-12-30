@@ -1,3 +1,5 @@
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
@@ -226,6 +228,13 @@ test.each([
   const linha = menu().getByRole("button", { name: /^Front/ }), sinal = linha.querySelector<HTMLElement>(".sinal")!;
   expect([sinal.title, sinal.querySelector<HTMLElement>("[data-icone]")!.dataset.icone]).toEqual([estado, icone]);
   expect(linha).toBe(botao(estado === "esperando você" ? "Front espera você, Claude" : `Front, Claude, ${estado}`));
+});
+
+test("no time que espera a pessoa, sem lugar é o tipo do líder que some, e não o nome do projeto", async () => {
+  await montar({ ...loja, terminais: [{ ...cto, status: "blocked", status_msg: "answer: Pode? (Sim · Não)" }] });
+  const nome = arvore()!.querySelector(".quem-e:has(> .estado) > .texto")!;
+  expect([nome.textContent, nome.closest("button")!.title]).toEqual(["loja, CTO", "loja (CTO), Claude: abrir terminal"]);
+  expect(readFileSync("src/blocos/arranjo.css", "utf8")).toMatch(/\.quem-e:has\(> \.estado\) > \.texto \{[^}]*flex-wrap: wrap;[^}]*height: 1lh;/);
 });
 
 test("quem usa o teclado pula os times de uma vez", async () => {

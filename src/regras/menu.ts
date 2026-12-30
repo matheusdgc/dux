@@ -1,12 +1,12 @@
 /** A árvore do menu: cada time, as tarefas dele e os papéis de cada uma. */
 import type { Terminal } from "../tipos";
 import { nomeDoModelo, type ItemEspera } from "./espera";
-import { dicaDaLinha, estadoDoLider, estadoDoTime, modeloDoLider, nomeDaLinha, paraDepoisNa, situacaoDaLinha, type GrupoDaLista, type Linha } from "./lista";
+import { estadoDoLider, estadoDoTime, modeloDoLider, nomeDaLinha, paraDepoisNa, situacaoDaLinha, type GrupoDaLista, type Linha } from "./lista";
 import { leaderStart, norm, phases, roleLabel, runOrder } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel } from "./papeis";
 import { estadoSemLider } from "./projetos";
 import type { ContextoTarefa } from "./tarefas";
-import type { Time } from "./times";
+import { dicaDoRun, type Time } from "./times";
 
 export interface PapelDaLinha {
   role: string;
@@ -94,7 +94,7 @@ export function arvore(grupos: GrupoDaLista[], adiados: ItemEspera[], all: Termi
   }).sort((a, b) => noFim(a.time) - noFim(b.time) || alfabetica(a.nome, b.nome) || alfabetica(a.time.chave, b.time.chave)).flatMap(({ time, linhas, nome, terminal }) => {
     const estado = estadoDoTime({ time, linhas }, ctx), novos = time.cartoes.flatMap((c) => c.retornos).filter((r) => r.novo).length;
     if (!procura && foco && !novos && ["parado", "líder fechado", "sem líder"].includes(estado)) return [];
-    const inteiro = achaTime(time, procura), achadas = linhas.filter((l) => l.cartao && (inteiro || tem(dicaDaLinha(l), procura)));
+    const inteiro = achaTime(time, procura), achadas = linhas.filter((l) => l.cartao && (inteiro || l.cartao.runs.some((r) => tem(dicaDoRun(r), procura))));
     if (!inteiro && !achadas.length) return [];
     return [{ time, nome, ...(terminal && { terminal }), ramo: ramos.get(time)!, estado, doLider: estadoDoLider(time, ctx), modelo: modeloDoLider(time, ctx), novos, tarefas: achadas
       .map((linha) => ({ linha, estado: situacaoDaLinha(linha, adiados, all, ctx).estado.toLowerCase(), papeis: papeisDaLinha(linha, adiados, all, ctx) }))
