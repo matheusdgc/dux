@@ -1,6 +1,6 @@
 /** A árvore do menu: cada time, as tarefas dele e os papéis de cada uma. */
 import type { Terminal } from "../tipos";
-import { estadoDoTime, nomeDaLinha, type GrupoDaLista, type Linha } from "./lista";
+import { dicaDaLinha, estadoDoTime, nomeDaLinha, type GrupoDaLista, type Linha } from "./lista";
 import { norm, phases, roleLabel, runOrder } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel } from "./papeis";
 import { estadoSemLider } from "./projetos";
@@ -56,7 +56,7 @@ export function arvore(grupos: GrupoDaLista[], all: Terminal[], ctx: ContextoTar
     iguais.set(igual, n + 1);
     const estado = estadoDoTime({ time, linhas }, ctx), novos = time.cartoes.flatMap((c) => c.retornos).filter((r) => r.novo).length;
     if (!procura && foco && !novos && ["parado", "líder fechado", "sem líder"].includes(estado)) return [];
-    const inteiro = achaTime(time, procura), achadas = linhas.filter((l) => inteiro || tem(nomeDaLinha(l), procura));
+    const inteiro = achaTime(time, procura), achadas = linhas.filter((l) => inteiro || tem(dicaDaLinha(l), procura));
     if (!inteiro && !achadas.length) return [];
     return [{ time, nome, ...(terminal && { terminal }), ramo: `${igual}|${n}`, estado, novos, tarefas: achadas.map((linha) => ({ linha, papeis: papeisDaLinha(linha, all, ctx) }))
       .sort((a, b) => alfabetica(nomeDaLinha(a.linha), nomeDaLinha(b.linha)) || alfabetica(a.linha.chave, b.linha.chave)) }];

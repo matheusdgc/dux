@@ -4,12 +4,14 @@ import { lideresVivos, nomeDaTarefa, pastaDe, semEscolha, type ItemEspera } from
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
 import { dentro, estadoCartao, estadoLider, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
-import { nomeDoRun, type Time } from "./times";
+import { dicaDoRun, nomeDoRun, type Time } from "./times";
 
 export type EstadoNoMapa = "esperando você" | "trabalhando" | "falhou" | "aguardando" | "entregou" | "parado";
 export interface Linha {
   /** O nome da tarefa, ou o do terminal de um avulso. */
   texto: string;
+  /** O que o mouse em cima do nome diz, se é o de uma tarefa. */
+  dica?: string;
   estado: Exclude<EstadoNoMapa, "entregou" | "parado">;
   /** Em "falhou" e "aguardando". */
   motivo?: string;
@@ -81,7 +83,7 @@ interface Cartao {
   equipe: Equipe;
   runs: Run[];
   /** O nome da tarefa e a chave dela, como na `Linha`. */
-  daTarefa: Pick<Linha, "texto" | "cartao">;
+  daTarefa: Pick<Linha, "texto" | "dica" | "cartao">;
 }
 /** Um papel de uma das tarefas de um cartão. */
 interface Parte { cartao: Cartao; run: Run; papel: Papel }
@@ -96,7 +98,7 @@ function equipesDe(times: Time[], lideres: { terminal: Terminal; nome: string }[
     const abrem = new Set(dela.flatMap((t) => t.cartoes));
     // A ordem de Times muda quando alguém passa a esperar; a do Mapa não pode.
     const cartoes = dela.flatMap((t) => [...t.cartoes, ...t.vistas]).sort((a, b) => alfabetica(a.chave, b.chave));
-    equipe.cartoes = cartoes.map((c) => ({ equipe, runs: c.runs, daTarefa: { texto: nomeDoRun(c.runs[0]), cartao: abrem.has(c) ? c.chave : undefined } }));
+    equipe.cartoes = cartoes.map((c) => ({ equipe, runs: c.runs, daTarefa: { texto: nomeDoRun(c.runs[0]), dica: c.runs[0].sigla ? dicaDoRun(c.runs[0]) : undefined, cartao: abrem.has(c) ? c.chave : undefined } }));
     return equipe;
   }
   return [

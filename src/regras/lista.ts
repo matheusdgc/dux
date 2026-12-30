@@ -5,7 +5,7 @@ import { isCto, roleLabel } from "./painel";
 import { faseDoPapel, papeisDe } from "./papeis";
 import { estadoSemLider } from "./projetos";
 import { estadoVivo, vivosDoRun, type ContextoTarefa } from "./tarefas";
-import { nomeDoRun, runDaSegurada, timeDoLider, type CartaoTime, type Time } from "./times";
+import { dicaDoRun, nomeDoRun, runDaSegurada, timeDoLider, type CartaoTime, type Time } from "./times";
 
 export interface Linha {
   /** A do cartão ou, sem ele, `pedido:<chave do item>`. A mesma enquanto a tarefa ou o pedido existir. */
@@ -80,6 +80,9 @@ export function nomeDaLinha({ cartao, pedidos: [item] }: Linha, solta?: boolean)
   if (cartao) return nomeDoRun(cartao.runs[0]);
   return item.terminal && isCto(item.terminal) ? ["Pedido do líder", solta && item.time].filter(Boolean).join(", ") : item.titulo;
 }
+
+/** O que o mouse em cima do nome da linha diz. */
+export const dicaDaLinha = (linha: Linha) => (linha.cartao ? dicaDoRun(linha.cartao.runs[0]) : nomeDaLinha(linha));
 
 const e = new Intl.ListFormat("pt-BR");
 /** Os papéis com quem a tarefa está: os que esperam a pessoa ou, se nenhum espera, os que trabalham. */

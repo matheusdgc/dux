@@ -7,7 +7,7 @@ import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useCartoesDePedido, useDux } from "../estado/useDux";
 import type { GrupoDoMenu } from "../regras/aparencia";
 import { linhasDeUso } from "../regras/limites";
-import { listaDeTimes, nomeDaLinha } from "../regras/lista";
+import { dicaDaLinha, listaDeTimes, nomeDaLinha } from "../regras/lista";
 import { achaTime, arvore, tipoDoLider } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
 import { useArranjo, useNoArranjo } from "./Arranjo";
@@ -179,7 +179,7 @@ function Itens({ faixa }: { faixa: boolean }) {
                         chave={noMenu(linha.chave)}
                         seta={papeis.length ? `Papéis: ${nome}` : undefined}
                         {...ramo(linha.chave)}
-                        item={<button type="button" data-item aria-current={linha.chave === escolhida || undefined} title={nome} onClick={irATarefa}><span className="texto">{nome}</span></button>}
+                        item={<button type="button" data-item aria-current={linha.chave === escolhida || undefined} title={dicaDaLinha(linha)} onClick={irATarefa}><span className="texto">{nome}</span></button>}
                       >
                         {papeis.map(({ role, nome: papel, estado, terminal }) => (
                           <li key={role}>

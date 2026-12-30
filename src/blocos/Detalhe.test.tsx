@@ -62,6 +62,33 @@ const campo = () => detalhe().getByRole("textbox") as HTMLTextAreaElement;
 const digitar = (texto: string) => act(async () => { fireEvent.change(campo(), { target: { value: texto } }); });
 const ESCOLHA = "Escolha uma tarefa na lista.";
 
+describe("a sigla da tarefa", () => {
+  const comSigla = { ...login, sigla: "login-R05.2-261222", descricao: "Arrumar o login\nEtapas: Construção" };
+  const daSigla = () => detalhe().getByRole("button", { name: "login-R05.2-261222" });
+
+  test("é o nome na lista e no detalhe, com a descrição no mouse em cima; sem ela, continua o objetivo", async () => {
+    await montar({ runs: [pronta, comSigla] });
+    await escolher(LOGIN);
+    expect([linha(VITRINE).querySelector("b")!.textContent, linha(LOGIN).querySelector("b")!.textContent, nome()])
+      .toEqual(["Trocar a vitrine", "login-R05.2-261222", "login-R05.2-261222"]);
+    expect(linha(LOGIN).querySelector("button")!.title).toBe("login-R05.2-261222\nArrumar o login\nEtapas: Construção");
+    expect(daSigla().title).toContain("Arrumar o login\nEtapas: Construção\nClique para copiar");
+  });
+
+  test("um clique copia e diz se deu certo", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("não"));
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    await montar({ runs: [comSigla] });
+    await act(async () => { fireEvent.click(daSigla()); });
+    expect(writeText).toHaveBeenCalledWith("login-R05.2-261222");
+    expect(detalhe().getByText("Copiada")).toBeTruthy();
+    await passar(1500);
+    expect(detalhe().queryByText("Copiada")).toBeNull();
+    await act(async () => { fireEvent.click(daSigla()); });
+    expect(detalhe().getByText("Não copiou")).toBeTruthy();
+  });
+});
+
 describe("a escolha é da pessoa", () => {
   test("a primeira linha já vem escolhida; escolher outra mostra o detalhe dela, e só ela é a atual", async () => {
     await montar();

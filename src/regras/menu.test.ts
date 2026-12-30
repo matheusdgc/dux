@@ -204,6 +204,11 @@ describe("um time montado e sem líder", () => {
 });
 
 describe("a busca", () => {
+  test("acha a tarefa pela sigla e também pelas palavras da descrição", () => {
+    const cena = { all: [cto("loja")], runs: [tarefa("loja", "vitrine", { objetivo: "Trocar a vitrine", sigla: "vitrine-R02-251217", descricao: "Trocar a vitrine\nEtapas: Revisão" }), nova("loja", "login")] };
+    for (const busca of ["r02", "trocar", "revisao"]) expect(tarefas(montar({ ...cena, busca })), busca).toEqual([["vitrine-R02-251217"]]);
+  });
+
   const cena = { all: [cto("Padaria"), cto("loja", { template: "cmo", name: "cmo-loja" })], runs: [nova("Padaria", "Forno novo"), nova("Padaria", "Pão de queijo")] };
 
   test("sem acento nem maiúscula, no projeto e no tipo do líder, com todas as tarefas do time", () => {

@@ -1,5 +1,5 @@
 /** A linha escolhida em Times, inteira: quem espera e a resposta, o que voltou, o plano, os papéis e o campo para falar com o líder. */
-import type { Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { useDux } from "../estado/useDux";
 import { ha } from "../regras/datas";
 import { nomeDaLinha, situacaoDaLinha, type Linha } from "../regras/lista";
@@ -7,7 +7,7 @@ import { roleLabel } from "../regras/painel";
 import { destinoDe } from "../regras/pedidos";
 import { ANTERIOR, horaDe } from "../regras/retornos";
 import { estadoTarefa, type SituacaoTarefa } from "../regras/tarefas";
-import { nomeDoRun, type CartaoTime, type Time } from "../regras/times";
+import { dicaDoRun, nomeDoRun, type CartaoTime, type Time } from "../regras/times";
 import { motivoSemAgente } from "../regras/volta";
 import type { Run } from "../tipos";
 import { Amparo, Aviso, Botao, Estado, Novo, SEM_CONEXAO, TrazerLider } from "./comum";
@@ -18,6 +18,24 @@ import { TarefaAberta } from "./TarefaAberta";
 /** "há 5 min, 2ª rodada, líder fechado" */
 const detalhes = (hora: string | false, { rodada }: SituacaoTarefa, liderFechado?: boolean) =>
   [hora, rodada && `${rodada}ª rodada`, liderFechado && "líder fechado"].filter(Boolean).join(", ");
+
+/** O nome de uma tarefa no título. Se é a sigla, clicar copia, para colar num pedido ao líder. */
+function NomeDaTarefa({ run }: { run: Run }) {
+  const [copia, setCopia] = useState<"Copiada" | "Não copiou">();
+  useEffect(() => {
+    if (!copia) return;
+    const relogio = setTimeout(() => setCopia(undefined), 1500);
+    return () => clearTimeout(relogio);
+  }, [copia]);
+  if (!run.sigla) return nomeDoRun(run);
+  const copiar = () => navigator.clipboard.writeText(run.sigla!).then(() => setCopia("Copiada"), () => setCopia("Não copiou"));
+  return (
+    <>
+      <button type="button" className="sigla" title={`${dicaDoRun(run)}\nClique para copiar a sigla`} onClick={copiar}>{run.sigla}</button>
+      <span role="status" className="menor">{copia}</span>
+    </>
+  );
+}
 
 /** O motivo do estado e o retorno mais novo, com quem o escreveu. */
 function OQueVoltou({ situacao: { motivo }, retornos: [ultimo] }: CartaoTime) {
@@ -37,7 +55,7 @@ function Partes({ runs, time }: { runs: Run[]; time: Time }) {
     return (
       <div key={r.dir} className="parte">
         <div className="alto">
-          <h3>{r.run === r.grupo ? "Tarefa inicial" : nomeDoRun(r)}</h3>
+          <h3>{r.run === r.grupo ? "Tarefa inicial" : <NomeDaTarefa run={r} />}</h3>
           <Estado texto={dele.estado} />
         </div>
         {dele.motivo && <p>{dele.motivo}</p>}
@@ -89,7 +107,7 @@ function Conteudo({ linha, time }: { linha: Linha; time?: Time }) {
   return (
     <>
       <div className="corpo">
-        <h2 tabIndex={-1}>{nomeDaLinha(linha)}</h2>
+        <h2 tabIndex={-1}>{cartao ? <NomeDaTarefa run={cartao.runs[0]} /> : nomeDaLinha(linha)}</h2>
         <p className="menor">{onde.filter(Boolean).join(", ")}</p>
         {pedidos.length > 0 ? <ul>{pedidos.map((i) => <Pedido key={i.chave} item={i} naTarefa comComplemento={!!cartao && cartao.runs.length > 1} />)}</ul> : <OQueVoltou {...cartao!} />}
         {cartao && time && (

@@ -141,7 +141,8 @@ export const pastaDe = (t: Terminal) => t.labels["herdr.project"] || t.cwd || ""
 /** O nome que a tarefa tem em Times. Só com a mesma pasta: outro projeto pode ter uma tarefa de mesmo nome. */
 export function nomeDaTarefa({ terminal: t, tarefa }: Pick<ItemEspera, "terminal" | "tarefa">, runs: Run[]): string | undefined {
   const dela = (r: Run) => r.run === tarefa && [r.project, r.folder].some((p) => p && norm(p) === norm(pastaDe(t!)));
-  return (t && runs.find(dela)?.objetivo) || tarefa;
+  const run = t && runs.find(dela);
+  return run?.sigla || run?.objetivo || tarefa;
 }
 /** "Front, Arrumar o login": como `titulo`, com o nome que a tarefa tem em Times. */
 export function nomeDoTerminal(t: Terminal, runs: Run[]): string {

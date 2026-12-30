@@ -221,6 +221,10 @@ export interface Run {
   cto: { address?: string; name?: string } | null;
   team: string | null;
   objetivo: string | null;
+  /** "uxui-review-R05.2-261229": a tarefa, a vez dela no projeto, a rodada de correção e o dia, de trás para a frente. Falta num herdr-runs antigo. */
+  sigla?: string | null;
+  /** O objetivo inteiro, com o detalhe do líder e as etapas, já em linhas curtas. */
+  descricao?: string | null;
   etapas: string[] | null;
   fases: string[] | null;
   /** Quem refaz e quem reprovou. */

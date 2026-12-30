@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
 import { desdeQuando, ha } from "../regras/datas";
-import { estadoDoTime, listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
+import { dicaDaLinha, estadoDoTime, listaDeTimes, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
 import { norm } from "../regras/painel";
 import { alvoDoTime, estadoSemLider } from "../regras/projetos";
 import { DEMORANDO } from "../regras/volta";
@@ -91,7 +91,7 @@ function LinhaDaLista({ linha, atual, solta, escolher }: { linha: Linha; atual: 
   return (
     // O foco de uma linha que sumiu vem para a vizinha, e não para o botão dela.
     <li className="linha-do-time" data-chave={chave} data-pedidos={pedidos.map((i) => i.chave).join("\n")} data-estado={estado.toLowerCase()} tabIndex={-1}>
-      <button type="button" aria-current={atual || undefined} onClick={() => escolher(chave)}>
+      <button type="button" aria-current={atual || undefined} title={cartao && dicaDaLinha(linha)} onClick={() => escolher(chave)}>
         <span className="lugar-do-icone"><IconeDoEstado estado={estado} /></span>
         <b>{nomeDaLinha(linha, solta)}</b>{" "}
         {em !== null && <span className="menor hora">{ha(agora - em)}</span>}{" "}
