@@ -116,6 +116,12 @@ function donoDe(card: Run[], all: Terminal[], lideres: Terminal[]): Dono {
   return { pasta, tipo: lider ? leaderKind(lider) : tipo, lider, fechado: !!(cto.address || cto.name) };
 }
 
+/** As tarefas abertas que Times dá a este líder. */
+export function runsDoLider(runs: Run[], all: Terminal[], lider: Terminal): Run[] {
+  const lideres = lideresVivos(all);
+  return cartoes(runs).filter((card) => donoDe(card, all, lideres).lider?.address === lider.address).flat();
+}
+
 /**
  * `desde` e `ctx.agora` em segundos: as entregas até `desde` já foram vistas, menos as de `emAndamento`. `tirados`: os
  * projetos que a pessoa tirou da lista, por `norm`, e quando, em ms. `pastas`: as de todos os projetos que o Dux conhece, para

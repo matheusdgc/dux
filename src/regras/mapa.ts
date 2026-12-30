@@ -1,7 +1,7 @@
 /** Quem fica em cada faixa do Mapa, e em que estado. */
 import type { Organizacoes, Papel, PapeisDoTime, PapeisLidos, PapelDoTime, Pendente, Run, Terminal } from "../tipos";
 import { lideresVivos, nomeDaTarefa, pastaDe, semEscolha, type ItemEspera } from "./espera";
-import { naTela, orgDoItem, pastaNaTela } from "./organizacoes";
+import { naTela, orgDoItem, orgDoLider, pastaNaTela } from "./organizacoes";
 import { isCto, knownAgents, knownRoles, LEADERS, leaderType, norm, phases, roleLabel, roleName, roleTerminals } from "./painel";
 import { faseDoPapel, papeisDe, umPorPapel, type PapelDoCartao } from "./papeis";
 import { dentro, estadoCartao, estadoLider, estadoVivo, liderDe, type ContextoTarefa } from "./tarefas";
@@ -273,7 +273,7 @@ function resumir(todos: { estado: EstadoNoMapa }[], lido: PapeisDoTime | undefin
 }
 
 export function mapa(d: Dados): Mapa {
-  const { terminais, ctx, itens, papeis, orgs } = d;
+  const { runs, terminais, ctx, itens, papeis, orgs } = d;
   const equipes = equipesDe(d.times, d.lideres);
   const { semTime: semEquipe, deFora } = colocarTerminais(equipes, d);
   const semTime = semEquipe.filter(({ terminal }) => daTela({ terminal }, d));
@@ -283,8 +283,8 @@ export function mapa(d: Dados): Mapa {
 
   const abriu = (e: Equipe) => e.lider?.created_ms ?? Infinity;
   visiveis.sort((a, b) => alfabetica(a.nome, b.nome) || abriu(a) - abriu(b) || alfabetica(a.chave, b.chave));
-  // Também a do líder que está numa pasta e comanda o time de outra.
-  const mostra = (e: Equipe) => !orgs || e.pastas.some((pasta) => pastaNaTela(pasta, orgs));
+  // A pasta do líder não basta: ele pode comandar o time de outra.
+  const mostra = ({ lider, pastas }: Equipe) => !orgs || (lider ? naTela(orgDoLider(lider, runs, terminais, orgs), orgs) : pastas.some((pasta) => pastaNaTela(pasta, orgs)));
   const faixas = visiveis.filter(mostra).map((e): Faixa => {
     colocarOutros(e, deFora, terminais, ctx);
     const { chave, nome, lider } = e, avulsos = ordenar(e.avulsos);

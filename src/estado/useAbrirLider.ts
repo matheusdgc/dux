@@ -152,7 +152,7 @@ export function useAbrirLider(): AbrirLider {
   return abrir;
 }
 
-/** Os de `useTimes`, com os que estão montados e sem líder: a lista de Times e a árvore do menu. */
+/** Os times da organização da tela, com os que estão montados e sem líder: a lista de Times e a árvore do menu. */
 export function useTimesDaTela(): Time[] | null {
   const { terminais, tirados, pastas, orgs } = useDux();
   const { equipes } = useAbrirLider();

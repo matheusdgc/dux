@@ -158,7 +158,7 @@ export function useIrAosPedidos() {
   return (chave?: string) => {
     const fora = [...itens, ...adiados].some((i) => i.chave === chave) ? undefined : todosItens.find((i) => i.chave === chave);
     if (fora?.terminal) return abrirBloco("terminal", alvoDe(fora.terminal));
-    // Se falhar, a tela só não muda.
+    // A falha fica em `naoTrocou`.
     if (fora) escolherOrganizacao(orgDoItem(fora, runs ?? [], terminais ?? [], orgs)).catch(() => {});
     const separado = !chave || !!api?.getPanel("esperando");
     abrirBloco(separado ? "esperando" : "times");
@@ -295,13 +295,14 @@ export const Recusa = ({ recusa }: { recusa?: { embaixo: boolean } }) =>
   <p role="status" className="recusa" data-embaixo={recusa?.embaixo}>{recusa && "Espere um instante e clique de novo."}</p>;
 
 /** `emTimes`: a lista já diz que está lendo e que ninguém espera. */
-function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTarefas, erro, semLer }: Dux, emTimes?: boolean): string {
+function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTarefas, erro, semLer, orgs }: Dux, emTimes?: boolean): string {
   if (itens.length) return `${itens.length} esperando você.`;
   if (erro || conexao?.ok === false || erroTarefas || limites?.erro) return "";
   // Sem as tarefas, os papéis de um modelo cadastrado ainda não são reconhecidos.
   if (!conexao || !terminais || !runs || !limites?.pendentes) return emTimes ? "" : "Lendo…";
   if (semLer) return `Não deu para ler a tela de ${semLer} ${semLer === 1 ? "agente" : "agentes"}. Pode haver pergunta sem aparecer aqui.`;
-  return adiados.length || emTimes ? "" : "Ninguém esperando você.";
+  if (adiados.length || emTimes) return "";
+  return orgs.na_tela !== null && orgs.lista.length > 1 ? "Ninguém esperando você nesta organização." : "Ninguém esperando você.";
 }
 
 /** O que se diz dos pedidos além de cada um deles, no bloco Esperando você e em Times. */
@@ -311,6 +312,7 @@ export function SobreOsPedidos({ emTimes }: { emTimes?: boolean }) {
     <>
       {dux.limites?.erro && <Aviso titulo="Não deu para ler os limites" erro={dux.limites.erro} tentar={lerDeNovo.limites} />}
       {dux.naoAdiou && <Aviso titulo="Não deu para salvar o “Responder depois”. A lista pode voltar como estava quando o Dux abrir de novo." erro={dux.naoAdiou} />}
+      {dux.naoTrocou && <Aviso titulo="Não deu para trocar de organização." erro={dux.naoTrocou} />}
       {/* Com itens, só para leitores de tela: quem vê tem a contagem no menu. */}
       <p aria-live="polite" className={dux.itens.length ? "so-leitor no-fluxo" : "menor"}>{situacao(dux, emTimes)}</p>
     </>

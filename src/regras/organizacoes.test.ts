@@ -82,6 +82,31 @@ describe("orgDoItem", () => {
   it("sem nada encontrado, é null", () => expect(segurada("outra-front", [run()])).toBeNull());
 });
 
+describe("o líder que comanda tarefas de outra pasta", () => {
+  const doCto = { cto: { address: "cto", name: "cto-loja" } }, doJardim = { ...noJardim, ...doCto };
+  const papel = (run: string) => front({ name: `${run}-front-claude`, parent: "cto", labels: { "herdr.project": "C:/projetos/loja" } });
+  const comTarefas = (t: Terminal, runs: ReturnType<typeof run>[], l: Partial<Terminal> = {}) => de(t, [lider(l), t], runs);
+  it.each([["numa worktree sem rótulo", { cwd: "D:/worktrees/x" }], ["com o rótulo de outro projeto", { labels: { "herdr.project": "C:/projetos/loja" } }]])("%s, é da organização delas, com os papéis dele", (_, l) => {
+    expect(de(lider(l), undefined, [run(doJardim)])).toBe("b");
+    expect(comTarefas(papel("login"), [run(doJardim)], l)).toBe("b");
+    expect(comTarefas(papel("outra"), [run(doJardim)], l)).toBe("b");
+  });
+  it("a lista cortada não muda isso", () => {
+    const cheia = Array.from({ length: MAXIMO_DE_TAREFAS }, (_, i) => run({ ...doJardim, run: `t${i}` }));
+    expect([de(lider(), undefined, cheia), comTarefas(papel("t1"), cheia)]).toEqual(["b", "b"]);
+  });
+  it("com tarefas de duas, ele não dá para saber; o papel é da tarefa dele", () => {
+    const runs = [run({ ...doCto, run: "caixa" }), run(doJardim)];
+    expect(de(lider(), undefined, runs)).toBeNull();
+    expect(["caixa", "login", "outra"].map((nome) => comTarefas(papel(nome), runs))).toEqual(["a", "b", null]);
+  });
+  it("a tarefa de mesmo nome de outro líder não conta", () => {
+    const deOutro = run({ ...noJardim, cto: { address: "z9", name: "cto-jardim" } });
+    expect(comTarefas(papel("login"), [run({ ...doCto, run: "caixa" }), deOutro])).toBe("a");
+  });
+  it("as guardadas não contam", () => expect(de(lider(), undefined, [run({ ...doJardim, archived: true })])).toBe("a"));
+});
+
 describe("naTela", () => {
   it("o que não se sabe de quem é aparece em qualquer escolha", () => {
     for (const na_tela of [null, "a", "pessoal"]) expect(naTela(null, { ...orgs, na_tela })).toBe(true);

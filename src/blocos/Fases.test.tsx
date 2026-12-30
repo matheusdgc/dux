@@ -2,7 +2,7 @@ import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { entregou, papel, pendente, run, terminal } from "../../tests/exemplos";
 import { nucleoFalso, semLimites, tudoLido } from "../../tests/nucleo";
-import { DuxProvider, useTimes } from "../estado/useDux";
+import { DuxProvider, useTodosTimes } from "../estado/useDux";
 import { nomeDoRun } from "../regras/times";
 import type { Run, Terminal } from "../tipos";
 import { Fases } from "./Fases";
@@ -16,7 +16,7 @@ const pronta = run({ run: "vitrine", grupo: "vitrine", objetivo: "Trocar a vitri
 
 /** A linha de fases de cada tarefa, como na Central. */
 function Todas() {
-  const times = useTimes();
+  const times = useTodosTimes();
   return times?.flatMap((t) => t.cartoes).map((c) => (
     <section key={c.chave} aria-label={nomeDoRun(c.runs[0])}><Fases run={c.runs[0]} /></section>
   ));

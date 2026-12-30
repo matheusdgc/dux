@@ -426,12 +426,12 @@ describe("as organizações", () => {
     expect([dux.orgs.na_tela, chaves(), nomes(times)]).toEqual([null, ["t1", "p1"], ["loja (CTO)", "padaria (CTO)"]]);
   });
 
-  test("itens, adiados, times e líderes da tela são só da escolhida; todosItens e lideres, de todas", async () => {
+  test("itens, adiados e líderes da tela são só da escolhida; todosItens, lideres e times, de todas", async () => {
     const nucleo = await comecar("pessoal");
-    expect([chaves(), nomes(times), nomes(dux.lideresDaTela)]).toEqual([["t1"], ["loja (CTO)"], ["loja (CTO)"]]);
-    expect([dux.todosItens.map((i) => i.chave), nomes(dux.lideres)]).toEqual([["t1", "p1"], ["loja (CTO)", "padaria (CTO)"]]);
+    expect([chaves(), nomes(dux.lideresDaTela)]).toEqual([["t1"], ["loja (CTO)"]]);
+    expect([dux.todosItens.map((i) => i.chave), nomes(dux.lideres), nomes(times)]).toEqual([["t1", "p1"], ["loja (CTO)", "padaria (CTO)"], ["loja (CTO)", "padaria (CTO)"]]);
     await nucleo.emitir("organizacoes", duasOrganizacoes("empresa"));
-    expect([chaves(), nomes(times), nomes(dux.lideresDaTela)]).toEqual([["p1"], ["padaria (CTO)"], ["padaria (CTO)"]]);
+    expect([chaves(), nomes(dux.lideresDaTela)]).toEqual([["p1"], ["padaria (CTO)"]]);
     await act(() => dux.responderDepois(dux.itens[0]));
     expect([chaves(), dux.adiados.map((i) => i.chave), dux.todosItens.map((i) => i.chave)]).toEqual([[], ["p1"], ["t1", "p1"]]);
     await nucleo.emitir("organizacoes", duasOrganizacoes("pessoal"));
@@ -464,7 +464,7 @@ describe("as organizações", () => {
     expect(dux.naTela.emAndamento).toEqual(expect.arrayContaining([forno.dir, massa.dir]));
     await act(() => dux.marcarVisto());
     expect(nucleo.de("marcar_visto")).toEqual([{ ate: SEG, emAndamento: [massa.dir, forno.dir] }]);
-    expect(times![0]).toMatchObject({ cartoes: [], vistas: [{ retornos: [{ novo: false }] }] });
+    expect(times!.find((t) => t.nome === "loja (CTO)")).toMatchObject({ cartoes: [], vistas: [{ retornos: [{ novo: false }] }] });
     const novos = () => times!.flatMap((t) => t.cartoes).map((c) => [c.runs[0].run, c.retornos[0].novo]).sort();
     await nucleo.emitir("organizacoes", duasOrganizacoes("empresa"));
     expect(novos()).toEqual([["forno", true], ["massa", true]]);

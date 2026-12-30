@@ -3,7 +3,7 @@ import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
-import { naTela, orgDoItem, pastaNaTela } from "../regras/organizacoes";
+import { naTela, orgDoItem, orgDoLider, pastaNaTela } from "../regras/organizacoes";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { cartoesDePedido, type CartaoPedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
@@ -103,6 +103,8 @@ export interface Dux extends Dados, AcoesDosPedidos {
   lideresDaTela: Lider[];
   /** `null`: todas. Só a partir de um clique. O que mudou chega em `orgs`. Rejeita se não deu para salvar. */
   escolherOrganizacao(id: string | null): Promise<void>;
+  /** Por que a última troca não aconteceu. Fica aqui porque quem pediu pode ser um botão de qualquer bloco. */
+  naoTrocou?: string;
   /** Os da tela que ela deixou para depois, enquanto o pedido é o mesmo. */
   adiados: ItemEspera[];
   /** O `ctx` de `estadoTarefa`: ignora o "Responder depois". */
@@ -324,6 +326,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [escolhida, escolher] = useState<string | null>(null);
   const [lidas, setLidas] = useState<Record<string, number>>({});
   const [naoAdiou, setNaoAdiou] = useState<string>();
+  const [naoTrocou, setNaoTrocou] = useState<string>();
   const [respostas, setRespostas] = useState<Record<string, Resposta>>({});
   // As mesmas, mas na hora, sem esperar o React: um segundo clique poderia responder ao pedido seguinte.
   const jaRespostas = useRef(respostas);
@@ -384,7 +387,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   }, [guardarVoltas]);
 
   const ler = useCallback((novas: Record<string, number>) => setLidas((l) => ({ ...l, ...novas })), []);
-  const escolherOrganizacao = useCallback((id: string | null) => invoke<void>("escolher_organizacao", { id }), []);
+  const escolherOrganizacao = useCallback((id: string | null) => invoke<void>("escolher_organizacao", { id }).then(() => setNaoTrocou(undefined), (e) => {
+    setNaoTrocou(String(e));
+    throw e;
+  }), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
   const comAgente = useRef(new Set<string>());
@@ -437,8 +443,9 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       projetos,
       pastas,
       lideres,
-      lideresDaTela: lideres.filter((l) => pastaNaTela(pastaDe(l.terminal), orgs)),
+      lideresDaTela: lideres.filter((l) => naTela(orgDoLider(l.terminal, dados.runs ?? [], all, orgs), orgs)),
       escolherOrganizacao,
+      naoTrocou,
       adiados: daTela(paraDepois),
       ctx,
       responderDepois,
@@ -471,7 +478,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       abrirCartao,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao, naoTrocou]);
 
   // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
   useEffect(() => {
@@ -495,14 +502,8 @@ export function useTodosTimes(): Time[] | null {
   return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes), [runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes]);
 }
 
-/** Os da organização da tela. */
-export function useTimes(): Time[] | null {
-  const { orgs } = useDux(), todos = useTodosTimes();
-  return useMemo(() => todos && todos.filter((t) => pastaNaTela(t.pasta, orgs)), [todos, orgs]);
-}
-
 /**
- * Os cartões da Central, com um líder da organização da tela entre os do pedido. Se falta o que não deu para ler, com o que já se sabe: um pedido não some da tela.
+ * Os cartões da Central, com um líder ou uma tarefa da organização da tela. Se falta o que não deu para ler, com o que já se sabe: um pedido não some da tela.
  * `lugares`: ver `cartoesDePedido`.
  */
 export function useCartoesDePedido(lugares?: Record<string, number>) {
@@ -511,7 +512,8 @@ export function useCartoesDePedido(lugares?: Record<string, number>) {
     const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
     if (!pedidos || !runs || !all) return null;
     const { abertos, concluidos } = cartoesDePedido(pedidos.lista, runs, all, ctx, lugares, lideres, pastas);
-    const daTela = ({ pedido }: CartaoPedido) => pedido.destinos.some((d) => pastaNaTela(d.pastas[0], orgs));
+    const daTela = ({ pedido, partes }: CartaoPedido) => pedido.destinos.some((d) => pastaNaTela(d.pastas[0], orgs))
+      || partes.some((p) => p.runs.some((r) => pastaNaTela(r.project || r.folder, orgs)));
     return { abertos: abertos.filter(daTela), concluidos: concluidos.filter(daTela) };
   }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares, lideres, pastas, orgs]);
 }

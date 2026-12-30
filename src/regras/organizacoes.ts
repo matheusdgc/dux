@@ -3,7 +3,7 @@ import type { Organizacoes, Run, Terminal } from "../tipos";
 import { pastaDe, type ItemEspera } from "./espera";
 import { isCto, norm, roleName } from "./painel";
 import { dentro, liderDe } from "./tarefas";
-import { listaCortada } from "./times";
+import { listaCortada, runsDoLider } from "./times";
 
 /** A mais funda das registradas em que a pasta fica. */
 const registrada = (pasta: string, { projetos }: Organizacoes) =>
@@ -14,22 +14,36 @@ export function orgDaPasta(pasta: string, orgs: Organizacoes): string {
   return (p !== undefined && orgs.lista.find((o) => o.id === orgs.projetos[p])?.id) || "pessoal";
 }
 
+const daTarefa = (r: Run, orgs: Organizacoes) => orgDaPasta(r.project || r.folder, orgs);
+const umaSo = (todas: string[]) => (new Set(todas).size === 1 ? todas[0] : null);
+
 /** A dos runs de mesmo nome: `null` sem nenhum, se são de organizações diferentes ou se pode haver outro fora da lista. */
 function orgDosRuns(mesmos: Run[], runs: Run[], orgs: Organizacoes): string | null {
   if (listaCortada(runs)) return null;
   const abertos = mesmos.filter((r) => !r.archived);
-  const todas = new Set((abertos.length ? abertos : mesmos).map((r) => orgDaPasta(r.project || r.folder, orgs)));
-  return todas.size === 1 ? [...todas][0] : null;
+  return umaSo((abertos.length ? abertos : mesmos).map((r) => daTarefa(r, orgs)));
 }
+
+/** As das tarefas abertas dele, só as de nome `run` se há alguma; sem tarefa, a da pasta dele. Com a lista cortada também: as dele que faltam são as mais antigas. */
+function orgsDoLider(lider: Terminal, runs: Run[], all: Terminal[], orgs: Organizacoes, run?: string): string[] {
+  const dele = runsDoLider(runs, all, lider), doRun = dele.filter((r) => r.run === run);
+  if (dele.length) return (doRun.length ? doRun : dele).map((r) => daTarefa(r, orgs));
+  const pasta = pastaDe(lider);
+  return pasta ? [orgDaPasta(pasta, orgs)] : [];
+}
+
+/** A de um líder. `null` também se as tarefas dele são de mais de uma: ele aparece em todas. */
+export const orgDoLider = (lider: Terminal, runs: Run[], all: Terminal[], orgs: Organizacoes) => umaSo(orgsDoLider(lider, runs, all, orgs));
 
 function orgDoTerminal(t: Terminal, runs: Run[], all: Terminal[], orgs: Organizacoes): string | null {
   const lider = isCto(t) ? t : liderDe(t, all);
   // Depois de o núcleo reiniciar, o endereço em `parent` pode ser o de um líder mais novo, que não o abriu.
   const abriu = lider && (lider === t || (lider.state === "live" && (lider.created_ms ?? 0) <= (t.created_ms ?? Infinity)));
-  const dele = abriu ? pastaDe(lider) : "";
-  const pasta = dele || t.labels["herdr.project"];
+  const run = roleName(t.name)?.run, doLider = abriu ? orgsDoLider(lider, runs, all, orgs, run) : [];
+  if (doLider.length) return umaSo(doLider);
+  const pasta = t.labels["herdr.project"];
   if (pasta) return orgDaPasta(pasta, orgs);
-  const run = roleName(t.name)?.run, doRun = runs.filter((r) => r.run === run);
+  const doRun = runs.filter((r) => r.run === run);
   if (doRun.length) return orgDosRuns(doRun, runs, orgs);
   // O `cwd` pode ser uma worktree fora do projeto: só vale dentro de uma registrada.
   return t.cwd && registrada(t.cwd, orgs) !== undefined ? orgDaPasta(t.cwd, orgs) : null;

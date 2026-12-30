@@ -2,7 +2,7 @@
 import { act, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import { vi } from "vitest";
-import { DuxProvider, useDux, useTimes, type Dux } from "../src/estado/useDux";
+import { DuxProvider, useDux, useTodosTimes, type Dux } from "../src/estado/useDux";
 import type { Time } from "../src/regras/times";
 import type { Terminal } from "../src/tipos";
 import { terminal } from "./exemplos";
@@ -19,7 +19,7 @@ export let dux: Dux;
 export let times: Time[] | null;
 function Ver() {
   dux = useDux();
-  times = useTimes();
+  times = useTodosTimes();
   return null;
 }
 /** O provider com dois blocos dentro. */

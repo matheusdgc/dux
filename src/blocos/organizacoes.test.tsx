@@ -1,11 +1,11 @@
 /** Com uma organização na tela, cada bloco mostra só o que é dela; o que é de outra continua valendo. */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { destino, duasOrganizacoes, entregou, mensagem, papel, papeisDoTime, papeisLidos, pedido, pendente, run, terminal } from "../../tests/exemplos";
+import { destino, duasOrganizacoes, entregou, mensagem, papel, papeisDoTime, papeisLidos, pedido, pendente, run, soPessoal, terminal } from "../../tests/exemplos";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
 import { AparenciaProvider } from "../estado/aparencia";
-import { DuxProvider } from "../estado/useDux";
+import { DuxProvider, useDux } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
 import type { Organizacoes, Run } from "../tipos";
 import { Arranjo } from "./Arranjo";
@@ -41,6 +41,11 @@ const para = (id: string, destinos: [string, string, string, string][], p = {}) 
 const A_LOJA: [string, string, string, string] = ["aaaa", "l1", "loja (CTO)", LOJA], A_PADARIA: [string, string, string, string] = ["bbbb", "p1", "padaria (CTO)", PADARIA];
 const pedidos = [para("dois", [A_LOJA, A_PADARIA]), para("loja", [["cccc", "l1", "loja (CTO)", LOJA]]), para("padaria", [["dddd", "p1", "padaria (CTO)", PADARIA]])];
 
+let esperamFora: Record<string, number>;
+function Fora() {
+  ({ esperamFora } = useDux());
+  return null;
+}
 async function montar(organizacoes: Organizacoes = DUAS(null), estado = {}, respostas = {}) {
   const nucleo = nucleoFalso({
     estado_atual: {
@@ -52,7 +57,7 @@ async function montar(organizacoes: Organizacoes = DUAS(null), estado = {}, resp
     papeis_dos_times: papeisLidos([LOJA, PADARIA].map((pasta) => papeisDoTime({ Construção: ["back", "front"] }, { pasta }))),
     ler_tela: "", ler_relatorio: "", marcar_visto: ({ ate }: { ate: number }) => ate, ...respostas,
   });
-  await act(async () => { render(<AparenciaProvider salva={{ ...INICIAL, menuFoco: false }}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
+  await act(async () => { render(<AparenciaProvider salva={{ ...INICIAL, menuFoco: false }}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /><Fora /></DuxProvider></AparenciaProvider>); });
   return { ...nucleo, irPara: (id: string | null) => nucleo.emitir("organizacoes", { ...organizacoes, na_tela: id }) };
 }
 const menu = () => within(screen.getByRole("navigation", { name: "Menu" }));
@@ -137,6 +142,50 @@ describe("cada bloco só com a organização da tela", () => {
   });
 });
 
+describe("o líder é da organização das tarefas dele", () => {
+  const X = "D:/worktrees/x", semModelo = { uso: [], pendentes: [], erro: null };
+  const comecar = (labels: Record<string, string>, runs: Run[]) => {
+    const longe = { ...daPadaria, cwd: X, labels, status: "working", status_kind: undefined, status_msg: null, status_ms: null };
+    const front = { ...frontDaPadaria, cwd: X, labels, ...pergunta("Do front?") };
+    const pasta = labels["herdr.project"] ?? X;
+    return montar(DUAS(null), {
+      terminais: [longe, front], projetos: [LOJA, PADARIA], tarefas: { runs, lido_em: SEG }, limites: semModelo,
+      pedidos: { lista: [para("massa", [["bbbb", "p1", "padaria (CTO)", pasta]])], rascunho: { texto: "", para: [] }, erro: null },
+    }, { equipes: [] });
+  };
+  const ver = async () => {
+    await abrir("Times");
+    const times = todos(".times .nome-do-time h2");
+    await clicar(menu().getByTitle("Esperando você"));
+    const itens = todos(".grupo .pedido h3");
+    await abrir("Central");
+    const para = todos(".escrever fieldset label"), cartoes = [...document.querySelectorAll<HTMLElement>(".do-pedido")].map((li) => li.dataset.pedido);
+    const faixas = nomes((await abrir("Mapa")).queryAllByRole("region").map((r) => r.querySelector("h2")!));
+    return { times, itens, para, cartoes, faixas, esperamFora };
+  };
+  const PADEIRO = ["padaria (CTO)"], INTEIRO = { times: PADEIRO, itens: ["padaria (CTO), massa, Front"], para: PADEIRO, cartoes: ["massa"], faixas: PADEIRO, esperamFora: {} };
+
+  test.each([["numa worktree sem o rótulo", {}], ["com o rótulo da loja", { "herdr.project": LOJA }]])("%s", async (_, labels) => {
+    const { irPara } = await comecar(labels, [massa]);
+    await irPara("empresa");
+    expect(await ver()).toEqual(INTEIRO);
+    await irPara("pessoal");
+    // O cartão fica também onde está a pasta que recebeu o pedido.
+    expect(await ver()).toEqual({ times: [], itens: [], para: [], cartoes: ["massa"], faixas: [], esperamFora: { empresa: 1 } });
+  });
+
+  test("com tarefas nas duas, ele aparece nas duas, e cada tarefa e pergunta só na dela", async () => {
+    const caixa = tarefa(LOJA, "caixa", "Caixa nova", { cto: { address: "p1", name: "cto-padaria" }, roles: [papel("back")] });
+    const { irPara } = await comecar({}, [massa, caixa]);
+    await irPara("empresa");
+    const { faixas, para, ...daEmpresa } = await ver();
+    expect([faixas, para]).toEqual([[expect.any(String)], faixas]);
+    expect(daEmpresa).toMatchObject({ times: PADEIRO, itens: [expect.stringContaining("massa, Front")], esperamFora: {} });
+    await irPara("pessoal");
+    expect(await ver()).toMatchObject({ times: ["loja (CTO)"], itens: [], para, faixas, esperamFora: { empresa: 1 } });
+  });
+});
+
 describe("um pedido aos líderes de duas organizações", () => {
   const partes = () => [...document.querySelectorAll(".do-pedido[data-pedido=dois] [role=group]")].map((g) => [g.getAttribute("aria-label"), g.querySelector(".alto > .estado")!.textContent, g.querySelector("h4")!.textContent]);
 
@@ -169,6 +218,17 @@ describe("um pedido aos líderes de duas organizações", () => {
     expect(de("escolher_organizacao")).toEqual([{ id: "empresa" }]);
     await irPara("empresa");
     expect(within(screen.getByRole("tabpanel", { name: "Times" })).getByRole("region", { name: "padaria (CTO)" })).toBeTruthy();
+  });
+
+  test("se não deu para trocar de organização, diz por quê, até dar", async () => {
+    const { respostas } = await montar(DUAS("pessoal"), {}, { escolher_organizacao: () => { throw "Não deu para gravar."; } });
+    const ver = async () => clicar((await abrir("Central")).getByRole("button", { name: "Ver o que ele espera: padaria (CTO), Pedido dois" }));
+    await ver();
+    const aviso = () => within(screen.getByRole("tabpanel", { name: "Times" })).queryByRole("alert")?.textContent;
+    expect(aviso()).toBe("Não deu para trocar de organização.Não deu para gravar.");
+    respostas.escolher_organizacao = null;
+    await ver();
+    expect(aviso()).toBeUndefined();
   });
 
   test("um concluído só diz que a tarefa sumiu se o Dux ainda a procura, contando os de todas", async () => {
@@ -268,4 +328,26 @@ describe("o que é de outra organização continua valendo", () => {
     expect(bloco.queryByText("Nada novo desde a última visita.")).toBeNull();
     expect(bloco.getByText(/^Nenhum time ainda/)).toBeTruthy();
   });
+});
+
+test("sem ninguém na organização da tela, a frase é dela; com todas, ou uma só, é de todas", async () => {
+  const quieto = { terminais: [], limites: { uso: [], pendentes: [], erro: null } };
+  const { irPara, emitir } = await montar(DUAS("empresa"), quieto);
+  await clicar(menu().getByTitle("Esperando você"));
+  const frase = () => screen.getByRole("tabpanel", { name: "Esperando você" }).querySelector("[aria-live=polite]")!.textContent;
+  expect(frase()).toBe("Ninguém esperando você nesta organização.");
+  await irPara(null);
+  expect(frase()).toBe("Ninguém esperando você.");
+  await emitir("organizacoes", { ...soPessoal, na_tela: "pessoal" });
+  expect(frase()).toBe("Ninguém esperando você.");
+});
+
+test("trocar de organização não lê de novo os papéis dos times", async () => {
+  // Com o líder fechado, é pela lista de times que o da padaria entra no pedido.
+  const { irPara, de } = await montar(DUAS(null), { terminais: [daLoja] });
+  await abrir("Mapa");
+  const antes = de("papeis_dos_times").length;
+  expect(antes).toBeGreaterThan(0);
+  for (const id of ["empresa", "pessoal", null]) await irPara(id);
+  expect(de("papeis_dos_times")).toHaveLength(antes);
 });
