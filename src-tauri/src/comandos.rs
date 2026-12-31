@@ -19,7 +19,7 @@ use tokio::time::sleep;
 use crate::dados::arquivo;
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
 use crate::dados::fila::{self, Mudanca};
-use crate::dados::memoria::{self, Memoria};
+use crate::dados::memoria::{self, Fila, Memoria};
 use crate::dados::modelos::{self, Conferidos};
 use crate::dados::organizacoes::{self, Organizacoes};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
@@ -763,18 +763,19 @@ pub async fn conferir_modelos(templates: Vec<String>) -> Conferidos {
     modelos::conferir(templates, core, var, modelos::opencode()).await
 }
 
-/// Se o ai-memory está no computador. Só procura: não diz se ele funciona.
+/// Se o ai-memory está no computador. Só procura: não diz se ele funciona. Leva até 20 s se um disco não responde, e
+/// aí diz que sim.
 #[tauri::command]
 pub async fn tem_memoria() -> bool {
-    memoria::programa().is_some()
+    memoria::tem(memoria::programa, scripts::LIMITE).await
 }
 
-/// Como está o ai-memory. Leva até 20 s, mais a espera pela conferida anterior: só há uma por vez.
+/// Como está o ai-memory. Leva até 20 s. Há uma conferida por vez, e quem chega no meio recebe o resultado dela.
 #[tauri::command]
 pub async fn ler_memoria() -> Memoria {
-    static VEZ: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _vez = VEZ.lock().await;
-    memoria::ler(memoria::programa().as_deref(), scripts::LIMITE).await
+    static FILA: Fila = Fila::nova();
+    let conferida = memoria::conferir(memoria::programa, scripts::LIMITE);
+    FILA.conferir(conferida).await
 }
 
 /// A pessoa respondeu à recomendação do ai-memory. Mesmo com um erro ao gravar, vale até o Dux fechar.

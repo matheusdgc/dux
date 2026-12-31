@@ -3,16 +3,21 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
+use tauri::async_runtime::spawn_blocking;
+use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 use super::modelos::sem_cores;
 use crate::processo::comando;
+#[cfg(windows)]
+use crate::processo::prender;
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "estado", rename_all = "snake_case")]
 pub enum Memoria {
     SemPrograma,
@@ -48,6 +53,55 @@ fn achar(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
         .find(|p| p.is_absolute() && p.is_file())
 }
 
+/// Uma conferida por vez.
+pub struct Fila {
+    feitas: AtomicU64,
+    ultima: Mutex<Memoria>,
+}
+
+impl Fila {
+    pub const fn nova() -> Fila {
+        Fila {
+            feitas: AtomicU64::new(0),
+            ultima: Mutex::const_new(Memoria::SemPrograma),
+        }
+    }
+
+    /// Quem chega com outra no meio recebe o resultado dela. Depois de ela acabar, começa uma nova.
+    pub async fn conferir(&self, conferida: impl Future<Output = Memoria>) -> Memoria {
+        let ao_chegar = self.feitas.load(SeqCst);
+        let mut ultima = self.ultima.lock().await;
+        if self.feitas.load(SeqCst) == ao_chegar {
+            *ultima = conferida.await;
+            self.feitas.fetch_add(1, SeqCst);
+        }
+        ultima.clone()
+    }
+}
+
+/// Se a `busca` acha o programa. Uma pasta de rede fora do ar pode prendê-la: passou do prazo, conta que sim, para a
+/// tela não o recomendar sem saber.
+pub async fn tem(
+    busca: impl FnOnce() -> Option<PathBuf> + Send + 'static,
+    limite: Duration,
+) -> bool {
+    !matches!(timeout(limite, spawn_blocking(busca)).await, Ok(Ok(None)))
+}
+
+/// A `busca` e o `ler`, os dois dentro do mesmo prazo.
+pub async fn conferir(
+    busca: impl FnOnce() -> Option<PathBuf> + Send + 'static,
+    limite: Duration,
+) -> Memoria {
+    let tudo = async {
+        match spawn_blocking(busca).await {
+            Ok(programa) => ler(programa.as_deref(), limite).await,
+            Err(_) => Memoria::SemResposta,
+        }
+    };
+    timeout(limite, tudo).await.unwrap_or(Memoria::SemResposta)
+}
+
 /// Pergunta ao `ai-memory status`, que passa pelo banco: o endereço de saúde dele diz "ok" mesmo com o banco parado.
 /// Da resposta só saem a versão e a fila, porque ela traz caminhos com o nome da pessoa.
 pub async fn ler(programa: Option<&Path>, limite: Duration) -> Memoria {
@@ -56,8 +110,16 @@ pub async fn ler(programa: Option<&Path>, limite: Duration) -> Memoria {
     };
     let mut status = comando(programa);
     status.args(["status", "--json"]).stdin(Stdio::null());
-    // No estouro, o `output` é largado e leva o processo junto (`kill_on_drop`).
-    let saida = match timeout(limite, status.output()).await {
+    status.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let rodar = async {
+        let filho = status.spawn()?;
+        // Com o banco travado ele não acaba sozinho. Se já acabou não dá para prender, e o resultado vale igual.
+        #[cfg(windows)]
+        let _preso = prender(&filho);
+        filho.wait_with_output().await
+    };
+    // No estouro, o `rodar` é largado e leva o processo junto.
+    let saida = match timeout(limite, rodar).await {
         Err(_) => return Memoria::SemResposta,
         Ok(Err(e)) => {
             let motivo = format!("O programa não abriu: {e}.");
@@ -67,7 +129,9 @@ pub async fn ler(programa: Option<&Path>, limite: Duration) -> Memoria {
     };
     if !saida.status.success() {
         let erro = sem_cores(&String::from_utf8_lossy(&saida.stderr));
-        let motivo = erro.lines().find_map(|l| l.strip_prefix("Error:"));
+        let motivo = erro
+            .lines()
+            .find_map(|l| l.strip_prefix("Error:").or(l.strip_prefix("Erro:")));
         let motivo = motivo.map(str::trim).filter(|m| !m.is_empty());
         let codigo = saida.status.code().unwrap_or(-1);
         return Memoria::Parada {
@@ -142,37 +206,118 @@ mod tests {
         }
     }
 
+    /// Um programa que não responde, e o arquivo que ele segura aberto enquanto vive.
+    fn travado(pasta: &Path) -> (PathBuf, PathBuf) {
+        let (programa, aberto) = (pasta.join("falso.cmd"), pasta.join("aberto"));
+        // Uns 30 s sem abrir outro processo, que o fim do `cmd` deixaria vivo.
+        let roteiro = "@(\r\nfor /l %%i in (1,1,50000000) do @rem\r\n) >\"%~dp0aberto\"";
+        gravar(programa.clone(), roteiro);
+        (programa, aberto)
+    }
+
+    fn esperar_comecar(aberto: &Path) {
+        let comecou = (0..1000).any(|_| {
+            sleep(Duration::from_millis(10));
+            aberto.exists()
+        });
+        assert!(comecou, "o programa não começou");
+    }
+
+    /// O arquivo só abre sem dividir com ninguém depois que o processo acabou.
+    fn esperar_morrer(aberto: &Path) {
+        let acabou = (0..50).any(|_| {
+            sleep(Duration::from_millis(100));
+            let mut sozinho = File::options();
+            sozinho.read(true).share_mode(0).open(aberto).is_ok()
+        });
+        assert!(acabou, "seguiu vivo");
+    }
+
     /// Com o relógio do tokio parado, o prazo só passa depois que o programa começou.
     #[tokio::test(start_paused = true)]
     async fn banco_parado() {
         let pasta = Pasta::nova();
-        let (programa, aberto) = (pasta.join("falso.cmd"), pasta.join("aberto"));
-        // Uns 30 s sem abrir outro processo, que o fim do `cmd` deixaria vivo. Segura o arquivo enquanto vive.
-        let roteiro = "@(\r\nfor /l %%i in (1,1,50000000) do @rem\r\n) >\"%~dp0aberto\"";
-        gravar(programa.clone(), roteiro);
+        let (programa, aberto) = travado(&pasta);
         let limite = Duration::from_millis(300);
         let passar = async {
-            for _ in 0..1000 {
-                if aberto.exists() {
-                    break;
-                }
-                sleep(Duration::from_millis(10));
-            }
-            assert!(aberto.exists(), "o programa não começou");
+            esperar_comecar(&aberto);
             tokio::time::advance(limite * 2).await;
         };
         let (memoria, ()) = tokio::join!(ler(Some(&programa), limite), passar);
         assert_eq!(memoria, Memoria::SemResposta);
-        // Só abre sem dividir com ninguém depois que o processo acabou.
-        let morreu = || {
-            let mut sozinho = File::options();
-            sozinho.read(true).share_mode(0).open(&aberto).is_ok()
+        esperar_morrer(&aberto);
+    }
+
+    const CONFERIR: &str = "DUX_TESTE_CONFERIR";
+
+    /// O Dux do teste seguinte.
+    #[tokio::test]
+    #[ignore = "só roda dentro do `morre_com_o_dux`"]
+    async fn um_dux_que_confere() {
+        if let Some(programa) = std::env::var_os(CONFERIR) {
+            ler(Some(Path::new(&programa)), PRAZO).await;
+        }
+    }
+
+    /// Ao fechar, ao atualizar e ao ser morto, o Dux acaba sem largar nada: o `kill_on_drop` não roda.
+    #[test]
+    fn morre_com_o_dux() {
+        let pasta = Pasta::nova();
+        let (programa, aberto) = travado(&pasta);
+        let mut dux = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact"])
+            .arg("dados::memoria::tests::um_dux_que_confere")
+            .env(CONFERIR, programa)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        esperar_comecar(&aberto);
+        // O programa pode começar um instante antes de o Dux o prender.
+        sleep(Duration::from_millis(300));
+        assert!(
+            File::options()
+                .read(true)
+                .share_mode(0)
+                .open(&aberto)
+                .is_err()
+        );
+        dux.kill().unwrap();
+        dux.wait().unwrap();
+        esperar_morrer(&aberto);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn quem_chega_no_meio_recebe_a_mesma_conferida() {
+        let fila = Fila::nova();
+        let conferir = |chegou: u64, n: &'static str| {
+            let fila = &fila;
+            async move {
+                tokio::time::sleep(Duration::from_secs(chegou)).await;
+                let conferida = async {
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    parada(n)
+                };
+                fila.conferir(conferida).await
+            }
         };
-        let acabou = (0..50).any(|_| {
-            sleep(Duration::from_millis(100));
-            morreu()
-        });
-        assert!(acabou, "seguiu vivo");
+        let juntas = tokio::join!(conferir(0, "1"), conferir(4, "2"), conferir(9, "3"));
+        assert_eq!(juntas, (parada("1"), parada("1"), parada("1")));
+        assert_eq!(conferir(0, "4").await, parada("4"));
+    }
+
+    /// Uma pasta de rede fora do ar no `PATH`.
+    #[tokio::test]
+    async fn um_disco_preso_nao_passa_do_prazo() {
+        let presa = || {
+            sleep(Duration::from_secs(2));
+            None
+        };
+        let limite = Duration::from_millis(100);
+        assert!(tem(presa, limite).await, "recomendou sem saber");
+        assert_eq!(conferir(presa, limite).await, Memoria::SemResposta);
+        assert!(!tem(|| None, PRAZO).await);
+        assert_eq!(conferir(|| None, PRAZO).await, Memoria::SemPrograma);
+        assert!(tem(|| Some("ai-memory.exe".into()), PRAZO).await);
     }
 
     #[tokio::test]
@@ -181,6 +326,7 @@ mod tests {
         for erro in [
             "Error: connection refused\r\n\r\nCaused by:\r\n    os error 10061\r\n",
             "\u{1b}[1;31mError:\u{1b}[0m connection refused\nError: outro\n",
+            "Erro: connection refused\nError: outro\n",
         ] {
             let memoria = lida("", &format!("{registro}{erro}"), 1).await;
             assert_eq!(memoria, parada("connection refused"));
