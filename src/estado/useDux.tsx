@@ -10,8 +10,8 @@ import { cartoesDePedido, type CartaoPedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
 import { comOutras, estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
-import { deAntes, mesmaVolta, semAgente } from "../regras/volta";
-import type { Conexao, Copia, Limites, NovoDestino, Organizacoes, PausaDoModelo, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
+import { deAntes, doMotorDoDux, leu, mesmaVolta, responde, semAgente } from "../regras/volta";
+import type { Conexao, Copia, Limites, Motor, NovoDestino, Organizacoes, PausaDoModelo, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
 /** Um agente que não começou nesse tempo depois de abrir parou num aviso. */
@@ -21,7 +21,16 @@ const RELOGIO = 5_000;
 interface Dados {
   /** `null` antes do primeiro valor, como os três seguintes. */
   conexao: Conexao | null;
+  /** Os dos dois motores: ver `leuTudo`. */
   terminais: Terminal[] | null;
+  /** O motor do Dux. O `erro` é só o de uma queda: o de um clique recusado está em `naoLigou`. */
+  motor: Motor | null;
+  /** O Herdr já disse uma vez quais são os dele: antes disso, um que falta em `terminais` pode existir. */
+  herdrLido: boolean;
+  /** O que a pessoa pediu à chave do motor do Dux, até o núcleo responder: pode levar mais de um minuto. Aqui, e não no bloco, que pode fechar antes. */
+  motorPedido?: boolean;
+  /** Por que o último clique na chave não valeu. */
+  naoLigou?: string;
   /** As últimas lidas: um `erroTarefas` não as apaga. */
   runs: Run[] | null;
   /** Com as que só vieram pelo código de um pedido, que não são de Times. */
@@ -95,6 +104,12 @@ type AcoesDosPedidos = typeof acoesDosPedidos;
 export interface Dux extends Dados, AcoesDosPedidos {
   /** O relógio da tela, em ms. Anda a cada 5 s. */
   agora: number;
+  /** `terminais` tem os dos dois motores: ver `leu`. */
+  leuTudo: boolean;
+  /** Falta um dos dois dizer quem tem, e ele ainda pode dizer. O que não responde não segura os do outro. */
+  lendoAgentes: boolean;
+  /** A chave dos líderes novos. Só a partir de um clique, uma vez por vez, e nunca rejeita: ver `naoLigou`. */
+  ligarMotor(ligado: boolean): Promise<void>;
   /** Líderes e papéis que não começaram. */
   travados: Set<string>;
   /** Quem espera a pessoa na organização da tela, sem os que ela deixou para depois. Sem conexão, só as tarefas seguradas. */
@@ -171,7 +186,7 @@ export interface Dux extends Dados, AcoesDosPedidos {
 }
 
 const NADA: Dados = {
-  conexao: null, terminais: null, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, volta: null, orgs: { lista: [{ id: "pessoal", nome: "Pessoal", cor: 0 }], projetos: {}, na_tela: null }, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+  conexao: null, terminais: null, motor: null, herdrLido: false, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, volta: null, orgs: { lista: [{ id: "pessoal", nome: "Pessoal", cor: 0 }], projetos: {}, na_tela: null }, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
 };
 
 /** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
@@ -190,7 +205,7 @@ const estranho = <X,>(lista: X[] | null | undefined, serve: (x: X | null) => boo
 const naoEntende = (script: string) => `O ${script} devolveu dados que o Dux não entende.`;
 
 /** Assina os eventos e só depois pergunta o que já se sabia. `parar` desfaz tudo. */
-function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux["mudarPausa"] } {
+function ligar(mudou: (dados: Dados) => void): { parar(): void } & Pick<Dux, "mudarPausa" | "ligarMotor"> {
   let ligado = true;
   let dados = NADA;
   function publicar(parte: Partial<Dados> = {}) {
@@ -199,7 +214,7 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux[
     mudou(dados);
   }
   // Sem conexão, cada leitura só chamaria o `hc` para falhar.
-  const pausado = () => document.visibilityState === "hidden" || dados.conexao?.ok === false;
+  const pausado = (t: Terminal) => document.visibilityState === "hidden" || responde(t.address, dados) === false;
   const telas = leitorDeTelas({
     linhas: 30,
     candidato: (t, all) => t.status !== "working" && (isSide(t, all) || (daEquipe(t) && soATelaDiz(t))),
@@ -249,9 +264,24 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux[
     return true;
   };
 
+  /** O núcleo guarda no mesmo `erro` o motivo de um clique recusado, mesmo com a ligação de pé. */
+  const semRecusa = (motor: Motor | null, recusa?: string) => (motor && recusa !== undefined && motor.erro === recusa ? { ...motor, erro: null } : motor);
+  const ligarMotor: Dux["ligarMotor"] = async (ligado) => {
+    if (dados.motorPedido !== undefined) return;
+    publicar({ motorPedido: ligado, naoLigou: undefined });
+    const naoLigou = await invoke("ligar_motor", { ligado }).then(() => undefined, String);
+    publicar({ motorPedido: undefined, naoLigou, motor: semRecusa(dados.motor, naoLigou) });
+    reagendar();
+  };
+
   const receber: Record<string, (valor: never) => void> = {
     conexao(conexao: Conexao) {
       publicar({ conexao });
+      reagendar();
+    },
+    // Antes de `terminais`: diz de quem pode ser uma lista vazia.
+    motor(motor: Motor) {
+      publicar({ motor: semRecusa(motor, dados.naoLigou) });
       reagendar();
     },
     tarefas({ runs, ausentes = [], lido_em, erro }: { runs?: Run[]; ausentes?: string[]; lido_em?: number; erro?: string }) {
@@ -267,7 +297,9 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux[
     },
     terminais(terminais: Terminal[]) {
       seguir(terminais);
-      publicar({ terminais });
+      // O Herdr conta a lista dele logo depois de conectar. Sem o motor do Dux em uso, toda lista é do Herdr.
+      const doHerdr = dados.conexao?.ok || terminais.some((t) => !doMotorDoDux(t.address)) || (!dados.motor?.ligado && !terminais.length);
+      publicar({ terminais, herdrLido: dados.herdrLido || doHerdr });
     },
     limites(limites: Limites) {
       const pausas = asPausas(limites);
@@ -326,7 +358,7 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux[
     telas.parar();
     perguntas.parar();
   };
-  return { parar, mudarPausa };
+  return { parar, mudarPausa, ligarMotor };
 }
 
 const daEquipe = (t: Terminal) => isCto(t) || !!roleName(t.name);
@@ -445,6 +477,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     throw e;
   }), []);
   const mudarPausa = useCallback<Dux["mudarPausa"]>((...mudanca) => nucleo.current!.mudarPausa(...mudanca), []);
+  const ligarMotor = useCallback<Dux["ligarMotor"]>((ligado) => nucleo.current!.ligarMotor(ligado), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
   const comAgente = useRef(new Set<string>());
@@ -462,10 +495,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const comPedido = new Set(semAdiar.flatMap((i) => i.terminal?.address ?? []));
     // Com o núcleo parado, todos ficam sem agente: quem tinha um não deixou de voltar, só não se sabe dele.
     all.filter((t) => t.status).forEach((t) => comAgente.current.add(idDoLider(t)));
-    const naoSei = dados.conexao?.ok === false ? comAgente.current : new Set<string>();
+    const naoSei = (t: Terminal) => responde(t.address, dados) === false && comAgente.current.has(idDoLider(t));
     const retomando = new Set(all.filter((t) => voltas[idDoLider(t)] === true).map((t) => t.address));
     const ctx: ContextoTarefa = {
-      esperando: comPedido, adiados: new Set(ficou.flatMap((i) => i.terminal?.address ?? [])), semAgente: semAgente(all.filter((t) => !naoSei.has(idDoLider(t))), comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
+      esperando: comPedido, adiados: new Set(ficou.flatMap((i) => i.terminal?.address ?? [])), semAgente: semAgente(all.filter((t) => !naoSei(t)), comPedido, dados.volta, retomando, agora), pendentes, uso: dados.limites?.uso, agora: agora / 1000,
       perguntas: perguntasDosPedidos(semAdiar),
     };
     const abertas = (dados.runs ?? []).filter((r) => !r.archived);
@@ -477,7 +510,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       return (ultimo?.novo || visto.emAndamento.includes(r.dir)) && !(lidas[r.dir] >= em) ? [[r.dir, em]] : [];
     }));
     // Uma tarefa segurada se responde sem o Herdr.
-    const aVista = (itens: ItemEspera[]) => (dados.conexao?.ok === false ? itens.filter((i) => !i.terminal) : itens);
+    const aVista = (itens: ItemEspera[]) => itens.filter((i) => !i.terminal || responde(i.terminal.address, dados) !== false);
     // O filtro só vem agora: com menos do que tudo, os nomes, as cores e os estados mudariam com a organização.
     const { orgs } = dados;
     const orgDe = new Map([...comAdiar, ...ficou].map((i) => [i, orgDoItem(i, dados.runs ?? [], all, orgs)]));
@@ -490,6 +523,9 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     return {
       ...dados,
       agora,
+      leuTudo: leu("", dados) && leu("d1", dados),
+      lendoAgentes: (!dados.herdrLido && dados.conexao?.ok !== false) || (dados.motor?.lido === false && dados.motor.erro === null),
+      ligarMotor,
       travados,
       itens: daTela(esperam),
       todosItens: [...esperam, ...paraDepois],
@@ -537,7 +573,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       mudarPausa,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, lembrarEscolha, repeticao, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, mudarPausa, escolherOrganizacao, naoTrocou]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, lembrarEscolha, repeticao, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, mudarPausa, ligarMotor, escolherOrganizacao, naoTrocou]);
 
   // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
   useEffect(() => {
@@ -555,10 +591,13 @@ export function useDux(): Dux {
   return dux;
 }
 
+/** Sem as tarefas de um líder cujo motor ainda não disse quem tem: elas pareceriam paradas, e ele, fechado. */
+const comMotorLido = (runs: Run[], dux: Pick<Dux, "terminais" | "motor" | "herdrLido">) => (dux.terminais ? runs.filter((r) => r.archived || leu(r.cto?.address ?? "", dux)) : runs);
+
 /** Os times de todas as organizações, na ordem da tela. Sem os terminais, toda tarefa em andamento pareceria parada, e todo líder, fechado. */
 export function useTodosTimes(): Time[] | null {
-  const { runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes } = useDux();
-  return useMemo(() => runs && terminais && times(runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes), [runs, terminais, desde, ctx, emAndamento, tirados, pastas, antes]);
+  const { runs, terminais, motor, herdrLido, lendoAgentes, desde, ctx, emAndamento, tirados, pastas, antes } = useDux();
+  return useMemo(() => (runs && terminais && !lendoAgentes ? times(comMotorLido(runs, { terminais, motor, herdrLido }), terminais, desde, ctx, emAndamento, tirados, pastas, antes) : null), [runs, terminais, motor, herdrLido, lendoAgentes, desde, ctx, emAndamento, tirados, pastas, antes]);
 }
 
 /**
@@ -566,15 +605,16 @@ export function useTodosTimes(): Time[] | null {
  * `lugares`: ver `cartoesDePedido`.
  */
 export function useCartoesDePedido(lugares?: Record<string, number>) {
-  const { pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lideres, pastas, orgs } = useDux();
+  const { pedidos, todosRuns, terminais, motor, herdrLido, lendoAgentes, erroTarefas, conexao, ctx, lideres, pastas, orgs } = useDux();
   return useMemo(() => {
-    const runs = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
-    if (!pedidos || !runs || !all) return null;
+    const lidos = todosRuns ?? (erroTarefas === null ? null : []), all = terminais ?? (conexao?.ok === false ? [] : null);
+    if (!pedidos || !lidos || !all || (terminais && lendoAgentes)) return null;
+    const runs = comMotorLido(lidos, { terminais, motor, herdrLido });
     const { abertos, concluidos } = cartoesDePedido(pedidos.lista, runs, all, ctx, lugares, lideres, pastas);
     const abertas = runs.filter((r) => !r.fora_do_limite);
     // A pasta que recebeu só conta sem líder e sem tarefa: ele pode comandar o time de outra.
     const daTela = ({ partes }: CartaoPedido) => partes.some(({ destino, lider, runs: dele }) => dele.some((r) => pastaNaTela(r.project || r.folder, orgs))
       || (lider ? naTela(orgDoLider(lider, abertas, all, orgs), orgs) : !dele.length && pastaNaTela(destino.pastas[0], orgs)));
     return { abertos: abertos.filter(daTela), concluidos: concluidos.filter(daTela) };
-  }, [pedidos, todosRuns, terminais, erroTarefas, conexao, ctx, lugares, lideres, pastas, orgs]);
+  }, [pedidos, todosRuns, terminais, motor, herdrLido, lendoAgentes, erroTarefas, conexao, ctx, lugares, lideres, pastas, orgs]);
 }

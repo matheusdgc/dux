@@ -8,10 +8,10 @@ import { destinoDe } from "../regras/pedidos";
 import { ANTERIOR, horaDe } from "../regras/retornos";
 import { estadoTarefa, type SituacaoTarefa } from "../regras/tarefas";
 import { dicaDoRun, nomeDoRun, type CartaoTime, type Time } from "../regras/times";
-import { motivoSemAgente } from "../regras/volta";
+import { motivoSemAgente, responde } from "../regras/volta";
 import type { Run } from "../tipos";
 import { Arquivar, type Arquivo } from "./Arquivo";
-import { Amparo, Aviso, Botao, Estado, Novo, SEM_CONEXAO, TrazerLider } from "./comum";
+import { Amparo, Aviso, Botao, Estado, Novo, semResposta, TrazerLider } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { Pedido } from "./EsperandoVoce";
 import { TarefaAberta } from "./TarefaAberta";
@@ -68,11 +68,12 @@ function Partes({ runs, time }: { runs: Run[]; time: Time }) {
 }
 
 function FalarComOLider({ chave, run, time }: { chave: string; run: Run; time: Time }) {
-  const { lideres, conexao, ctx, enviarPedido } = useDux();
+  const dux = useDux(), { lideres, ctx, enviarPedido } = dux;
   const campo = `time:${chave}`, nome = nomeDoRun(run);
   const { texto } = useEscrita(campo);
   const lider = lideres.find((l) => l.terminal.address === time.lider?.address), semAgente = lider && ctx.semAgente?.get(lider.terminal.address);
-  const motivo = conexao?.ok === false ? `${SEM_CONEXAO}.`
+  const endereco = time.lider?.address ?? run.cto?.address ?? "";
+  const motivo = responde(endereco, dux) === false ? `${semResposta(endereco)}.`
     : !lider ? "O líder deste time está fechado."
     : semAgente ? motivoSemAgente([semAgente])
     : !texto.trim() ? "Escreva a mensagem."

@@ -8,7 +8,7 @@ import { leaderStart, leaderTarget, norm, type AlvoLider } from "../regras/paine
 import { pastaNaTela } from "../regras/organizacoes";
 import { comSemLider, semLider } from "../regras/projetos";
 import type { Time } from "../regras/times";
-import { voltando } from "../regras/volta";
+import { semHerdrNoPC, voltando } from "../regras/volta";
 import type { Equipe, LiderAberto, NovoLider, Terminal } from "../tipos";
 import { useDux, useTodosTimes } from "./useDux";
 
@@ -72,7 +72,7 @@ function deOndeEsta() {
 }
 
 export function AbrirLiderProvider({ children }: { children: ReactNode }) {
-  const { conhecidos, terminais, conexao, volta, agora } = useDux();
+  const { conhecidos, terminais, conexao, motor, herdrLido, volta, agora } = useDux();
   const { abrirBloco } = useArranjo();
   const [lidas, setLidas] = useState<Equipe[]>();
   const [naoLeu, setNaoLeu] = useState<string>();
@@ -97,9 +97,13 @@ export function AbrirLiderProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("focus", reler);
   }, [reler]);
 
-  const motivo = conexao?.ok === false ? `${SEM_CONEXAO}.`
-    : !conexao || !terminais ? "Conectando ao Herdr…"
-    : voltando(volta, agora) ? "Espere os líderes voltarem."
+  const semHerdr = semHerdrNoPC({ conexao, motor, terminais });
+  const motivo = conexao?.ok === false && !semHerdr ? `${SEM_CONEXAO}.`
+    : !semHerdr && (!conexao || !terminais || !herdrLido) ? "Conectando ao Herdr…"
+    // O núcleo recusaria: ligado, um líder novo não vai ao Herdr sem a pessoa saber.
+    : motor?.ligado && motor.erro ? motor.erro
+    : motor?.lido === false && !motor.erro ? "Ligando o motor do Dux…"
+    : !semHerdr && voltando(volta, agora) ? "Espere os líderes voltarem."
     : undefined;
 
   // O time ganhou um líder: o que não abriu antes já não interessa, nem se ele fechar depois.
@@ -154,11 +158,12 @@ export function useAbrirLider(): AbrirLider {
 
 /** Os times da organização da tela e os de todas (`todos`), com os que estão montados e sem líder: a lista de Times e a árvore do menu. */
 export function useTimesDaTela(): { times: Time[] | null; todos: Time[] | null } {
-  const { terminais, tirados, pastas, orgs } = useDux();
+  const { terminais, leuTudo, tirados, pastas, orgs } = useDux();
   const { equipes } = useAbrirLider();
   const lidos = useTodosTimes();
   return useMemo(() => {
-    const todos = lidos && comSemLider(lidos, semLider(equipes, terminais ?? [], tirados, pastas));
+    // Um time sem líder na lista pode ter o dele no motor que ainda não disse quem tem.
+    const todos = lidos && (leuTudo ? comSemLider(lidos, semLider(equipes, terminais ?? [], tirados, pastas)) : lidos);
     return { times: todos && todos.filter((t) => pastaNaTela(t.pasta, orgs)), todos };
-  }, [lidos, equipes, terminais, tirados, pastas, orgs]);
+  }, [lidos, equipes, terminais, leuTudo, tirados, pastas, orgs]);
 }

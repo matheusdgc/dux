@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { terminal } from "../../tests/exemplos";
 import type { Terminal, Volta } from "../tipos";
 import { estadoLider, type ContextoTarefa } from "./tarefas";
-import { semAgente, voltando } from "./volta";
+import { deAntes, doMotorDoDux, motivoSemAgente, responde, semAgente, voltando } from "./volta";
 
 const AGORA = 1_766_400_000_000, MIN = 60_000;
 const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
@@ -52,4 +52,32 @@ test("estadoLider diz o de quem não tem agente, e o de estadoVivo para os outro
   const ctx = { esperando: new Set(["t3"]), semAgente: new Map([["t1", "não voltou"]]) } as unknown as ContextoTarefa;
   const de = (address: string, status: string | null) => estadoLider(cto({ address, status }), ctx);
   expect([de("t1", null), de("t2", "working"), de("t3", null), de("t4", "idle")]).toEqual(["não voltou", "trabalhando", "esperando você", "parado"]);
+});
+
+describe("um líder do motor do Dux", () => {
+  const dele = (t: Partial<Terminal> = {}, volta: Volta | null = { ...PARADA, rodando: true }) => ver(cto({ address: "d1", ...t }), { volta, retomando: ["d1"] });
+
+  test("o endereço diz de qual motor ele é", () => {
+    expect(["d1", "d20", "t1", "d", "dx1", "d1x", ""].map(doMotorDoDux)).toEqual([true, true, false, false, false, false, false]);
+  });
+  test("abrindo… até 2 minutos, e depois não avisa o estado; nunca volta, nem deixa de voltar", () => {
+    expect([dele({ created_ms: AGORA - 2 * MIN + 1 }), dele({ created_ms: AGORA - 2 * MIN }), dele({ created_ms: null })]).toEqual(["abrindo…", "não avisa o estado", "não avisa o estado"]);
+    expect(dele({}, null)).toBe("não avisa o estado");
+  });
+  test("nunca é de antes do núcleo do Herdr", () => {
+    expect([deAntes(cto({ address: "d1", turn: 3 }), null), deAntes(cto({ address: "d1", created_ms: 1 }), { ...PARADA, nucleo_ms: AGORA })]).toEqual([false, false]);
+  });
+  test("por que não dá para escrever a ele", () => {
+    const FALE = "Este agente não avisa o que está fazendo. Fale com ele pelo terminal.";
+    expect(motivoSemAgente(["não avisa o estado"])).toBe(FALE);
+    expect(motivoSemAgente(["não avisa o estado", "não avisa o estado"])).toBe("Estes agentes não avisam o que estão fazendo. Fale com eles pelo terminal.");
+    // Quem ainda pode voltar solta o botão.
+    expect(motivoSemAgente(["não avisa o estado", "voltando…"])).toBe("Espere o líder voltar.");
+  });
+  test("a queda de um motor não é a do outro", () => {
+    const motor = (erro: string | null) => ({ ligado: true, erro, lido: true }), herdr = (ok: boolean) => ({ ok, erro: null });
+    const os_dois = (ok: boolean, erro: string | null) => ["t1", "d1"].map((a) => responde(a, { conexao: herdr(ok), motor: motor(erro) }));
+    expect([os_dois(true, null), os_dois(false, null), os_dois(true, "caiu")]).toEqual([[true, true], [false, true], [true, false]]);
+    expect(["t1", "d1"].map((a) => responde(a, { conexao: null, motor: null }))).toEqual([undefined, undefined]);
+  });
 });

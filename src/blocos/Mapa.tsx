@@ -9,9 +9,10 @@ import { pastaDe } from "../regras/espera";
 import { mapa, type Etapa, type Faixa, type Linha, type PapelNoMapa } from "../regras/mapa";
 import { filaDe, semRepetir, temMotivo } from "../regras/modelos";
 import { leaderType } from "../regras/painel";
+import { semMotor } from "../regras/volta";
 import type { PapelDoTime } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider } from "./comum";
+import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SemConexao, TrazerLider, ULTIMO_ESTADO } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { chavesDaFila, FilaDoPapel } from "./FilaDoPapel";
 import "./mapa.css";
@@ -179,7 +180,7 @@ export function useUmaPorVez() {
 const doTimeDe = (f: Faixa) => f.etapas.flatMap((e) => e.papeis).flatMap((p) => p.doTime ?? []);
 
 export function Mapa({ api }: IDockviewPanelProps) {
-  const { runs, terminais, ctx, itens, lideres, conexao, erro, erroTarefas, orgs } = useDux();
+  const dux = useDux(), { runs, terminais, lendoAgentes, ctx, itens, lideres, conexao, erro, erroTarefas, orgs } = dux;
   const { abrirBloco, novoLider } = useArranjo();
   const { atual, mudar } = useAparencia();
   const times = useTodosTimes();
@@ -188,11 +189,11 @@ export function Mapa({ api }: IDockviewPanelProps) {
   // Sem as tarefas, valem os papéis e o que os terminais dizem.
   const semTarefas = erroTarefas !== null;
   const desenho = useMemo(
-    () => terminais && (runs || semTarefas) ? mapa({ times: times ?? [], runs: runs ?? [], terminais, ctx, itens, lideres, papeis: lidos, orgs }) : null,
-    [times, runs, semTarefas, terminais, ctx, itens, lideres, lidos, orgs],
+    () => terminais && !lendoAgentes && (runs || semTarefas) ? mapa({ times: times ?? [], runs: runs ?? [], terminais, ctx, itens, lideres, papeis: lidos, orgs }) : null,
+    [times, runs, semTarefas, terminais, lendoAgentes, ctx, itens, lideres, lidos, orgs],
   );
   const { faixas = [], semTime = [], fechados = 0 } = desenho ?? {};
-  const semConexao = conexao?.ok === false;
+  const semConexao = conexao?.ok === false || semMotor(dux);
 
   const saber = useModelos(aVista, [...new Set(faixas.flatMap(doTimeDe).flatMap((p) => semRepetir(p.fila)))]);
   const gravacao = useUmaPorVez();
@@ -241,12 +242,12 @@ export function Mapa({ api }: IDockviewPanelProps) {
           <label><input type="checkbox" checked={atual.mapaParados} onChange={(e) => mudar({ mapaParados: e.target.checked })} />Mostrar parados</label>
         </div>
         {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
-        {semConexao && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
+        <SemConexao />
         {semTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
         {erroPapeis && <Aviso titulo="Não deu para ler os papéis dos times" erro={erroPapeis} tentar={reler} />}
         {lidos?.erro_globais && <Aviso titulo="Não deu para ler os papéis que valem para vários times" erro={lidos.erro_globais} tentar={reler} />}
         {semConexao && <p>{PERGUNTAS_VOLTAM}</p>}
-        {semConexao && desenho && <p>O estado dos agentes é o último que se sabia.</p>}
+        {semConexao && desenho && <p>{ULTIMO_ESTADO}</p>}
         {!desenho && !erro && !semConexao && <p>Lendo os times…</p>}
         {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr. <Botao nome="Novo líder" de="Mapa" aoClicar={novoLider} /></p>}
         {faixas.map((f) => <FaixaDoTime key={f.chave} {...f} leitura={leituraDe(f)} reler={reler} modelos={{ saber, aberto: abertoEm(f)?.role, botao: botaoDaAberta, alternar: (role) => alternar(f.chave, role) }} fila={filaAberta(f)} />)}

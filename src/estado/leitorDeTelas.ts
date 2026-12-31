@@ -41,14 +41,14 @@ export function leitorDeTelas(regra: {
   soNaVez?: boolean;
   /** Relê a cada `FOLGA`, mesmo sem mudança. */
   repete?: boolean;
-  /** Enquanto for verdade, ninguém é relido. */
-  pausado(): boolean;
+  /** Enquanto for verdade, ele não é relido. */
+  pausado(t: Terminal): boolean;
 }, aoMudar: () => void) {
   const leituras = new Map<string, Leitura>();
 
   function agendar(l: Leitura) {
     clearTimeout(l.relogio);
-    if (!l.alvo || !l.falta || l.lendo || ((regra.repete || l.falhou) && regra.pausado())) return;
+    if (!l.alvo || !l.falta || l.lendo || ((regra.repete || l.falhou) && regra.pausado(l.alvo))) return;
     // Nunca negativo: o navegador guarda o prazo em 32 bits, e um muito negativo vira uma espera de dias.
     l.relogio = setTimeout(ler, Math.max(0, Math.max(regra.pronta(l.alvo), l.lidaEm + FOLGA) - Date.now()), l, l.alvo);
   }

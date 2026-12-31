@@ -4,6 +4,7 @@ import { Icone, type NomeDoIcone } from "./Icone";
 import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useDux } from "../estado/useDux";
 import { corDoProjeto } from "../regras/projetos";
+import { doMotorDoDux, semMotor } from "../regras/volta";
 import type { Terminal } from "../tipos";
 import "./bloco.css";
 
@@ -83,7 +84,7 @@ export const Sinal = ({ estado, escrito }: { estado: string; escrito?: boolean }
 );
 
 /** Os estados de um líder sem o agente: escritos no lugar do modelo, que ele não tem. */
-const SEM_MODELO = /^(não voltou|voltando…|abrindo…|líder fechado|sem líder)$/;
+const SEM_MODELO = /^(não voltou|voltando…|abrindo…|não avisa o estado|líder fechado|sem líder)$/;
 /**
  * Um líder ou um papel numa linha só, no menu e em Times: o nome, o modelo e o sinal. Sem lugar, o modelo some antes de
  * o nome ser cortado; "fechado" não, porque o sinal dele é o de quem está parado. `terminal`: no lugar do modelo, o que separa dois líderes iguais, e esse só some se ele espera a pessoa: aí o lugar é do nome do projeto, e o `title` diz o terminal. `como`: onde cabe um título.
@@ -194,7 +195,23 @@ export class Amparo extends Component<{ falhou(erro: string, tentar: () => void)
 
 const pedir = (qual: string) => () => void invoke("tentar_de_novo", { qual });
 export const SEM_CONEXAO = "Sem conexão com o Herdr";
+const SEM_MOTOR = "Sem conexão com o motor do Dux";
+/** O que dizer quando o motor deste endereço não responde. */
+export const semResposta = (address: string) => (doMotorDoDux(address) ? SEM_MOTOR : SEM_CONEXAO);
 export const ULTIMO_ESTADO = "O estado dos agentes é o último que se sabia.";
 export const PERGUNTAS_VOLTAM = "As perguntas dos agentes voltam quando a conexão voltar.";
+/** Qual dos dois motores não responde. `perguntas`: o bloco mostra as dos agentes. */
+export function SemConexao({ perguntas }: { perguntas?: boolean }) {
+  const dux = useDux(), { conexao, motor } = dux, herdr = conexao?.ok === false, doDux = semMotor(dux);
+  return (
+    <>
+      {herdr && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
+      {/* Ele tenta de novo sozinho. */}
+      {doDux && <Aviso titulo={SEM_MOTOR} erro={motor!.erro} />}
+      {perguntas && (herdr || doDux) && <p>{PERGUNTAS_VOLTAM}</p>}
+    </>
+  );
+}
+
 /** O "Tentar de novo" do que o núcleo lê. */
 export const lerDeNovo = { conexao: pedir("conexao"), tarefas: pedir("tarefas"), limites: pedir("limites"), pausas: pedir("pausas") };

@@ -5,7 +5,7 @@ import { useCartoesDePedido, useDux } from "../estado/useDux";
 import { lideresSemCartao, precisaAtualizar, type CartaoPedido as Cartao } from "../regras/pedidos";
 import { CartaoPedido } from "./CartaoPedido";
 import "./central.css";
-import { Aviso, AvisoDoLink, Botao, lerDeNovo, Novo, SEM_CONEXAO } from "./comum";
+import { Aviso, AvisoDoLink, Botao, lerDeNovo, Novo, SemConexao } from "./comum";
 import { EscreverPedido } from "./EscreverPedido";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 
@@ -15,7 +15,7 @@ const COMO_ATUALIZAR = "https://github.com/matheusdgc/dux/blob/main/docs/dux-her
 
 export function Central() {
   const dux = useDux();
-  const { pedidos, erroPedidos, erro, erroTarefas, conexao, todosRuns, itens, abertos: expandidos } = dux;
+  const { pedidos, erroPedidos, erro, erroTarefas, todosRuns, itens, abertos: expandidos } = dux;
   const irAosPedidos = useIrAosPedidos();
   const [lugares, setLugares] = useState<Record<string, number>>({});
   const [mostrando, setMostrando] = useState(false);
@@ -48,7 +48,7 @@ export function Central() {
     <div className="com-situacao">
       <div className="bloco coluna central" {...foco} onClickCapture={aoClicar}>
         {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
-        {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
+        <SemConexao />
         {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
         {erroPedidos && <Aviso titulo="Um problema com os pedidos guardados" erro={erroPedidos} />}
         {pedidos && <EscreverPedido rascunho={pedidos.rascunho} />}

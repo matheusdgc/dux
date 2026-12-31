@@ -5,7 +5,7 @@ export interface Terminal {
   address: string;
   name: string | null;
   template: string | null;
-  /** "live", "finished"... */
+  /** "starting", "live", "finished"... e, no motor do Dux, "lost": o agente caiu. */
   state: string;
   /** "working", "blocked", "error", "done", "idle"... `null` antes do primeiro. */
   status: string | null;
@@ -25,6 +25,8 @@ export interface Terminal {
   lost: boolean;
   /** O agente que roda nele ("claude"), com o nome que o modelo tem em Limites; `null` se não se sabe. */
   agente: string | null;
+  /** `false`: um agente do motor do Dux que fecha junto com ele. `null` no Herdr. */
+  solto?: boolean | null;
 }
 
 /** Espelho de `dados::estado::EstadoDux`, o que o Dux guarda entre uma abertura e outra. */
@@ -54,6 +56,16 @@ export interface EstadoInicial extends EstadoDux {
 export interface Conexao {
   ok: boolean;
   erro: string | null;
+}
+
+/** O `dux://motor`: o motor do próprio Dux, em teste. */
+export interface Motor {
+  /** Os líderes novos abrem nele. É o que o núcleo tem, e não o que a pessoa clicou. */
+  ligado: boolean;
+  /** Por que ele não responde; `null` se responde, ou se não está em uso. Pode vir com `ligado`. */
+  erro: string | null;
+  /** Falso enquanto os agentes dele ainda não estão em `dux://terminais`. */
+  lido: boolean;
 }
 
 /** O `dux://volta`: os líderes que voltam depois de o núcleo ligar. `null` a cada conexão, até se saber: conta como voltando. */

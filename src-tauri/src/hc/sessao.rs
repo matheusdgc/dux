@@ -16,6 +16,7 @@ use tokio::time::timeout;
 use super::conexao::{ErroHc, HcConexao};
 use super::ligacao::{Nucleo, PRAZO};
 use super::quadro::{Quadro, Tipo};
+use crate::motores::{Motor, dito, motor_de};
 
 /// As linhas que o xterm guarda acima da tela.
 const HISTORICO: u32 = 5000;
@@ -42,6 +43,20 @@ pub enum Motivo {
 pub struct Fim {
     pub motivo: Motivo,
     pub mensagem: String,
+}
+
+impl Fim {
+    /// Como a pessoa o lê no bloco deste terminal: a um agente do motor do Dux que caiu, ninguém traz de volta.
+    fn em(mut self, terminal: &str) -> Fim {
+        let motor = motor_de(terminal);
+        self.mensagem = match (motor, self.motivo) {
+            (Motor::Dux, Motivo::Perdido) => {
+                "Este agente caiu. Pode ter sido o computador reiniciando.".into()
+            }
+            _ => dito(motor, self.mensagem),
+        };
+        self
+    }
 }
 
 impl From<Motivo> for Fim {
@@ -143,9 +158,10 @@ impl Sessoes {
             abertas.ultima += 1;
             (abertas.ultima, abertas.limpezas)
         };
+        let hc = nucleo.conectar(false).await;
         let sessao = Arc::new(Sessao {
             id,
-            hc: nucleo.conectar(false).await?,
+            hc: hc.map_err(|e| Fim::from(e).em(&alvo.terminal))?,
             alvo,
             saida,
             fluxo: Default::default(),
@@ -160,6 +176,7 @@ impl Sessoes {
             abertas.sessoes.insert(id, sessao.clone());
         }
         let ligado = sessao.ligar(cols, rows, observar).await;
+        let ligado = ligado.map_err(|fim| fim.em(&sessao.alvo.terminal));
         let ligado = ligado.inspect_err(|_| drop(self.tirar(id)))?;
         *fluxo = Some(self.seguir(&sessao, ligado, !observar));
         // Ainda com o fluxo na mão: só quem fechou pode tê-la tirado, e espera por ele para largá-lo.
@@ -175,6 +192,7 @@ impl Sessoes {
         }
         let velho = fluxo.take().ok_or(Motivo::Caiu)?;
         let ligado = sessao.ligar(cols, rows, false).await;
+        let ligado = ligado.map_err(|fim| fim.em(&sessao.alvo.terminal));
         velho.leitor.abort();
         let _ = velho.leitor.await;
         let ligado = ligado.inspect_err(|_| drop(self.tirar(id)))?;
@@ -282,7 +300,7 @@ impl Sessoes {
             // Se a pessoa já fechou, ou se ela está ativando, não há o que avisar.
             if sessao.fluxo.lock().await.take().is_some() {
                 sessoes.tirar(sessao.id);
-                let mut fim = json!(Fim::from(motivo));
+                let mut fim = json!(Fim::from(motivo).em(&sessao.alvo.terminal));
                 fim["tipo"] = json!("fim");
                 sessao.avisar(fim);
             }
@@ -389,5 +407,24 @@ impl Sessao {
         if timeout(PRAZO_FECHAR, largar).await.is_err() {
             self.hc.derrubar().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn um_agente_do_motor_do_dux_nao_espera_o_herdr() {
+        let dito = |motivo: Motivo, terminal| Fim::from(motivo).em(terminal).mensagem;
+        assert_eq!(
+            dito(Motivo::Perdido, "d3"),
+            "Este agente caiu. Pode ter sido o computador reiniciando."
+        );
+        assert!(dito(Motivo::Perdido, "t3").contains("Herdr"));
+        assert_eq!(dito(Motivo::Terminou, "d3"), "O agente terminou.");
+        let demora = || Fim::from(ErroHc::Protocolo("o Herdr não abriu a tempo".into()));
+        assert!(!demora().em("d3").mensagem.contains("Herdr"));
+        assert_eq!(demora().em("t3"), demora());
     }
 }

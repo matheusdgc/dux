@@ -12,18 +12,19 @@ import { Atualizacao } from "./Atualizacao";
 import { Botao, LetraDoProjeto, SEM_CONEXAO } from "./comum";
 import "./configuracoes.css";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
+import { Motor } from "./Motor";
 import { Mover, nomeDaPasta, Tirar, useMudarProjetos } from "./MudarProjetos";
 import { Apagar, Mudar, NomeDaOrganizacao, Nova, soOPrimeiro, useUmaPorVez } from "./Organizacao";
 
-const SECOES = { aparencia: "Aparência", organizacoes: "Organizações", projetos: "Projetos", atualizacao: "Atualização" };
+const SECOES = { aparencia: "Aparência", organizacoes: "Organizações", projetos: "Projetos", motor: "Motor", atualizacao: "Atualização" };
 export type Secao = keyof typeof SECOES;
 
-/** `foco`: o de `useFocoQueFica`, que pode levar o foco ao título. */
-function Parte({ secao, foco, children }: { secao: Secao; foco?: ReturnType<typeof useFocoQueFica>; children: ReactNode }) {
-  const id = useId();
+/** `foco`: o de `useFocoQueFica`, que pode levar o foco ao título. `aoLado`: o que se diz ao lado do título, sem ser o nome da seção. */
+function Parte({ secao, foco, aoLado, children }: { secao: Secao; foco?: ReturnType<typeof useFocoQueFica>; aoLado?: string; children: ReactNode }) {
+  const id = useId(), titulo = <h3 id={id} data-chave={secao} tabIndex={-1}>{SECOES[secao]}</h3>;
   return (
     <section data-secao={secao} aria-labelledby={id} {...foco}>
-      <h3 id={id} data-chave={secao} tabIndex={-1}>{SECOES[secao]}</h3>
+      {aoLado ? <div className="cabecalho">{titulo} <span id={`${secao}-ao-lado`} className="menor">{aoLado}</span></div> : titulo}
       {children}
     </section>
   );
@@ -186,6 +187,7 @@ export function Configuracoes() {
           <Parte secao="aparencia"><Aparencia /></Parte>
           <Organizacoes />
           <Projetos />
+          <Parte secao="motor" aoLado="em teste"><Motor /></Parte>
           <Parte secao="atualizacao"><Atualizacao /></Parte>
         </div>
       </div>

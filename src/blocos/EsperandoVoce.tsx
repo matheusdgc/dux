@@ -8,10 +8,10 @@ import { rotuloDoModelo } from "../regras/limites";
 import { orgDoItem } from "../regras/organizacoes";
 import { isCto } from "../regras/painel";
 import { donoDaSegurada, runDaSegurada } from "../regras/times";
-import { deAntes } from "../regras/volta";
+import { deAntes, semMotor } from "../regras/volta";
 import type { Modelo } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SEM_CONEXAO } from "./comum";
+import { Aviso, Botao, Estado, lerDeNovo, LetraDoProjeto, SemConexao } from "./comum";
 import { alvoDe, BLOCOS } from "./registro";
 import { RepetirEscolha } from "./RepetirEscolha";
 import { useIrALinha } from "./Times";
@@ -325,11 +325,12 @@ export const Recusa = ({ recusa }: { recusa?: { embaixo: boolean } }) =>
   <p role="status" className="recusa" data-embaixo={recusa?.embaixo}>{recusa && "Espere um instante e clique de novo."}</p>;
 
 /** `emTimes`: a lista já diz que está lendo e que ninguém espera. */
-function situacao({ itens, adiados, conexao, terminais, runs, limites, erroTarefas, erro, semLer, orgs }: Dux, emTimes?: boolean): string {
+function situacao(dux: Dux, emTimes?: boolean): string {
+  const { itens, adiados, conexao, terminais, lendoAgentes, runs, limites, erroTarefas, erro, semLer, orgs } = dux;
   if (itens.length) return `${itens.length} esperando você.`;
-  if (erro || conexao?.ok === false || erroTarefas || limites?.erro) return "";
+  if (erro || conexao?.ok === false || semMotor(dux) || erroTarefas || limites?.erro) return "";
   // Sem as tarefas, os papéis de um modelo cadastrado ainda não são reconhecidos.
-  if (!conexao || !terminais || !runs || !limites?.pendentes) return emTimes ? "" : "Lendo…";
+  if (!conexao || !terminais || lendoAgentes || !runs || !limites?.pendentes) return emTimes ? "" : "Lendo…";
   if (semLer) return `Não deu para ler a tela de ${semLer} ${semLer === 1 ? "agente" : "agentes"}. Pode haver pergunta sem aparecer aqui.`;
   if (adiados.length || emTimes) return "";
   return orgs.na_tela !== null && orgs.lista.length > 1 ? "Ninguém esperando você nesta organização." : "Ninguém esperando você.";
@@ -376,12 +377,7 @@ export function EsperandoVoce({ api }: Pick<IDockviewPanelProps, "api">) {
     <>
       <div className="bloco coluna" {...foco} onClickCapture={aoClicar}>
         {dux.erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={dux.erro} />}
-        {dux.conexao?.ok === false && (
-          <>
-            <Aviso titulo={SEM_CONEXAO} erro={dux.conexao.erro} tentar={lerDeNovo.conexao} />
-            <p>{PERGUNTAS_VOLTAM}</p>
-          </>
-        )}
+        <SemConexao perguntas />
         {dux.erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={dux.erroTarefas} tentar={lerDeNovo.tarefas} />}
         <SobreOsPedidos />
         {grupos.map(({ tipo, nome, itens }) => (

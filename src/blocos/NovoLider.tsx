@@ -86,7 +86,7 @@ const FRENTE = "nova-frente";
 const OUTRA = "outra-pasta";
 
 export function NovoLider({ aoFechar }: { aoFechar(): void }) {
-  const { terminais, tirados, ctx, pastas, orgs } = useDux();
+  const { terminais, tirados, ctx, pastas, orgs, motor } = useDux();
   const { abrirBloco } = useArranjo();
   const { equipes, lendo, naoLeu, reler, abrindo, motivo } = useAbrirLider();
   const id = useId();
@@ -197,6 +197,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
           <h3 id={`${id}-projetos`} className="menor">Projeto</h3>
           <p id={`${id}-motivo`} className="menor">{motivo ?? (outro || semNome)}</p>
         </div>
+        {motor?.ligado && <p className="menor">Abre no motor do Dux, em teste.</p>}
         {lendo && (naoLeu ? <Aviso titulo="Não deu para ler os projetos" erro={naoLeu} tentar={reler} /> : <p className="menor">Lendo os projetos…</p>)}
         <ul aria-labelledby={`${id}-projetos`}>
           {linhas.map(({ chave, pasta, nome, alvo, diz, erro, abre }) => (

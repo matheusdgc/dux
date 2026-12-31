@@ -101,14 +101,14 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 - **Arquivar:** botão quieto no fim do detalhe, depois dos papéis e longe dos que respondem. Preso enquanto alguém trabalha, espera a pessoa ou não dá para saber, com o motivo ao lado; a recusa do núcleo aparece embaixo dele, e sai quando a tarefa sai do lugar ou a pessoa escolhe outra. Não pergunta antes: "vitrine-R02-261230 foi arquivada." fica preso no alto da lista, com "Desfazer". O foco vai para o "Desfazer", a tarefa vizinha fica escolhida e, onde só cabe um dos dois, a lista volta. Desfeito, o foco vai para a linha da tarefa. A frase sai se a tarefa voltar sem o Dux, e um Enter segurado não desfaz. Se uma rodada além das 8 entra no lugar dela, a frase diz: "Uma parte mais antiga dela continua na lista." Ao restaurar, "no arquivo".
 - **Arquivadas:** no fim da lista, separada só por uma linha fina em `--linha`, fechada, e só aparece se houver alguma: "Arquivadas (3)" com "Mostrar". Uma linha por tarefa, com nome, time, dia e "Restaurar". Com 20 lidas, "Só as 20 mais novas aparecem aqui." O foco da que voltou vai para a seguinte, nunca para o botão dela. Se ela volta para as entregas já vistas, elas se abrem. Se o Herdr não a mostra, a frase diz: "O Herdr só mostra as 8 mais novas."
 - O que falta, falhou, foi cortado ou é de uma rodada anterior está sempre escrito.
-- Um líder sem agente mostra "voltando…", "abrindo…" ou "não voltou" no cabeçalho do time, com **Trazer de volta** ao lado do último, também em "Para" na Central, no cartão e junto do campo do detalhe. Na demora, "Os líderes estão demorando a voltar", sem instrução; na falha, "Não deu para trazer os líderes de volta" e "Use “Trazer de volta” em cada time." Os times sem líder ficam no fim da lista, com **Abrir CTO**.
+- Um líder sem agente mostra "voltando…", "abrindo…" ou "não voltou" no cabeçalho do time, com **Trazer de volta** ao lado do último, também em "Para" na Central, no cartão e junto do campo do detalhe. Na demora, "Os líderes estão demorando a voltar", sem instrução; na falha, "Não deu para trazer os líderes de volta" e "Use “Trazer de volta” em cada time." Os times sem líder ficam no fim da lista, com **Abrir CTO**. Um agente do motor do Dux que não conta nada mostra "não avisa o estado" depois de "abrindo…", sem **Trazer de volta**: fala-se com ele pelo terminal.
 
 ## O mesmo em todas as telas
 
 - **Estado de um time:** esperando você, depois o da volta do líder, depois trabalhando (ele ou uma tarefa), depois parado. O que foi deixado para depois não conta como espera. Vale onde as tarefas não estão à vista: no Mapa e num time fechado na árvore. Na linha do líder, com as tarefas dele logo abaixo, o estado é só o dele.
 - **Modelo:** com o nome que Limites mostra, em `--t-detalhe` e `--tinta-2`, sem marca nem ícone. De quem está aberto; de quem já entregou, o que ficou registrado; sem registro, nada. O do líder é o do agente que roda no terminal dele, dito por ele mesmo ou pelo programa; se não dá para saber qual, nada.
 - **Dois projetos com o mesmo nome** levam a pasta de cima: "site, em clienteB". No menu, esse nome quebra a linha em vez de ser cortado. Onde o nome quebra a linha, no menu e em Times, as palavras ficam inteiras: sem lugar, "espera você" e depois o modelo vão para a linha de baixo.
-- **Lendo:** "Lendo…". **Não leu:** o que houve, e onde tentar de novo. **Sem conexão:** o estado é o último que se sabia, e a tela diz isso.
+- **Lendo:** "Lendo…". **Não leu:** o que houve, e onde tentar de novo. **Sem conexão:** o estado é o último que se sabia, e a tela diz isso. O Herdr e o motor do Dux caem separados: o aviso diz qual dos dois, e só fica preso o que é dos agentes dele. Antes de um dizer quem tem, ninguém dele aparece como fechado ou parado.
 - **"Trazer de volta"** é só de líder. Um pedido adiado volta com "Voltar para a lista".
 
 ## Novo líder
@@ -135,7 +135,7 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 - **Organização:** uma linha com o ponto da cor, de 8 px, o nome e a seta para baixo. Todas não tem cor: o ponto dela é só o contorno. À direita, em `--espera`, quantos pedidos esperam a pessoa fora da tela: "2 em outra". Abre embaixo uma caixa de 20 rem, fundo `--fundo` e contorno `--borda`, com Todas e cada uma, a da tela com o certo, e depois de uma linha fina "Nova organização" e "Configurar organizações". A cor nunca está sozinha: o nome vem ao lado, e na faixa ele fica no `title`.
 - **No meio, só o que rola:** três grupos que abrem e fecham pelo título, com a seta à esquerda. **Telas:** Central, Esperando você, Times e Mapa. **Times:** a árvore, com "+" no título, que abre Novo líder. **Limites:** uma linha por modelo, sem barra, com o nome e "26%" ou "volta às 20:00", e no título o botão que abre o bloco.
 - **Embaixo, depois de uma linha fina, sempre à vista:** Blocos e Configurações.
-- **Árvore:** líder, tarefa e papel, uma linha cada, aberta desde o começo e ligada por linhas finas em `--linha`. Na linha, o nome, "espera você" em `--espera` se for o caso, o modelo e o sinal; uma tarefa só tem o nome e o sinal. Sem lugar, o modelo some antes de o nome terminar em reticências, inteiro no `title`. Sem o agente, no lugar do modelo está "não voltou", "voltando…", "fechado" ou "sem líder"; entre dois líderes do mesmo tipo no mesmo projeto, o nome do terminal, que dá o lugar ao do projeto se o líder espera a pessoa. Nesse caso, sem lugar, também some o tipo (CTO), antes de o nome ser cortado. O sinal do líder é o dele e, com as tarefas fechadas, o do time inteiro: nada que espera fica escondido.
+- **Árvore:** líder, tarefa e papel, uma linha cada, aberta desde o começo e ligada por linhas finas em `--linha`. Na linha, o nome, "espera você" em `--espera` se for o caso, o modelo e o sinal; uma tarefa só tem o nome e o sinal. Sem lugar, o modelo some antes de o nome terminar em reticências, inteiro no `title`. Sem o agente, no lugar do modelo está "não voltou", "voltando…", "não avisa o estado", "fechado" ou "sem líder"; entre dois líderes do mesmo tipo no mesmo projeto, o nome do terminal, que dá o lugar ao do projeto se o líder espera a pessoa. Nesse caso, sem lugar, também some o tipo (CTO), antes de o nome ser cortado. O sinal do líder é o dele e, com as tarefas fechadas, o do time inteiro: nada que espera fica escondido.
 - **O clique na árvore:** o líder abre o terminal dele ou, sem líder aberto ou se ele não voltou, o grupo em Times; a tarefa, a linha dela; o papel, o terminal ou, sem ele, a linha da tarefa. O `title` diz qual. A pergunta do próprio líder está na linha dele, e não numa linha de tarefa: ela não move o menu. Em Times, é a linha "Pedido do líder". A seta que abre é outro botão. A ordem é a alfabética, com os times sem líder no fim e o botão de abrir um embaixo do nome. Nada muda de lugar, abre ou toma o foco porque um dado chegou.
 - **Pelo teclado:** "Pular os times" aparece com o foco, sobre o título do grupo, e leva a Limites.
 - **Contagens:** à direita do nome, em fundo `--sobre` de canto redondo. Só a de quem espera a pessoa tem cor, e zero não aparece. Um grupo fechado mostra no título quantos esperam a pessoa, sem os que ela deixou para depois.
@@ -147,7 +147,7 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 
 ## Configurações
 
-Tudo que se ajusta no Dux: Aparência, Organizações, Projetos e Atualização.
+Tudo que se ajusta no Dux: Aparência, Organizações, Projetos, Motor e Atualização.
 
 - As seções à esquerda, numa coluna de 9,5 rem, e todas à direita, numa rolagem só, separadas por linha fina. Escolher uma leva até ela na hora, sem animação, com o foco no título. A que está à vista tem a marca de um item do menu e `aria-current`.
 - Com menos de 35 rem no bloco, as seções ficam em cima, em linha, e quebram; nunca rolam de lado. Com menos de 26 em de altura, o título do bloco sai.
@@ -155,8 +155,13 @@ Tudo que se ajusta no Dux: Aparência, Organizações, Projetos e Atualização.
 - O caminho de um projeto fica embaixo do nome, que só quebra no meio se for maior que a linha.
 - Uma linha por organização e por projeto, com os botões quietos à direita; sem lugar, eles descem juntos para baixo do nome. Mudar, criar e apagar uma organização abre ali mesmo.
 - Um botão preso diz por quê ao lado dele. "Mover para" com o líder aberto só aparece aqui; em Times ele some.
+- **Motor:** "em teste" à direita do título, em 13 e `--tinta-2`. Uma caixa só, com o que ela muda e quantos agentes estão abertos embaixo do nome dela. A marca é o que o núcleo diz, nunca o clique: enquanto muda, a caixa fica presa e diz por quê, e a recusa aparece embaixo, com o foco onde estava.
 - O aviso com "Desfazer" fica preso no alto da seção Projetos enquanto ela rola.
 - Abre com 60% da largura, para a lista das seções caber ao lado.
+
+## Encerrar um agente
+
+Só no bloco de terminal de um agente do motor do Dux, que diz "Motor do Dux" ao lado do nome. "Encerrar" é quieto, à direita do cabeçalho. Ele pergunta no mesmo lugar, sem caixa nem animação, e diz o que para e quantos papéis param junto; "Encerrar" (comum) e "Voltar" (quieto). O foco vai para a pergunta, nunca para o botão, que um Enter segurado apertaria; Esc volta para onde estava. A recusa fica embaixo da pergunta. Depois de encerrado, o foco fica no cabeçalho.
 
 ## Limites
 

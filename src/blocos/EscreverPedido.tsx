@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useDux } from "../estado/useDux";
 import { destinoDe } from "../regras/pedidos";
-import { motivoSemAgente } from "../regras/volta";
+import { motivoSemAgente, responde } from "../regras/volta";
 import type { Pedidos, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, SEM_CONEXAO, TrazerLider } from "./comum";
+import { Aviso, Botao, SEM_CONEXAO, semResposta, TrazerLider } from "./comum";
 
 /** O que está escrito num campo e o envio dele. */
 interface Escrita {
@@ -133,7 +133,7 @@ const certas = (para: string[]) => para.filter((marca) => /\|\d+$/.test(marca));
 
 /** `rascunho`: só o do primeiro momento em que o quadro aparece. Depois, quem manda é o que a pessoa escreveu. */
 export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) {
-  const { lideres: abertos, lideresDaTela: lideres, terminais, conexao, ctx, enviarPedido, salvarRascunho } = useDux();
+  const dux = useDux(), { lideres: abertos, lideresDaTela: lideres, terminais, conexao, motor, ctx, enviarPedido, salvarRascunho } = dux;
   const { novoLider } = useArranjo();
   useState(() => escritas.has(NOVO) || escritas.set(NOVO, { ...rascunho }));
   const { texto, para, enviando, naoGuardou } = useEscrita(NOVO);
@@ -159,8 +159,11 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
   }
 
   const semAgente = ({ terminal }: (typeof lideres)[number]) => ctx.semAgente?.get(terminal.address);
+  // Se nenhum responde, é o Enviar que diz, e as marcas ficam.
+  const caiu = ({ terminal }: (typeof lideres)[number]) => responde(terminal.address, dux) === false, todosCairam = lideres.every(caiu);
+  const semReceberDe = (l: (typeof lideres)[number]) => semAgente(l) ?? (caiu(l) && !todosCairam ? "sem conexão" : undefined);
   // A marca de um líder que ainda volta fica em `para`: o destino do rascunho vale de novo quando ele chega.
-  const escolhidos = lideres.filter(({ terminal }) => para.includes(marcaDe(terminal))), marcados = escolhidos.filter((l) => !semAgente(l));
+  const escolhidos = lideres.filter(({ terminal }) => para.includes(marcaDe(terminal))), marcados = escolhidos.filter((l) => !semReceberDe(l));
   // A marca de quem está em outra organização também fica: ele não fechou.
   const vivos = abertos.filter(({ terminal }) => para.includes(marcaDe(terminal))), deOutra = vivos.filter((l) => !escolhidos.includes(l));
   const semAgentes = lideres.flatMap((l) => semAgente(l) ?? []);
@@ -171,10 +174,11 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
   });
   const fora = (de: typeof lideres) => para.filter((marca) => !de.some((l) => marcaDe(l.terminal) === marca));
   const vazio = !texto.trim();
-  const motivo = conexao?.ok === false ? `${SEM_CONEXAO}.`
-    : !conexao || !terminais ? "Conectando ao Herdr…"
-    : !lideres.length ? `Nenhum líder aberto ${abertos.length ? "nesta organização" : "no Herdr"}.`
-    : semAgentes.length === lideres.length ? motivoSemAgente(semAgentes)
+  const motivo = lideres.length && todosCairam ? `${semResposta(lideres[0].terminal.address)}.`
+    : !lideres.length && conexao?.ok === false ? `${SEM_CONEXAO}.`
+    : (!conexao || !terminais) && !lideres.some((l) => responde(l.terminal.address, dux)) ? "Conectando ao Herdr…"
+    : !lideres.length ? `Nenhum líder aberto${abertos.length ? " nesta organização" : motor?.ligado ? "" : " no Herdr"}.`
+    : semAgentes.length && lideres.every(semReceberDe) ? motivoSemAgente(semAgentes)
     : vazio && !marcados.length ? "Escreva o pedido e marque um líder."
     : !marcados.length ? "Marque pelo menos um líder."
     : vazio ? "Escreva o pedido."
@@ -182,9 +186,11 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
 
   // Durante um envio, quem fecha pode já ter recebido; sem texto, "não vai receber" pareceria falar do que já saiu.
   const semReceber = motivo || enviando ? [] : fora(vivos).flatMap((marca) => nomes.get(marca) ?? []);
-  const naoProntos = motivo || enviando ? [] : escolhidos.filter(semAgente).map(rotuloDe);
+  const quais = (serve: (l: (typeof lideres)[number]) => boolean) => (motivo || enviando ? [] : escolhidos.filter(serve).map(rotuloDe));
+  const naoAvisam = quais((l) => semAgente(l) === "não avisa o estado"), semConexao = quais((l) => !semAgente(l) && !!semReceberDe(l));
+  const naoProntos = quais((l) => !!semAgente(l) && semAgente(l) !== "não avisa o estado");
   // Também com o Enviar preso por falta de outro marcado.
-  const deFora = vazio || enviando || !conexao?.ok ? [] : deOutra.map(rotuloDe);
+  const deFora = vazio || enviando || (!conexao?.ok && !lideres.some((l) => responde(l.terminal.address, dux))) ? [] : deOutra.map(rotuloDe);
   const juntos = (quais: string[]) => new Intl.ListFormat("pt-BR").format(quais);
 
   async function enviar(limpo: string) {
@@ -206,12 +212,12 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
                 <label>
                   <input
                     type="checkbox"
-                    aria-disabled={!!semAgente({ terminal, nome })}
+                    aria-disabled={!!semReceberDe({ terminal, nome })}
                     checked={marcados.some((l) => l.terminal === terminal)}
                     // A partir dos vivos, e não de `para`: as marcas de quem já fechou saem.
-                    onChange={(e) => semAgente({ terminal, nome }) || mudar({ para: [...vivos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
+                    onChange={(e) => semReceberDe({ terminal, nome }) || mudar({ para: [...vivos.map((l) => l.terminal).filter((t) => t !== terminal), ...(e.target.checked ? [terminal] : [])].map(marcaDe) })}
                   />
-                  {[rotuloDe({ terminal, nome }), semAgente({ terminal, nome })].filter(Boolean).join(", ")}
+                  {[rotuloDe({ terminal, nome }), semReceberDe({ terminal, nome })].filter(Boolean).join(", ")}
                 </label>
                 <TrazerLider lider={terminal} de={`${rotuloDe({ terminal, nome })}, novo pedido`} />
               </div>
@@ -224,6 +230,8 @@ export function EscreverPedido({ rascunho }: { rascunho: Pedidos["rascunho"] }) 
           semReceber.length > 0 && `${juntos(semReceber)} ${semReceber.length > 1 ? "fecharam e não vão" : "fechou e não vai"} receber.`,
           deFora.length > 0 && `${juntos(deFora)} ${deFora.length > 1 ? "são de outra organização e não vão" : "é de outra organização e não vai"} receber.`,
           naoProntos.length > 0 && `${juntos(naoProntos)} ainda não ${naoProntos.length > 1 ? "estão prontos: só recebem se voltarem" : "está pronto: só recebe se voltar"} antes de você enviar.`,
+          naoAvisam.length > 0 && `${juntos(naoAvisam)} ${naoAvisam.length > 1 ? "não avisam o que estão fazendo e não vão" : "não avisa o que está fazendo e não vai"} receber.`,
+          semConexao.length > 0 && `${juntos(semConexao)} ${semConexao.length > 1 ? "estão sem conexão e não vão" : "está sem conexão e não vai"} receber.`,
         ].filter(Boolean).join(" ")}
       </p>
       <Campo

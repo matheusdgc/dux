@@ -11,11 +11,11 @@ import { pastaNaTela } from "../regras/organizacoes";
 import { norm } from "../regras/painel";
 import { papeisDaLinha, terminalQueSepara, type PapelDaLinha } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
-import { DEMORANDO } from "../regras/volta";
+import { DEMORANDO, doMotorDoDux, semMotor } from "../regras/volta";
 import { liderDentro, listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Arquivadas, noArquivo, useArquivo } from "./Arquivo";
-import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO, UmaLinha, useAlturaPresa } from "./comum";
+import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, SemConexao, TrazerLider, ULTIMO_ESTADO, UmaLinha, useAlturaPresa } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Mover, nomeDaPasta, Tirar, useMudarProjetos } from "./MudarProjetos";
@@ -169,9 +169,9 @@ function Grupo({ time, linhas, vistas, terminal, mostrando, aoMostrar, completo,
 
 /** Uma lista à esquerda e, ao lado, a linha escolhida inteira. O que chega muda a lista, nunca a escolha, a rolagem ou o foco da pessoa. */
 export function Times({ api, containerApi }: IDockviewPanelProps) {
-  const {
-    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler, orgs, pastas,
-  } = useDux();
+  const dux = useDux(), {
+    runs, ausentes, terminais, leuTudo, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler, orgs, pastas,
+  } = dux;
   const [marcando, setMarcando] = useState(false);
   const [naoSalvou, setNaoSalvou] = useState<string>();
   /** Os times com as entregas já vistas abertas, por `chave`. */
@@ -185,7 +185,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
   const faltam = ausentes.filter((p) => !(norm(p) in tirados) && pastaNaTela(p, orgs));
   const cortou = !!runs && listaCortada(runs);
   const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false);
-  const completo = !falhou && conexao?.ok !== false && !faltam.length && !cortou;
+  const motorCaiu = semMotor(dux), completo = !falhou && leuTudo && conexao?.ok !== false && !motorCaiu && !faltam.length && !cortou;
 
   const { soltos, grupos } = useMemo(() => {
     const { soltos, grupos } = listaDeTimes(lista ?? [], itens, adiados, terminais ?? [], runs ?? []);
@@ -304,9 +304,8 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
             </div>
           ))}
           {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
-          {conexao?.ok === false && <Aviso titulo={SEM_CONEXAO} erro={conexao.erro} tentar={lerDeNovo.conexao} />}
-          {conexao?.ok === false && <p>{PERGUNTAS_VOLTAM}</p>}
-          {volta?.erro && !!ctx.semAgente?.size && (volta.erro === DEMORANDO
+          <SemConexao perguntas />
+          {volta?.erro && [...ctx.semAgente!.keys()].some((a) => !doMotorDoDux(a)) && (volta.erro === DEMORANDO
             ? <Aviso titulo="Os líderes estão demorando a voltar" erro={null} />
             : <Aviso titulo="Não deu para trazer os líderes de volta" saida="Use “Trazer de volta” em cada time." erro={volta.erro} />)}
           {erroTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
@@ -321,7 +320,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
             {naoFoi}
           </div>
           {erroTarefas && lista && <p>As tarefas abaixo são da última leitura que deu certo.</p>}
-          {conexao?.ok === false && lista && <p>{ULTIMO_ESTADO}</p>}
+          {(conexao?.ok === false || motorCaiu) && lista && <p>{ULTIMO_ESTADO}</p>}
           {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
           {lista?.every((t) => !t.lider && !t.cartoes.length) && completo && (
             runs?.some((r) => pastaNaTela(r.project || r.folder, orgs)) ? <p>Nada novo desde a última visita.</p>

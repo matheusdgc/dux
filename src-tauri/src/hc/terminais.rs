@@ -39,6 +39,8 @@ pub struct Terminal {
     pub rows: Option<u16>,
     /// Vivo mas sem programa: o hc espera poder abrir outro shell nele, e recusa o attach até lá.
     pub lost: bool,
+    /// `Some(false)`: um agente do motor do Dux que fecha junto com ele. O Herdr não diz.
+    pub solto: Option<bool>,
     /// O modelo do agente que roda nele: ver `por_app` e `agente_de`.
     pub agente: Option<String>,
     /// O status de agora diz quem ele é: o programa na frente pode ser um que ele mesmo abriu.
@@ -92,6 +94,7 @@ pub(super) fn ler_terminal(r: &Value) -> Option<Terminal> {
         cols: tamanho("cols"),
         rows: tamanho("rows"),
         lost: r["state"] == "live" && r["reason"].is_string(),
+        solto: r["solto"].as_bool(),
         agente: agente_de(&r["foreground"]).or_else(|| agente_de(r)),
         disse_quem_e: false,
     };
@@ -682,6 +685,13 @@ mod tests {
         let lista = terminais.lista();
         assert_eq!(nomes(&lista), ["cto-loja"]);
         assert_eq!(lista[0].state, "live");
+    }
+
+    #[test]
+    fn solto_so_quando_o_motor_diz() {
+        let solto = |r: Value| ler_terminal(&r).unwrap().solto;
+        assert_eq!(solto(json!({"address": "d1", "solto": false})), Some(false));
+        assert_eq!(solto(json!({"address": "t1"})), None);
     }
 
     #[test]

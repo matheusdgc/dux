@@ -77,6 +77,21 @@
   margin-bottom: var(--e1);
 }
 
+/* O que vai ao lado do nome da seção apoia na mesma linha que ele. */
+.configuracoes .cabecalho:has(> h3) {
+  align-items: baseline;
+  margin-bottom: 0;
+}
+
+/* O que se diz de uma caixa fica embaixo do nome dela: 13px é a caixa do navegador. */
+.configuracoes section > .opcoes ~ p {
+  margin-inline-start: calc(13px + var(--e1));
+}
+
+.configuracoes section > .opcoes + p {
+  margin-top: calc(var(--e1) / 2);
+}
+
 .configuracoes h4 {
   font-weight: var(--peso-forte);
   margin-block: var(--e2) calc(var(--e1) / 2);

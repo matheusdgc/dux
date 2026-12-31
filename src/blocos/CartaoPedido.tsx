@@ -8,10 +8,10 @@ import { corrido, retornos } from "../regras/retornos";
 import { dicaDoRun, nomeDoRun } from "../regras/times";
 import type { ItemEspera } from "../regras/espera";
 import { faltaResumo, vivosDoRun } from "../regras/tarefas";
-import { motivoSemAgente } from "../regras/volta";
+import { doMotorDoDux, leu, motivoSemAgente, responde } from "../regras/volta";
 import type { Copia, Run, Terminal } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, Estado, IconeDoEstado, Novo, SEM_CONEXAO, TrazerLider } from "./comum";
+import { Aviso, Botao, Estado, IconeDoEstado, Novo, semResposta, TrazerLider } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { useIrAosPedidos } from "./EsperandoVoce";
 import { Fases } from "./Fases";
@@ -97,10 +97,10 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   aberto: boolean;
   seguido: boolean;
   titulo: string;
-  /** O `id` de onde o cartão diz que não há conexão. */
-  semConexao: string;
+  /** O `id` de onde o cartão diz por que ninguém dele recebe, se é assim. */
+  semConexao?: string;
 }) {
-  const { todosItens, terminais, ctx, agora, conexao, todosRuns, ausentes, tentarEnvio } = useDux();
+  const dux = useDux(), { todosItens, terminais, ctx, agora, todosRuns, ausentes, tentarEnvio } = dux;
   const { abrirBloco } = useArranjo();
   const irAosPedidos = useIrAosPedidos();
   const [erro, setErro] = useState<string>();
@@ -108,6 +108,7 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
   const id = useId();
   const { destino: { codigo }, lider, runs, estado, motivo } = parte, nome = nomeDe(parte, partes);
   const semAgente = lider && ctx.semAgente?.get(lider.address);
+  const endereco = lider?.address ?? parte.destino.terminal, fala = responde(endereco, dux);
   const varios = partes.length > 1, de = `${nome}, ${titulo}`;
 
   const mensagens = pedido.mensagens.filter((m) => m.envios[codigo]);
@@ -150,8 +151,9 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
           <b>{nome}</b>{" "}
           {vistos.some((c) => c.em > pedido.visto) && <Novo />}
           {ha(agora - mudou)}
-          {!lider && conexao?.ok && ", não achei este líder aberto"}
+          {!lider && fala && leu(endereco, dux) && ", não achei este líder aberto"}
           {semAgente && `, ${semAgente}`}
+          {!fala && !semConexao && `, ${semResposta(endereco).replace("S", "s")}`}
         </p>
         {varios && <Estado texto={estado} />}
         {varios && lider && <Botao nome="Terminal" de={de} quieto aoClicar={() => abrirBloco("terminal", alvoDe(lider))} />}
@@ -160,9 +162,9 @@ function Parte({ cartao: { pedido, partes, estado: doCartao }, parte, aberto, se
       {dito && <p className={estado === "Esperando você" ? "pergunta" : undefined}>{dito}</p>}
       {recusadas.map((m, i) => (
         <div key={m.n} className="recusada">
-          <p>{pedido.mensagens.length > 1 ? `Não enviado, “${curto(m.texto)}”: ` : estado !== "Não enviado" && "Não enviado: "}{m.envios[codigo].motivo ?? "O Herdr não disse por quê."}</p>
+          <p>{pedido.mensagens.length > 1 ? `Não enviado, “${curto(m.texto)}”: ` : estado !== "Não enviado" && "Não enviado: "}{m.envios[codigo].motivo ?? `${doMotorDoDux(endereco) ? "O motor do Dux" : "O Herdr"} não disse por quê.`}</p>
           <div className="botoes">
-            <Botao nome="Tentar de novo" de={pedido.mensagens.length > 1 ? `${nome}, ${curto(m.texto)}` : de} escreve preso={!lider || !!semAgente || !conexao?.ok} porque={conexao?.ok ? id : semConexao} aoClicar={() => tentar(m.n)} />
+            <Botao nome="Tentar de novo" de={pedido.mensagens.length > 1 ? `${nome}, ${curto(m.texto)}` : de} escreve preso={!lider || !!semAgente || !fala} porque={fala ? id : semConexao ?? id} aoClicar={() => tentar(m.n)} />
             {!i && verPedido}
           </div>
         </div>
@@ -222,7 +224,7 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
   segurar(id: string, grupo?: number): void;
   avisar(texto: string): void;
 }) {
-  const { conexao, ctx, falarDoPedido, concluirPedido, verPedido } = useDux();
+  const dux = useDux(), { ctx, falarDoPedido, concluirPedido, verPedido } = dux;
   const { abrirBloco } = useArranjo();
   const { pedido, partes, novo, ate } = cartao, { id } = pedido;
   // Fora do cartão: ele muda de lista enquanto a mensagem sai, e o campo que fecha é o que estiver na tela.
@@ -250,9 +252,10 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
   const temMais = cortou || pedido.mensagens.length > 1 || partes.some((p) => p.runs.length) || [pedido.respostas, pedido.resumos].some((o) => Object.keys(o).length);
   const abertas = partes.flatMap((p) => (p.lider ? [{ ...p, lider: p.lider }] : []));
   const semAgente = ({ lider }: (typeof abertas)[number]) => ctx.semAgente?.get(lider.address);
-  const prontas = abertas.filter((p) => !semAgente(p));
-  const semQuem = !conexao?.ok ? `${SEM_CONEXAO}.`
-    : prontas.length ? undefined
+  const onde = (p: ParteDoLider) => p.lider?.address ?? p.destino.terminal;
+  const prontas = abertas.filter((p) => !semAgente(p) && responde(onde(p), dux)), caida = partes.find((p) => !responde(onde(p), dux));
+  const semQuem = prontas.length ? undefined
+    : caida ? `${semResposta(onde(caida))}.`
     : abertas.length ? motivoSemAgente(abertas.flatMap((p) => semAgente(p) ?? []))
     : partes.length > 1 ? "Não achei aberto nenhum líder deste pedido." : "Não achei aberto o líder deste pedido.";
 
@@ -286,7 +289,7 @@ export function CartaoPedido({ cartao, aberto, seguido, alternar, segurar, avisa
         <Estado texto={cartao.estado} />
       </div>
       {aberto && <Conversa pedido={pedido} partes={partes} />}
-      {partes.map((parte) => <Parte key={parte.destino.codigo} cartao={cartao} parte={parte} aberto={aberto} seguido={seguido} titulo={titulo} semConexao={motivo} />)}
+      {partes.map((parte) => <Parte key={parte.destino.codigo} cartao={cartao} parte={parte} aberto={aberto} seguido={seguido} titulo={titulo} semConexao={semQuem && motivo} />)}
       {falando && (
         <Campo
           chave={id}

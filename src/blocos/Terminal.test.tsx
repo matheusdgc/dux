@@ -63,15 +63,16 @@ interface Inicio {
   alvo?: ReturnType<typeof alvoDe>;
   abrir?(): unknown;
   ativar?(): unknown;
+  estado?: object;
 }
-async function montar({ aparencia, lista = [cto, front()], alvo = alvoDe(front()), abrir, ativar }: Inicio = {}) {
+async function montar({ aparencia, lista = [cto, front()], alvo = alvoDe(front()), abrir, ativar, estado }: Inicio = {}) {
   let ultima = 0;
   let saida: Saida;
   const abrir_terminal = (dados: { saida: Saida }) => {
     saida = dados.saida;
     return abrir ? abrir() : ++ultima;
   };
-  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: lista }, abrir_terminal, ativar });
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: lista, ...estado }, abrir_terminal, ativar });
   const tela = render(
     <StrictMode><AparenciaProvider salva={{ ...INICIAL, ...aparencia }}><Ajustes /><DuxProvider responderDepois={{}}><BlocoTerminal params={alvo} api={{ setTitle: () => {} } as never} /></DuxProvider></AparenciaProvider></StrictMode>,
   );
@@ -1017,5 +1018,150 @@ describe("a saída não é de confiança", () => {
     expect(linha(0)).toBe("ok");
     expect(writeText).not.toHaveBeenCalled();
     expect(envios(chamadas)).toEqual([]);
+  });
+});
+
+describe("um agente do motor do Dux", () => {
+  const MOTOR = { ligado: true, erro: null, lido: true }, CAIDA = { ok: false, erro: "caiu" };
+  const lider = (t: Partial<Terminal> = {}) => terminal({ address: "d1", name: "cto-horta", template: "cto", status: "working", agente: null, solto: true, created_ms: 7, ...t });
+  const papel = (address: string, t: Partial<Terminal> = {}) => terminal({ address, name: `login-${address}-claude`, parent: "d1", solto: true, created_ms: 8, ...t });
+  const noMotor = (t: Partial<Terminal> = {}, outros: Terminal[] = [], estado = {}) => montar({ lista: [lider(t), ...outros], alvo: alvoDe(lider(t)), estado: { motor: MOTOR, ...estado } });
+  const tela = () => document.querySelector(".bloco")!.textContent!;
+  const botao = (nome: RegExp) => screen.getByRole("button", { name: nome });
+  const encerrar = () => botao(/^Encerrar/);
+  const apertar = async (el: HTMLElement, detail = 0) => { el.focus(); fireEvent.click(el, { detail }); await passar(); };
+  const PERGUNTA = "Encerrar este agente? O que ele está fazendo para agora.";
+
+  test("o cabeçalho diz de que motor ele é, e se fecha junto com o Dux", async () => {
+    const { emitir } = await noMotor();
+    expect(tela()).toContain("Motor do Dux");
+    expect(tela()).not.toContain("fecha junto");
+    await emitir("terminais", [lider({ solto: false })]);
+    expect(tela()).toContain("Este agente fecha junto com o Dux.");
+    await emitir("terminais", [lider({ solto: false, state: "finished" })]);
+    expect(tela()).not.toContain("fecha junto");
+  });
+
+  test("um do Herdr não tem nada disso", async () => {
+    await montar();
+    expect(tela()).not.toContain("Motor do Dux");
+    expect(screen.queryByRole("button", { name: /Encerrar/ })).toBeNull();
+  });
+
+  test("a queda do Herdr não é a dele, e a do motor do Dux é", async () => {
+    const { emitir } = await noMotor({}, [], { conexao: CAIDA });
+    expect(tela()).toContain(VENDO);
+    expect(tela()).not.toMatch(/Herdr|Reconectando/);
+    await montar({ lista: [cto, lider()], alvo: alvoDe(cto), estado: { motor: { ...MOTOR, erro: "caiu" } } });
+    expect(document.querySelectorAll(".bloco")[1].textContent).toContain(VENDO);
+    await emitir("motor", { ...MOTOR, erro: "caiu" });
+    expect(tela()).not.toContain("Herdr");
+  });
+
+  test("com o motor do Dux fora, ele espera a volta", async () => {
+    await noMotor({}, [], { motor: { ...MOTOR, erro: "caiu" } });
+    expect(tela()).toContain("Reconectando…");
+  });
+
+  test("um que caiu diz que caiu, e um que ainda começa está abrindo", async () => {
+    const { emitir } = await noMotor({ state: "lost" });
+    expect(tela()).toContain("Este agente caiu. Pode ter sido o computador reiniciando.");
+    expect(tela()).not.toContain("O agente terminou.");
+    expect(screen.queryByRole("button", { name: /Encerrar/ })).toBeNull();
+    await emitir("terminais", [lider({ state: "starting" })]);
+    expect(tela()).toContain("Abrindo…");
+  });
+
+  test("enquanto a lista do motor dele não chega, ele está abrindo; depois, não existe mais", async () => {
+    const { emitir } = await montar({ lista: [cto], alvo: alvoDe(lider()), estado: { motor: { ...MOTOR, lido: false } } });
+    expect(tela()).toBe("Abrindo…");
+    await emitir("motor", { ...MOTOR, lido: false, erro: "Não achei o motor do Dux. Instale o Dux de novo." });
+    expect(tela()).toBe("Não achei o motor do Dux. Instale o Dux de novo.");
+    await emitir("motor", MOTOR);
+    expect(tela()).toBe("Este agente não existe mais. Feche este bloco.");
+  });
+
+  test("um do Herdr também espera a lista dele, com só a do motor do Dux na tela", async () => {
+    const { emitir } = await montar({ lista: [lider()], alvo: alvoDe(cto), estado: { motor: MOTOR, conexao: CAIDA } });
+    expect(tela()).toBe("Reconectando…");
+    await emitir("conexao", conectado);
+    expect(tela()).toBe("Abrindo…");
+    await emitir("terminais", [lider()]);
+    expect(tela()).toBe("Este agente não existe mais. Feche este bloco.");
+  });
+
+  test("Encerrar pergunta uma vez, com o que para, e o foco fica na pergunta", async () => {
+    const { de } = await noMotor({}, [papel("d2"), papel("d3"), papel("d4", { state: "finished" }), papel("d5", { parent: "d9" })]);
+    await apertar(encerrar());
+    const pergunta = screen.getByRole("group", { name: `${PERGUNTA} Os 2 papéis dele também param.` });
+    expect(document.activeElement).toBe(pergunta);
+    expect([...pergunta.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Encerrar", "Voltar"]);
+    expect(de("encerrar_terminal")).toEqual([]);
+  });
+
+  test("um papel só, e um agente sem papéis", async () => {
+    const { emitir } = await noMotor({}, [papel("d2")]);
+    await apertar(encerrar());
+    expect(tela()).toContain(`${PERGUNTA} O papel dele também para.`);
+    await emitir("terminais", [lider()]);
+    expect(tela()).not.toContain("papel");
+  });
+
+  test("Esc e Voltar desfazem a pergunta, e o foco volta ao botão", async () => {
+    const { de } = await noMotor();
+    await apertar(encerrar());
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await passar();
+    expect([document.activeElement, tela().includes(PERGUNTA)]).toEqual([encerrar(), false]);
+    await apertar(encerrar());
+    await apertar(botao(/^Voltar/));
+    expect([document.activeElement, tela().includes(PERGUNTA), de("encerrar_terminal").length]).toEqual([encerrar(), false, 0]);
+  });
+
+  test("encerra com o endereço e a hora dele, e o foco não se perde quando ele termina", async () => {
+    let responder!: () => void;
+    const { de, emitir, respostas } = await noMotor();
+    respostas.encerrar_terminal = () => new Promise<void>((r) => { responder = r; });
+    await apertar(encerrar());
+    await apertar(encerrar());
+    expect(de("encerrar_terminal")).toEqual([{ terminal: "d1", createdMs: 7 }]);
+    expect(tela()).toContain("Encerrando…");
+    expect([encerrar(), botao(/^Voltar/)].map((b) => b.getAttribute("aria-disabled"))).toEqual(["true", "true"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await apertar(encerrar());
+    expect([de("encerrar_terminal").length, tela().includes(PERGUNTA)]).toEqual([1, true]);
+    await emitir("terminais", [lider({ state: "finished" })]);
+    await act(async () => responder());
+    await passar();
+    expect(tela()).toContain("O agente terminou.");
+    expect(document.activeElement).toBe(document.querySelector(".cabecalho [role=group]"));
+    expect(screen.queryByRole("button", { name: /Encerrar/ })).toBeNull();
+  });
+
+  test("a resposta antes da lista não oferece encerrar de novo", async () => {
+    await noMotor();
+    await apertar(encerrar());
+    await apertar(encerrar());
+    expect([screen.queryByRole("button", { name: /Encerrar/ }), document.activeElement!.getAttribute("role")]).toEqual([null, "group"]);
+  });
+
+  test("uma recusa fica com a pergunta e o foco no botão, e outra tentativa vale", async () => {
+    const { de, respostas } = await noMotor();
+    respostas.encerrar_terminal = () => { throw "Este agente não existe mais."; };
+    await apertar(encerrar());
+    await apertar(encerrar());
+    expect([screen.getByText("Este agente não existe mais.").getAttribute("role"), document.activeElement, tela().includes("Encerrando")]).toEqual(["alert", encerrar(), false]);
+    await apertar(encerrar());
+    expect(de("encerrar_terminal")).toHaveLength(2);
+  });
+
+  test("nem um Enter segurado nem um clique duplo encerram", async () => {
+    const { de } = await noMotor();
+    expect(fireEvent.keyDown(encerrar(), { key: "Enter", repeat: true })).toBe(false);
+    await apertar(encerrar(), 1);
+    fireEvent.click(encerrar(), { detail: 2 });
+    fireEvent.click(botao(/^Voltar/), { detail: 2 });
+    await passar();
+    expect([de("encerrar_terminal"), tela().includes(PERGUNTA)]).toEqual([[], true]);
   });
 });

@@ -68,7 +68,7 @@
 
 /* Sem fundo, o que se vê é o texto: ele alinha com o que está em cima. */
 :is(.pedido, .papeis, .do-pedido) .botoes > button[data-quieto]:first-child,
-:is(.lista .cabecalho, .do-lider, .volta) > button[data-quieto] {
+:is(.lista .cabecalho, .do-lider, .volta, .terminal > .cabecalho > [role="group"]) > button[data-quieto] {
   margin-inline-start: calc(-1 * var(--e1));
 }
 
@@ -854,13 +854,31 @@ p.nao-voltou:empty {
   color-scheme: dark;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  /* Só rola se a pergunta de encerrar for mais alta que o bloco: os botões ficam embaixo dela. */
+  overflow: hidden auto;
   padding-inline: var(--e2);
 }
 
 /* Sempre duas linhas: com o texto curto de "Ativando…", o terminal mudaria de tamanho à toa. */
 .bloco.terminal > .cabecalho {
   display: block;
+  margin: 0;
+}
+
+/* O Encerrar do motor do Dux fica no canto; sem lugar para a pergunta ao lado, os botões descem. */
+.terminal > .cabecalho > [role="group"] {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1) var(--e2);
+}
+
+.terminal > .cabecalho > [role="group"] > :first-child {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+.terminal > .cabecalho [role="alert"] {
   margin: 0;
 }
 

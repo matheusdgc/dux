@@ -21,7 +21,7 @@ afterEach(() => {
 test("uma assinatura de cada evento, mesmo com dois blocos e StrictMode, e nenhuma ao desmontar", async () => {
   const nucleo = nucleoFalso({ estado_atual: tudoLido });
   const { unmount } = await montar();
-  expect(nucleo.assinaturas()).toBe(9);
+  expect(nucleo.assinaturas()).toBe(10);
   unmount();
   await vi.advanceTimersByTimeAsync(0);
   expect(nucleo.assinaturas()).toBe(0);
@@ -561,5 +561,86 @@ describe("as pausas dos modelos", () => {
     expect(dux.limites?.erro).toContain("não entende");
     expect(dux.limites?.erro_pausas).toBe(erro_pausas);
     expect(de("tentar_de_novo")).toEqual([]);
+  });
+});
+
+describe("o motor do Dux", () => {
+  const MOTOR = { ligado: true, erro: null, lido: true }, CAIDA = { ok: false, erro: "caiu" };
+  const dele = (t: Partial<ReturnType<typeof terminal>> = {}) => cto({ address: "d1", name: "cto-horta", cwd: "C:/projetos/horta", status: "blocked", ...t });
+  const estado = (e: object) => nucleoFalso({ estado_atual: { ...tudoLido, motor: MOTOR, ...e }, ler_tela: "" });
+
+  test("a queda de um motor só tira da tela quem espera nele", async () => {
+    const nucleo = estado({ terminais: [cto({ status: "blocked" }), dele()] });
+    await montar();
+    expect(chaves().sort()).toEqual(["d1", "t1"]);
+    await nucleo.emitir("conexao", CAIDA);
+    expect(chaves()).toEqual(["d1"]);
+    await nucleo.emitir("conexao", conectado);
+    await nucleo.emitir("motor", { ...MOTOR, erro: "caiu" });
+    expect(chaves()).toEqual(["t1"]);
+  });
+
+  test("sem o Herdr, as telas dos agentes do motor do Dux continuam lidas, e as dele não", async () => {
+    const nucleo = estado({ terminais: [cto({ status: "blocked", status_ms: null }), dele({ status_ms: null })], conexao: CAIDA });
+    await montar();
+    nucleo.chamadas.length = 0;
+    await passar(10_000);
+    expect(new Set(nucleo.de("ler_tela").map((d) => d.terminal))).toEqual(new Set(["d1"]));
+  });
+
+  test("um líder dele nunca volta com os do Herdr", async () => {
+    const nucleo = estado({ terminais: [dele({ status: null, turn: 1, created_ms: AGORA - 60_000 })], volta: null });
+    await montar();
+    expect(dux.ctx.semAgente).toEqual(new Map([["d1", "abrindo…"]]));
+    await nucleo.emitir("conexao", CAIDA);
+    await passar(65_000);
+    expect(dux.ctx.semAgente).toEqual(new Map([["d1", "não avisa o estado"]]));
+  });
+
+  test("sem a lista de um dos dois, os times esperam: quem falta nela não fechou nem parou sem entregar", async () => {
+    const nucleo = estado({ terminais: [dele()], conexao: null });
+    await montar();
+    expect([times, dux.leuTudo]).toEqual([null, false]);
+    await nucleo.emitir("conexao", conectado);
+    await nucleo.emitir("terminais", [cto(), dele()]);
+    expect(times).toHaveLength(2);
+    // O Herdr já lido continua valendo com ele fora.
+    await nucleo.emitir("conexao", CAIDA);
+    await nucleo.emitir("terminais", [dele()]);
+    expect(dux.leuTudo).toBe(true);
+    await nucleo.emitir("motor", { ...MOTOR, lido: false });
+    expect(times).toBeNull();
+    // Um motor que não liga não esconde os times do outro.
+    await nucleo.emitir("motor", { ...MOTOR, lido: false, erro: "Não achei o motor do Dux. Instale o Dux de novo." });
+    expect(times).not.toBeNull();
+  });
+
+  test("com a opção desligada, uma lista vazia do Herdr basta", async () => {
+    estado({ terminais: [], conexao: CAIDA, motor: { ...MOTOR, ligado: false } });
+    await montar();
+    expect([times, dux.leuTudo]).toEqual([[], true]);
+  });
+
+  test("um clique recusado não é uma queda: quem já está no motor segue na tela", async () => {
+    const NAO = "Não achei o motor do Dux. Instale o Dux de novo.", ligado = { ...MOTOR, ligado: false };
+    const nucleo = estado({ terminais: [dele()], motor: ligado });
+    nucleo.respostas.ligar_motor = async () => { await emit("dux://motor", { ...ligado, erro: NAO }); throw NAO; };
+    await montar();
+    await act(() => dux.ligarMotor(true));
+    expect([dux.naoLigou, dux.motor, dux.motorPedido, chaves()]).toEqual([NAO, ligado, undefined, ["d1"]]);
+    nucleo.respostas.ligar_motor = () => emit("dux://motor", MOTOR);
+    await act(() => dux.ligarMotor(true));
+    expect([dux.naoLigou, dux.motor]).toEqual([undefined, MOTOR]);
+  });
+
+  test("um segundo clique enquanto ele muda não pede de novo", async () => {
+    let responder!: () => void;
+    const nucleo = estado({});
+    nucleo.respostas.ligar_motor = () => new Promise<void>((r) => { responder = r; });
+    await montar();
+    await act(async () => { void dux.ligarMotor(false); void dux.ligarMotor(true); });
+    expect([dux.motorPedido, nucleo.de("ligar_motor")]).toEqual([false, [{ ligado: false }]]);
+    await act(async () => responder());
+    expect(dux.motorPedido).toBeUndefined();
   });
 });

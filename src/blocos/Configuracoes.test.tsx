@@ -73,7 +73,7 @@ const linha = (nome: string, de: string, lista?: string) => linhas(nome, lista).
 const botao = (em: HTMLElement, nome: RegExp) => within(em).getByRole("button", { name: nome });
 
 describe("as seções", () => {
-  const SECOES = ["Aparência", "Organizações", "Projetos", "Atualização"];
+  const SECOES = ["Aparência", "Organizações", "Projetos", "Motor", "Atualização"];
   const nav = () => within(bloco().getByRole("navigation", { name: "Seções" }));
   const atual = () => nav().getAllByRole("button").filter((b) => b.getAttribute("aria-current")).map((b) => b.textContent);
 
@@ -104,7 +104,7 @@ describe("as seções", () => {
       vi.spyOn(corpo, "getBoundingClientRect").mockReturnValue({ top: 100 } as DOMRect);
       fireEvent.scroll(corpo);
     };
-    for (const [ate, nome] of [[400, "Aparência"], [500, "Organizações"], [1100, "Projetos"], [1500, "Atualização"], [0, "Aparência"]] as const) {
+    for (const [ate, nome] of [[400, "Aparência"], [500, "Organizações"], [1100, "Projetos"], [1500, "Motor"], [2000, "Atualização"], [0, "Aparência"]] as const) {
       rolar(ate);
       expect(atual()).toEqual([nome]);
     }

@@ -1,8 +1,30 @@
 /** O líder que está aberto e ainda não tem o agente: o Dux ligou o núcleo, ou ele acabou de abrir. */
-import type { Terminal, Volta } from "../tipos";
+import type { Conexao, Motor, Terminal, Volta } from "../tipos";
 import { lideresVivos } from "./espera";
 
-export type SemAgente = "voltando…" | "abrindo…" | "não voltou";
+/** O último é só do motor do Dux, onde ninguém é trazido de volta: o agente abriu e não contou nada. */
+export type SemAgente = "voltando…" | "abrindo…" | "não voltou" | "não avisa o estado";
+
+/** Espelho de `motor_de`, em `motores.rs`. Todos os outros endereços são do Herdr. */
+export const doMotorDoDux = (address: string): boolean => /^d\d+$/.test(address);
+
+interface OsDois { conexao: Conexao | null; motor: Motor | null }
+/** Se o motor deste terminal responde; `undefined` antes de se saber. A queda de um não é a do outro. */
+export const responde = (address: string, { conexao, motor }: OsDois): boolean | undefined => (doMotorDoDux(address) ? motor ? motor.erro === null : undefined : conexao?.ok);
+
+interface Listas { terminais: Terminal[] | null; motor: Motor | null; herdrLido: boolean }
+/** Se o motor deste endereço já disse quem tem. Antes disso, quem falta em `terminais` pode só não ter chegado. */
+export const leu = (address: string, { terminais, motor, herdrLido }: Listas): boolean => !!terminais && (doMotorDoDux(address) ? motor?.lido !== false : herdrLido);
+
+/** O motor do Dux não responde, e há um agente dele, ou não se sabe se há. Sem nenhum, a queda só interessa em Configurações. */
+export const semMotor = ({ motor, terminais }: { motor: Motor | null; terminais: Terminal[] | null }): boolean =>
+  !!motor?.erro && (!motor.lido || !!terminais?.some((t) => t.state === "live" && doMotorDoDux(t.address)));
+
+/** Espelho de `NaoEncontrado`, em `hc/conexao.rs`. */
+const SEM_HC = "O núcleo do Herdr (hc) não foi encontrado.";
+/** Espelho de `sem_herdr`, em `painel.rs`: com a opção ligada, um Herdr que não está instalado não faz falta. Com um agente dele na última lista, é uma atualização. */
+export const semHerdrNoPC = ({ conexao, motor, terminais }: OsDois & { terminais: Terminal[] | null }): boolean =>
+  !!motor?.ligado && conexao?.ok === false && conexao.erro === SEM_HC && !!terminais && !terminais.some((t) => (t.state === "live" || t.state === "starting") && !doMotorDoDux(t.address));
 
 /** O `erro` de quando o script só demora, igual ao de `volta.rs`: ele ainda roda, e o núcleo recusa trazer um líder só. */
 export const DEMORANDO = "O Herdr está demorando para trazer os líderes.";
@@ -21,10 +43,12 @@ export const voltando = (volta: Volta | null, agora: number): boolean => !volta 
  * `retomando`: os endereços dos que a pessoa mandou trazer.
  */
 export function semAgente(all: Terminal[], esperando: Set<string>, volta: Volta | null, retomando: Set<string>, agora: number): Map<string, SemAgente> {
-  const estado = ({ address, created_ms }: Terminal): SemAgente =>
-    retomando.has(address) || voltando(volta, agora) ? "voltando…"
-    : created_ms !== null && agora - created_ms < ABRE ? "abrindo…"
-    : "não voltou";
+  const estado = ({ address, created_ms }: Terminal): SemAgente => {
+    const dux = doMotorDoDux(address);
+    return !dux && (retomando.has(address) || voltando(volta, agora)) ? "voltando…"
+      : created_ms !== null && agora - created_ms < ABRE ? "abrindo…"
+      : dux ? "não avisa o estado" : "não voltou";
+  };
   return new Map(lideresVivos(all).filter((t) => !t.status && !esperando.has(t.address)).map((t) => [t.address, estado(t)]));
 }
 
@@ -32,7 +56,9 @@ export function semAgente(all: Terminal[], esperando: Set<string>, volta: Volta 
 const FOLGA = 5_000;
 
 /** De antes deste núcleo, ou ainda não se sabe: a hora em que ele abriu não diz nada do que ele espera agora. */
-export function deAntes({ created_ms, turn }: Terminal, volta: Volta | null): boolean {
+export function deAntes({ address, created_ms, turn }: Terminal, volta: Volta | null): boolean {
+  // `volta` é do núcleo do Herdr.
+  if (doMotorDoDux(address)) return false;
   if (!volta) return true;
   // Sem a hora do núcleo, um que já trabalhou não parou ao abrir.
   return volta.nucleo_ms === null ? !!turn : created_ms! < volta.nucleo_ms - FOLGA;
@@ -44,7 +70,10 @@ export const mesmaVolta = (a: Volta | null, b: Volta | null) =>
 
 /** Por que não dá para escrever a estes líderes, todos sem agente. */
 export function motivoSemAgente(estados: SemAgente[]): string {
-  const varios = estados.length > 1;
-  if (estados.every((e) => e === "não voltou")) return varios ? "Os líderes não voltaram." : "O líder não voltou.";
+  // Só esperar por quem ainda pode voltar solta o botão.
+  const voltam = estados.filter((e) => e !== "não avisa o estado");
+  if (!voltam.length) return estados.length > 1 ? "Estes agentes não avisam o que estão fazendo. Fale com eles pelo terminal." : "Este agente não avisa o que está fazendo. Fale com ele pelo terminal.";
+  const varios = voltam.length > 1;
+  if (voltam.every((e) => e === "não voltou")) return varios ? "Os líderes não voltaram." : "O líder não voltou.";
   return varios ? "Espere os líderes voltarem." : "Espere o líder voltar.";
 }
