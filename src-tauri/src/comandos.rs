@@ -31,6 +31,7 @@ use crate::hc::ligacao::{Pedido, Resposta};
 use crate::hc::sessao::{Alvo, Fim, Sessoes};
 use crate::hc::terminais::Terminal;
 use crate::lider::{self, Equipe, LiderAberto, NovoLider};
+use crate::motores::{dito, motor_de};
 use crate::painel::{EstadoAtual, Laco, Painel};
 
 /// Quanto um `Adiado` espera parado antes de ir para o disco.
@@ -227,14 +228,17 @@ pub async fn abrir_terminal(
     observar: bool,
     saida: Channel<InvokeResponseBody>,
 ) -> Result<u32, Fim> {
+    let nucleo = &painel.ligacao_de(&terminal).nucleo;
     let alvo = Alvo {
         terminal,
         criado_ms,
     };
-    let nucleo = &painel.ligacao.nucleo;
-    sessoes
-        .abrir(nucleo, alvo, (cols, rows), observar, saida)
-        .await
+    let motor = motor_de(&alvo.terminal);
+    let abriu = sessoes.abrir(nucleo, alvo, (cols, rows), observar, saida);
+    abriu.await.map_err(|fim| Fim {
+        mensagem: dito(motor, fim.mensagem),
+        ..fim
+    })
 }
 
 /// Só a partir de um clique ou de uma tecla no bloco.
@@ -301,8 +305,11 @@ pub async fn ler_tela(
     terminal: String,
     linhas: u32,
 ) -> Result<String, String> {
-    let lido = painel.ligacao.ler_tela(&terminal, linhas).await;
-    lido.map_err(|e| e.to_string())
+    let lido = painel
+        .ligacao_de(&terminal)
+        .ler_tela(&terminal, linhas)
+        .await;
+    lido.map_err(|e| dito(motor_de(&terminal), e.to_string()))
 }
 
 /// Escreve no terminal de um agente: a tela só chama a partir de um clique, e só para perguntas.
@@ -319,10 +326,13 @@ pub async fn responder_opcao(
     rotulo: String,
     pedido: Pedido,
 ) -> Result<Resposta, String> {
-    Ok(painel
-        .ligacao
-        .responder(&terminal, numero, &rotulo, &pedido)
-        .await)
+    let ligacao = painel.ligacao_de(&terminal);
+    let fim = ligacao.responder(&terminal, numero, &rotulo, &pedido).await;
+    let motor = motor_de(&terminal);
+    Ok(Resposta {
+        motivo: fim.motivo.map(|m| dito(motor, m)),
+        ..fim
+    })
 }
 
 /// Solta uma tarefa segurada: a tela só chama a partir de um clique. `em` é o do pedido que a pessoa via. O
@@ -409,6 +419,29 @@ pub async fn abrir_lider(
 ) -> Result<LiderAberto, String> {
     let core = pasta_core(|v| std::env::var_os(v), None).unwrap_or_default();
     painel.abrir_lider(&guarda, &core, pedido).await
+}
+
+/// A chave "Abrir líderes novos no motor do Dux". Ligar pode levar alguns segundos, e com um líder abrindo espera por
+/// ele. Os agentes abertos ficam onde estão. Recusada, ela continua como estava.
+#[tauri::command]
+pub async fn ligar_motor(
+    app: AppHandle,
+    painel: State<'_, Painel>,
+    guarda: State<'_, Guarda>,
+    ligado: bool,
+) -> Result<(), String> {
+    painel.ligar_motor(&guarda, &emissor(&app), ligado).await
+}
+
+/// Encerra um agente do motor do Dux: a tela só chama a partir de um clique. `created_ms` é o do `Terminal` que a
+/// pessoa via.
+#[tauri::command]
+pub async fn encerrar_terminal(
+    painel: State<'_, Painel>,
+    terminal: String,
+    created_ms: Option<u64>,
+) -> Result<(), String> {
+    painel.encerrar_terminal(&terminal, created_ms).await
 }
 
 /// Tira o projeto da lista: só com um clique, e só um sem líder vivo. Nada muda no disco dele nem nos agentes.

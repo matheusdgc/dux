@@ -3,6 +3,7 @@ pub mod comandos;
 pub mod dados;
 pub mod hc;
 pub mod lider;
+pub mod motores;
 pub mod painel;
 pub mod processo;
 pub mod volta;
@@ -12,6 +13,7 @@ use dados::pedidos::{Caixa, caminho_das_regras};
 use dados::{agora, pasta_core, pasta_dux, scripts};
 use hc::ligacao::Nucleo;
 use hc::sessao::Sessoes;
+use motores::MotorDux;
 use painel::{Fontes, Painel};
 use tauri::webview::PageLoadEvent;
 use tauri::{App, Manager, RunEvent, Theme, WebviewWindowBuilder};
@@ -49,7 +51,14 @@ pub fn run() {
             app.manage(guarda);
             let caixa = Caixa::abrir(dados.join("pedidos.json"), caminho_das_regras());
             app.manage(caixa);
-            app.manage(Painel::novo(Nucleo::do_sistema()));
+            // O instalador põe o motor ao lado do Dux.
+            let motor = MotorDux::novo(
+                pasta_dux(|v| std::env::var_os(v), app.path().local_data_dir()?).join("motor"),
+                std::env::current_exe()?.with_file_name("dux-motor.exe"),
+                app.package_info().version.to_string(),
+                std::env::home_dir().unwrap_or_default(),
+            );
+            app.manage(Painel::novo(Nucleo::do_sistema(), motor));
             app.manage(Sessoes::default());
             app.manage(atualizacao::Achada::default());
             let core = pasta_core(|v| std::env::var_os(v), Some(config));
@@ -93,6 +102,8 @@ pub fn run() {
             comandos::equipes,
             comandos::escolher_pasta,
             comandos::abrir_lider,
+            comandos::ligar_motor,
+            comandos::encerrar_terminal,
             comandos::ler_relatorio,
             comandos::papeis_dos_times,
             comandos::mudar_fila,

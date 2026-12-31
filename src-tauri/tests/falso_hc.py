@@ -31,6 +31,8 @@ Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json | run .
   run:        como o `run` responde: {"erro": {"kind", "message"}} recusa; com {"sh": caminho}, o programa pedido
               roda de verdade antes da resposta; {"espera": s} demora. Com `mudo: "run"`, ele não responde. O
               terminal aberto chega como evento a quem assinou, e na foto de quem assina depois
+  endereco:   o começo do endereço dos terminais que o `run` abre (padrão: `novo-`)
+  comandos:   {subcomando: resposta}, para os que não têm outra regra aqui, como `ls`; `null` sai com erro
   vigia:      porta local em que o connect fica ligado enquanto o processo vive
 Quadros fora do canal 0 vão para o registro (`quadro 9 3 50001800`) e voltam como vieram (eco).
 """
@@ -77,7 +79,7 @@ if sys.argv[2:3] == ["run"]:
         subprocess.run([como["sh"], *resto[1:]], cwd=opcoes["--cwd"], check=True)
     abertos = roteiro["registro"] + ".abertos"
     n = len(open(abertos, encoding="utf-8").readlines()) if os.path.exists(abertos) else 0
-    aberto = {"address": f"novo-{n}", "name": opcoes["--name"], "state": "live", "cwd": opcoes["--cwd"],
+    aberto = {"address": f"{roteiro.get('endereco', 'novo-')}{n}", "name": opcoes["--name"], "state": "live", "cwd": opcoes["--cwd"],
               "labels": dict(r.split("=", 1) for r in opcoes["--label"]), "created_ms": 1000 + n}
     with open(abertos, "a", encoding="utf-8") as arquivo:
         arquivo.write(json.dumps(aberto) + "\n")
@@ -86,6 +88,12 @@ if sys.argv[2:3] == ["run"]:
     sys.exit(0)
 subcomando = " ".join(a for a in sys.argv[2:] if a != "--json") or "connect"
 registrar(subcomando)
+if subcomando.split()[0] in roteiro.get("comandos", {}):
+    resposta = roteiro["comandos"][subcomando.split()[0]]
+    if resposta is None:
+        sys.exit(1)
+    print(json.dumps(resposta))
+    sys.exit(0)
 parado = "parado" in roteiro and os.path.exists(roteiro["parado"])
 if subcomando == "server status":
     if parado:

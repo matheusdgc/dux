@@ -15,6 +15,7 @@ use crate::dados::papeis::{LIMITE, Leituras, campo, existe, ler_comeco};
 use crate::dados::projetos::{norm, projeto_de, tipo_do_lider, tipo_pelo_nome};
 use crate::hc::ligacao::{Ligacao, PRAZO};
 use crate::hc::terminais::Terminal;
+use crate::motores::{Motor, dito};
 
 const LIMITE_TIME: u64 = 64 * 1024;
 /// Quanto o terminal novo tem para chegar à lista, por onde o clique seguinte sabe dele.
@@ -112,10 +113,41 @@ fn ler_projeto(pasta: &Path) -> Projeto {
     }
 }
 
+/// Os motores em que o líder pedido pode já estar.
+pub struct Motores<'a> {
+    pub herdr: &'a Ligacao,
+    /// Só se ele está em uso.
+    pub dux: Option<&'a Ligacao>,
+    /// Onde abrir um novo. `Dux` só com o `dux`.
+    pub novo: Motor,
+}
+
+impl Motores<'_> {
+    /// Os terminais de agora, dos dois. Sem saber de um deles, dá erro: o líder pode estar lá.
+    async fn terminais(&self) -> Result<Vec<Terminal>, String> {
+        let do_dux = async {
+            match self.dux {
+                Some(dux) => dux.nucleo.terminais().await,
+                None => Ok(Vec::new()),
+            }
+        };
+        let (herdr, dux) = tokio::join!(self.herdr.nucleo.terminais(), do_dux);
+        let mut todos = herdr.map_err(|e| e.to_string())?;
+        todos.extend(dux.map_err(|e| dito(Motor::Dux, e.to_string()))?);
+        Ok(todos)
+    }
+
+    fn onde_abrir(&self) -> &Ligacao {
+        self.dux
+            .filter(|_| self.novo == Motor::Dux)
+            .unwrap_or(self.herdr)
+    }
+}
+
 /// Abre o líder, ou devolve o que já está aberto. Uma chamada por vez: quem chama garante. Só volta com o terminal
 /// novo na `lista`, ou depois de esperar por ele. `pode` recusa sem a conexão ou com os líderes voltando.
 pub async fn abrir(
-    ligacao: &Ligacao,
+    motores: Motores<'_>,
     pode: impl Fn() -> Result<(), String>,
     mut lista: watch::Receiver<Vec<Terminal>>,
     conhecidos: &[String],
@@ -188,12 +220,12 @@ pub async fn abrir(
         _ => return Err("O disco desta pasta não respondeu.".into()),
     };
 
-    let espaco = espaco(ligacao, projeto).await;
+    let espaco = espaco(motores.herdr, projeto).await;
     // O disco e os espaços demoram: nesse meio-tempo o núcleo pode ter reiniciado, ou o painel do Herdr, aberto o
     // mesmo líder.
-    let agora = ligacao.nucleo.terminais().await;
+    let agora = motores.terminais().await;
     pode()?;
-    let agora = agora.map_err(|e| e.to_string())?;
+    let agora = agora?;
     if let Some(lider) = ja_aberto(&agora) {
         return Ok(lider);
     }
@@ -214,7 +246,9 @@ pub async fn abrir(
     if args.iter().map(|a| a.encode_utf16().count()).sum::<usize>() > LIMITE_COMANDO {
         return Err(COMPRIDA.into());
     }
-    let registro = ligacao.nucleo.abrir(&args).await?;
+    let nucleo = &motores.onde_abrir().nucleo;
+    let registro = nucleo.abrir(&args).await;
+    let registro = registro.map_err(|e| dito(motores.novo, e))?;
 
     let terminal = registro["address"].as_str().unwrap_or_default().to_owned();
     let nasceu = |l: &[Terminal]| l.iter().find(|t| t.address == terminal)?.created_ms;
@@ -222,12 +256,8 @@ pub async fn abrir(
     // O `hc run` não diz a hora em que o terminal nasceu, e sem ela o bloco não acha o agente.
     let mut created_ms = nasceu(&lista.borrow());
     if created_ms.is_none() {
-        created_ms = ligacao
-            .nucleo
-            .terminais()
-            .await
-            .ok()
-            .and_then(|l| nasceu(&l));
+        let agora = nucleo.terminais().await.ok();
+        created_ms = agora.and_then(|l| nasceu(&l));
     }
     Ok(LiderAberto {
         terminal,
@@ -243,11 +273,16 @@ fn simples(nome: &str) -> bool {
     !nome.is_empty() && nome.bytes().all(letra)
 }
 
+/// O motor do Dux mostra também o que ainda está abrindo.
+fn aberto(t: &Terminal) -> bool {
+    ["starting", "live"].contains(&&*t.state)
+}
+
 /// Se este é o líder vivo desta frente nesta pasta, como o `leaderTarget` de `painel.ts`: um sem o nome da frente serve
 /// para qualquer uma.
 fn e_este(t: &Terminal, pasta: &str, tipo: &str, frente: &str) -> bool {
     let dele = t.labels.get("herdr.frente").filter(|f| !f.is_empty());
-    t.state == "live"
+    aberto(t)
         && tipo_do_lider(t) == Some(tipo)
         && norm(projeto_de(t)) == norm(pasta)
         && (tipo != "lider" || dele.is_none_or(|f| f.to_lowercase() == frente.to_lowercase()))
@@ -261,7 +296,7 @@ fn primeiro_livre(nome: &str, lista: &[Terminal]) -> String {
         tipo_pelo_nome(n).is_some()
             && lista
                 .iter()
-                .all(|t| t.state != "live" || t.name.as_ref() != Some(n))
+                .all(|t| !aberto(t) || t.name.as_ref() != Some(n))
     };
     let mut nomes = [nome.to_owned()].into_iter().chain(nomes);
     nomes.find(livre).unwrap()
@@ -300,14 +335,27 @@ mod tests {
     use crate::dados::projetos::acrescentar;
     use crate::dados::teste::{Pasta, bash, gravar};
     use crate::hc::ligacao::teste::{falso, registro};
+    use crate::motores::MotorDux;
+    use crate::motores::teste::motor;
     use crate::painel::Painel;
-    use crate::painel::tests::{ate, ate_sossegar, com_falsos};
+    use crate::painel::tests::{ate, ate_sossegar, com_motor, no_dux};
     use crate::volta::teste::mandar;
 
     /// O Dux inteiro com o hc falso, já conectado, com os três modelos de terminal e a pasta `loja` conhecida.
     /// `campos` vai por cima do roteiro, e `terminais` são os que já estavam abertos.
     async fn com_loja(
         pasta: &Path,
+        campos: Value,
+        terminais: Value,
+        passos: impl AsyncFn(&Painel, &Guarda, &str),
+    ) {
+        com_loja_e(pasta, motor(pasta, None), campos, terminais, passos).await;
+    }
+
+    /// Como o `com_loja`, com este motor do Dux.
+    async fn com_loja_e(
+        pasta: &Path,
+        motor: MotorDux,
         campos: Value,
         terminais: Value,
         passos: impl AsyncFn(&Painel, &Guarda, &str),
@@ -327,7 +375,7 @@ mod tests {
             "respostas": {"events.subscribe": {"result": foto}, "doc.get": {"result": doc}}});
         let campos = campos.as_object().unwrap().clone();
         roteiro.as_object_mut().unwrap().extend(campos);
-        com_falsos(pasta, roteiro, async |painel, guarda, _| {
+        com_motor(pasta, roteiro, motor, async |painel, guarda, _| {
             ate_sossegar(painel, pasta).await;
             conhecer(painel, guarda, loja);
             passos(painel, guarda, loja).await;
@@ -893,7 +941,12 @@ mod tests {
         let lista = watch::Sender::new(vec![]);
         let (conhecidos, core) = ([loja.clone()], pasta.join("core"));
         let (pode, lista) = (|| Ok(()), lista.subscribe());
-        let abrir = abrir(&ligacao, pode, lista, &conhecidos, &core, cto(&loja));
+        let motores = Motores {
+            herdr: &ligacao,
+            dux: None,
+            novo: Motor::Herdr,
+        };
+        let abrir = abrir(motores, pode, lista, &conhecidos, &core, cto(&loja));
         let fim = abrir.await.unwrap();
         assert_eq!((&*fim.terminal, fim.ja_aberto), ("t7", true));
         assert!(abertos(&pasta).is_empty());
@@ -916,5 +969,163 @@ mod tests {
         let lidas = lidas.into_iter().map(|e| (e.existe, e.time.is_some()));
         assert_eq!(lidas.collect::<Vec<_>>(), [(false, false), (true, true)]);
         drop(soltar);
+    }
+
+    /// Um motor com o `run` e estes terminais.
+    fn roteiro(terminais: Value) -> Value {
+        let foto = json!({"channel": 5, "seq": 1, "terminals": terminais});
+        json!({"run": {}, "respostas": {"events.subscribe": {"result": foto}}})
+    }
+
+    fn ligar(pasta: &Path) {
+        gravar(pasta.join("estado.json"), r#"{"motor_dux": true}"#);
+    }
+
+    #[tokio::test]
+    async fn um_lider_novo_abre_no_motor_da_chave() {
+        let pasta = Pasta::nova();
+        ligar(&pasta);
+        let dux = pasta.join("dux");
+        let motor = no_dux(&pasta, roteiro(json!([])), &[]);
+        com_loja_e(
+            &pasta,
+            motor,
+            json!({}),
+            json!([]),
+            async |painel, guarda, loja| {
+                let core = pasta.join("core");
+                let abrir = |p| painel.abrir_lider(guarda, &core, p);
+                // Dois cliques: um só, no motor do Dux.
+                let (um, outro) = tokio::join!(abrir(cto(loja)), abrir(cto(loja)));
+                let (um, outro) = (um.unwrap(), outro.unwrap());
+                assert_eq!((&*um.terminal, um.created_ms), ("d0", Some(1000)));
+                assert_eq!((&*outro.terminal, outro.ja_aberto), ("d0", true));
+                assert_eq!((abertos(&dux).len(), abertos(&pasta).len()), (1, 0));
+                assert_eq!(abertos(&dux)[0][2..4], ["--no-parent", "--keep"]);
+
+                // Trocar a chave não mexe no que está aberto, e o próximo vai ao Herdr.
+                painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
+                assert!(abrir(cto(loja)).await.unwrap().ja_aberto);
+                let no_herdr = abrir(frente(loja, "Vendas")).await.unwrap();
+                assert_eq!(&*no_herdr.terminal, "novo-0");
+                assert_eq!((abertos(&dux).len(), abertos(&pasta).len()), (1, 1));
+                let so_li = |l: &String| !l.starts_with("terminal.");
+                assert!(
+                    registro(&dux).iter().all(so_li),
+                    "mexeu no que estava aberto"
+                );
+            },
+        )
+        .await;
+    }
+
+    /// O mesmo líder já aberto no outro motor é o que volta, com a chave de um jeito ou do outro.
+    #[tokio::test]
+    async fn um_lider_por_frente_nos_dois_motores() {
+        for (ligado, state) in [(true, "live"), (false, "live"), (false, "starting")] {
+            let pasta = Pasta::nova();
+            let dux = pasta.join("dux");
+            let loja = pasta.join("loja");
+            let aberto = |a: &str| {
+                json!([{"address": a, "name": "lider-loja", "state": state, "cwd": loja, "created_ms": 7,
+                    "labels": {"herdr.frente": "Vendas"}}])
+            };
+            let (no_herdr, no_motor, onde) = match ligado {
+                true => (aberto("t7"), json!([]), "t7"),
+                false => (json!([]), aberto("d7"), "d7"),
+            };
+            if ligado {
+                ligar(&pasta);
+            }
+            let motor = no_dux(&pasta, roteiro(no_motor), &["d7"]);
+            com_loja_e(
+                &pasta,
+                motor,
+                json!({}),
+                no_herdr,
+                async |painel, guarda, loja| {
+                    let core = pasta.join("core");
+                    let abrir = |p| painel.abrir_lider(guarda, &core, p);
+                    let fim = abrir(frente(loja, "vendas")).await.unwrap();
+                    assert_eq!((&*fim.terminal, fim.ja_aberto), (onde, true));
+                    assert!(abertos(&pasta).is_empty() && abertos(&dux).is_empty());
+                    // O nome também é um só entre os dois.
+                    let outra = abrir(frente(loja, "Jurídico")).await.unwrap();
+                    assert_eq!((&*outra.nome, outra.ja_aberto), ("lider-loja-2", false));
+                },
+            )
+            .await;
+        }
+    }
+
+    /// Pode haver ali um líder que o Dux ainda não viu.
+    #[tokio::test]
+    async fn sem_a_lista_de_um_dos_motores_nao_se_abre() {
+        for ligado in [true, false] {
+            let pasta = Pasta::nova();
+            let dux = pasta.join("dux");
+            if ligado {
+                ligar(&pasta);
+            }
+            let motor = no_dux(&pasta, roteiro(json!([])), &["d7"]);
+            fs::write(dux.join("parado"), "x").unwrap();
+            com_loja_e(
+                &pasta,
+                motor,
+                json!({}),
+                json!([]),
+                async |painel, guarda, loja| {
+                    let core = pasta.join("core");
+                    let abrir = || painel.abrir_lider(guarda, &core, cto(loja));
+                    let motivo = abrir().await.unwrap_err();
+                    assert!(motivo.contains("motor do Dux"), "{motivo}");
+                    fs::write(pasta.join("parado"), "x").unwrap();
+                    ate("a queda", || painel.atual().conexao["ok"] == false).await;
+                    fs::remove_file(dux.join("parado")).unwrap();
+                    let motivo = abrir().await.unwrap_err();
+                    assert_eq!(motivo, painel.atual().conexao["erro"]);
+                    assert!(abertos(&pasta).is_empty() && abertos(&dux).is_empty());
+                },
+            )
+            .await;
+        }
+    }
+
+    /// O motor não se prepara, ou apareceu um `hc` na frente dele: nada abre no lugar errado, e o motivo aparece.
+    #[tokio::test]
+    async fn com_a_chave_ligada_e_o_motor_fora_nada_vai_ao_herdr() {
+        for na_frente in [false, true] {
+            let pasta = Pasta::nova();
+            ligar(&pasta);
+            let motor = match na_frente {
+                true => no_dux(&pasta, roteiro(json!([])), &[]),
+                false => motor(&pasta, None),
+            };
+            if na_frente {
+                gravar(pasta.join("dux/casa/bin/hc"), "");
+            }
+            com_loja_e(
+                &pasta,
+                motor,
+                json!({}),
+                json!([]),
+                async |painel, guarda, loja| {
+                    let core = pasta.join("core");
+                    let motivo = painel.abrir_lider(guarda, &core, cto(loja)).await;
+                    let motivo = motivo.unwrap_err();
+                    let esperado = match na_frente {
+                        true => "Há um hc na pasta bin do seu usuário",
+                        false => "Não achei o motor do Dux.",
+                    };
+                    assert!(motivo.starts_with(esperado), "{motivo}");
+                    assert!(abertos(&pasta).is_empty());
+                    assert_eq!(painel.atual().motor["ligado"], true);
+                    if !na_frente {
+                        assert_eq!(painel.atual().motor["erro"], motivo);
+                    }
+                },
+            )
+            .await;
+        }
     }
 }

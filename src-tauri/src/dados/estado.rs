@@ -32,6 +32,9 @@ pub struct EstadoDux {
     pub aparencia: Option<Value>,
     #[serde(deserialize_with = "organizacoes::ler")]
     pub organizacoes: Organizacoes,
+    /// Os líderes novos abrem no motor do Dux.
+    #[serde(deserialize_with = "ler_ligado")]
+    pub motor_dux: bool,
     /// O arquivo estava danificado e virou `.ruim`: isto começou do padrão. Não vai para o disco.
     #[serde(skip)]
     pub recomecou: bool,
@@ -51,6 +54,11 @@ fn ler_textos<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error>
     Value::deserialize(de).map(|lista| textos(&lista))
 }
 
+/// Só um `true` liga: na dúvida, tudo fica como sempre foi.
+fn ler_ligado<'de, D: Deserializer<'de>>(de: D) -> Result<bool, D::Error> {
+    Value::deserialize(de).map(|v| v == true)
+}
+
 /// O arquivo vizinho: o mesmo nome com uma terminação a mais.
 fn vizinho(caminho: &Path, terminacao: &str) -> PathBuf {
     let mut nome = caminho.as_os_str().to_owned();
@@ -59,7 +67,7 @@ fn vizinho(caminho: &Path, terminacao: &str) -> PathBuf {
 }
 
 /// Insiste por meio segundo: antivírus e indexadores prendem um arquivo só por instantes.
-fn insistir<T>(tentar: impl Fn() -> io::Result<T>) -> io::Result<T> {
+pub fn insistir<T>(tentar: impl Fn() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..5 {
         match tentar() {
             Err(e) if e.kind() != ErrorKind::NotFound => sleep(Duration::from_millis(100)),
@@ -167,6 +175,7 @@ mod tests {
                 projetos: BTreeMap::from([("c:/projetos/padaria ção".into(), "empresa".into())]),
                 na_tela: Some("empresa".into()),
             },
+            motor_dux: true,
             recomecou: false,
         }
     }
@@ -351,6 +360,30 @@ mod tests {
             ..exemplo()
         };
         assert_eq!(carregar(&caminho).unwrap(), esperado);
+    }
+
+    #[test]
+    fn um_estado_da_0_7_0_abre_com_o_motor_desligado() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        let desligado = EstadoDux {
+            motor_dux: false,
+            ..exemplo()
+        };
+        let mut antigo = json!(exemplo());
+        antigo.as_object_mut().unwrap().remove("motor_dux");
+        fs::write(&caminho, antigo.to_string()).unwrap();
+        assert_eq!(carregar(&caminho).unwrap(), desligado);
+        for estranho in [
+            json!(1),
+            json!("true"),
+            json!(null),
+            json!({"ligado": true}),
+        ] {
+            antigo["motor_dux"] = estranho.clone();
+            fs::write(&caminho, antigo.to_string()).unwrap();
+            assert_eq!(carregar(&caminho).unwrap(), desligado, "{estranho}");
+        }
     }
 
     #[test]
