@@ -111,24 +111,28 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
   }, []);
   useEffect(reler, [reler]);
 
-  const [semMemoria, setSemMemoria] = useState(false);
-  const recomenda = semMemoria && !memoriaRespondida, recomendacao = useRef<HTMLDivElement>(null), viu = useRef(false);
+  const [semMemoria, setSemMemoria] = useState(false), [pronta, setPronta] = useState(false);
+  const recomenda = pronta && !memoriaRespondida, recomendacao = useRef<HTMLDivElement>(null), viu = useRef(false);
   useEffect(() => {
     if (memoriaRespondida) return;
-    invoke<boolean>("tem_memoria").then((tem) => {
-      if (tem !== false || !caixa.current) return;
-      // A caixa fica no meio da janela: sem prender o alto, a linha que chega moveria todos os botões. Em `vh`, para ela ainda caber se a janela diminuir.
-      caixa.current.style.setProperty("--alto", `${(caixa.current.getBoundingClientRect().top / window.innerHeight) * 100}vh`);
-      setSemMemoria(true);
-    }, () => {});
+    invoke<boolean>("tem_memoria").then((tem) => setSemMemoria(tem === false), () => {});
   }, [memoriaRespondida]);
-  // Com muitos projetos, ela nasce abaixo do que se vê: quem não rolou até ela não a respondeu.
+  // A caixa fica no meio da janela: sem prender o alto, a linha que chega moveria todos os botões. Já com os projetos, que também a fazem crescer, e até a janela mudar de tamanho.
+  useLayoutEffect(() => {
+    if (!semMemoria || lendo) return;
+    const { style } = caixa.current!, soltar = () => { style.removeProperty("--alto"); };
+    style.setProperty("--alto", `${caixa.current!.getBoundingClientRect().top}px`);
+    setPronta(true);
+    window.addEventListener("resize", soltar);
+    return () => window.removeEventListener("resize", soltar);
+  }, [semMemoria, lendo]);
+  // Com muitos projetos, ela nasce abaixo do que se vê: quem não rolou até ela não a respondeu. Nem quem só a teve na tela enquanto um líder abria.
   useEffect(() => {
-    if (!recomenda) return;
+    if (!recomenda || abrindo) return;
     const vigia = new IntersectionObserver((vistos) => { if (vistos.some((v) => v.isIntersecting)) viu.current = true; }, { threshold: 0.5 });
     vigia.observe(recomendacao.current!);
     return () => vigia.disconnect();
-  }, [recomenda]);
+  }, [recomenda, abrindo]);
 
   const varias = orgs.lista.length > 1, organizacao = varias ? orgs.na_tela ?? dela ?? null : null;
   const semOrg = varias && !organizacao;

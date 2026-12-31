@@ -724,11 +724,45 @@ describe("recomenda o ai-memory uma vez", () => {
     await montar({ tem_memoria: responder });
     await abrirCaixa();
     const dialogo = screen.getByRole<HTMLDialogElement>("dialog"), antes = linhas();
-    dialogo.getBoundingClientRect = () => ({ top: window.innerHeight / 4 }) as DOMRect;
+    dialogo.getBoundingClientRect = () => ({ top: 120 }) as DOMRect;
     campo(TAREFA).focus();
     await dar(false);
     expect(aLinha()).toBeTruthy();
-    expect([document.activeElement, linhas(), dialogo.style.getPropertyValue("--alto")]).toEqual([campo(TAREFA), antes, "25vh"]);
+    expect([document.activeElement, linhas(), dialogo.style.getPropertyValue("--alto")]).toEqual([campo(TAREFA), antes, "120px"]);
+    // Com outro tamanho de janela tudo já se move: a caixa volta para o meio.
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(dialogo.style.getPropertyValue("--alto")).toBe("");
+  });
+
+  test("espera a lista de projetos: antes dela, a caixa ainda é pequena, e ficaria presa baixo demais", async () => {
+    const { responder, dar } = adiada<Equipe[]>();
+    await montar({ ...SEM, equipes: responder });
+    await abrirCaixa();
+    const dialogo = screen.getByRole<HTMLDialogElement>("dialog");
+    // O alto depende do que já está na caixa, e a linha não pode estar nela ao medir.
+    dialogo.getBoundingClientRect = () => ({ top: aLinha() ? 1 : linhas().length > 1 ? 40 : 200 }) as DOMRect;
+    expect([aLinha(), dialogo.style.getPropertyValue("--alto")]).toEqual([null, ""]);
+    await dar([equipe(JARDIM, DEV)]);
+    expect([!!aLinha(), dialogo.style.getPropertyValue("--alto")]).toEqual([true, "40px"]);
+  });
+
+  test("a que chega no meio de uma abertura não foi lida: não é resposta; a que a pessoa já via antes do clique é", async () => {
+    const tem = adiada<boolean>(), primeiro = adiada<LiderAberto>(), segundo = adiada<LiderAberto>();
+    const nucleo = await montar({ tem_memoria: tem.responder, abrir_lider: primeiro.responder });
+    await abrirCaixa();
+    await clicar("Abrir CTO: jardim");
+    await tem.dar(false);
+    expect(aLinha()).toBeTruthy();
+    await primeiro.dar(aberto());
+    fechada();
+    expect(respondeu(nucleo)).toBe(0);
+    Object.assign(nucleo.respostas, { ...SEM, abrir_lider: segundo.responder });
+    await abrirCaixa();
+    expect(aLinha()).toBeTruthy();
+    await clicar("Abrir CTO: horta");
+    await segundo.dar(aberto());
+    fechada();
+    expect(respondeu(nucleo)).toBe(1);
   });
 
   test("uma resposta que chega com a caixa já fechada não faz nada", async () => {
