@@ -83,6 +83,8 @@
 ## Ao arquivar uma tarefa
 
 - Só as 20 arquivadas mais novas aparecem, somando todos os projetos. As outras continuam em `.herdr/runs/_arquivo`, na pasta do projeto.
+- Com mais de 8 tarefas abertas, uma rodada antiga que não aparece na lista não vai junto quando você arquiva a tarefa, e a tela não avisa.
+- Se uma pasta muda de lugar no meio da leitura das tarefas, essa leitura falha. "Arquivar" então recusa dizendo "Sem conexão com o Herdr", mesmo ligado. Clique de novo depois de alguns segundos.
 - Se uma tarefa tem várias rodadas e um programa segura os arquivos delas, trazer tudo de volta ao lugar pode passar de 5 segundos. A tela diz que o disco não respondeu, mas a volta termina: confira a lista.
 - Fechar Times no meio de uma gravação esconde o resultado e o "Desfazer". A tarefa está em Arquivadas, ou continua na lista.
 - Um papel que está sendo chamado naquele exato segundo não é visto, porque o Herdr ainda não gravou a tarefa dele no disco. Isso também vale ao arquivar pelo Herdr.
