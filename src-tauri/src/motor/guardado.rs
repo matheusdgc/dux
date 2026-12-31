@@ -11,8 +11,10 @@ use super::tela;
 
 const LINHAS: usize = 10_000;
 const TETO: usize = 4 * 1024 * 1024;
-/// Cresce aos poucos: dobrar, como é o normal, passaria do teto.
-const PASSO: usize = 256 * 1024;
+/// Cabem 10 mil linhas comuns. Passou disto, reserva o teto de uma vez: o Windows demora a devolver cada cópia velha, e
+/// crescer aos poucos somaria todas.
+const COMECO: usize = 1536 * 1024;
+const FOLGA: usize = 256 * 1024;
 
 pub struct Guardado {
     pub bytes: VecDeque<u8>,
@@ -21,6 +23,8 @@ pub struct Guardado {
     pub descartados: u64,
     /// A tela no ponto em que `bytes` começa, sem histórico. Nada: o começo ainda está todo aqui.
     comeco: Option<Parser>,
+    /// O começo do aviso que estava pela metade nesse ponto, para o resto dele não virar texto.
+    aberto: Vec<u8>,
     /// O tamanho do terminal nesse ponto.
     pub cols: u16,
     pub rows: u16,
@@ -46,6 +50,7 @@ impl Guardado {
             linhas: 0,
             descartados: 0,
             comeco: None,
+            aberto: Vec::new(),
             cols,
             rows,
             mudancas: VecDeque::new(),
@@ -69,6 +74,7 @@ impl Guardado {
             linhas: bytes.iter().filter(|b| **b == b'\n').count(),
             descartados,
             comeco: (!partida.is_empty()).then_some(comeco),
+            aberto: aberto(partida.iter().copied()),
             cols,
             rows,
             mudancas: tamanhos
@@ -80,11 +86,10 @@ impl Guardado {
 
     pub fn guardar(&mut self, novos: &[u8]) {
         if self.bytes.len() + novos.len() > self.bytes.capacity() {
-            // Cada passo copia tudo. Da metade em diante vai de uma vez, para nunca haver duas cópias quase cheias.
-            let passo = if self.bytes.len() < TETO / 2 {
-                PASSO
+            let passo = if self.bytes.capacity() == 0 {
+                COMECO
             } else {
-                TETO + PASSO - self.bytes.len()
+                TETO + FOLGA - self.bytes.len()
             };
             self.bytes.reserve_exact(passo.max(novos.len()));
         }
@@ -141,12 +146,20 @@ impl Guardado {
         }
         tela::alimentar(&mut tela, &saem[feito..]);
         self.comeco = Some(tela);
+        self.aberto = aberto(self.aberto.iter().chain(&saem).copied());
         self.descartados += corte as u64;
     }
 
     /// As sequências que refazem a tela do ponto em que `bytes` começa. Vazio se nada foi descartado.
     pub fn partida(&self) -> Vec<u8> {
-        self.comeco.as_ref().map_or_else(Vec::new, tela::desenhar)
+        let mut r = self.comeco.as_ref().map_or_else(Vec::new, tela::desenhar);
+        r.extend(&self.aberto);
+        r
+    }
+
+    /// O começo do aviso que ainda está chegando.
+    pub fn aberto_no_fim(&self) -> Vec<u8> {
+        aberto(self.aberto.iter().chain(&self.bytes).copied())
     }
 
     /// Onde, antes de `ate`, o Windows redesenha a tela toda. Ele o faz um pouco depois de cada mudança de tamanho, e
@@ -227,6 +240,36 @@ impl Guardado {
     }
 }
 
+/// Se `bytes` acaba no meio de um aviso (OSC, DCS e parecidos), um começo que faz o emulador engolir o resto. O `x`
+/// troca o que ele pedia por algo que ninguém atende: um pedaço de cópia não vai para a área de transferência.
+fn aberto(bytes: impl DoubleEndedIterator<Item = u8>) -> Vec<u8> {
+    // Um ESC encerra qualquer sequência: só importa o que veio depois do último.
+    let (mut tipo, mut sino, mut st, mut cancelado) = (None, false, false, false);
+    for b in bytes.rev() {
+        match b {
+            0x1b => {
+                let acabou = match tipo {
+                    None => return vec![0x1b],
+                    Some(b']') => sino,
+                    Some(b'P') => st,
+                    Some(b'X' | b'^' | b'_') => false,
+                    _ => true,
+                };
+                return match tipo {
+                    Some(tipo) if !acabou && !cancelado => vec![0x1b, tipo, b'x'],
+                    _ => Vec::new(),
+                };
+            }
+            0x07 => sino = true,
+            0x9c => st = true,
+            0x18 | 0x1a => cancelado = true,
+            _ => {}
+        }
+        tipo = Some(b);
+    }
+    Vec::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,7 +307,7 @@ mod tests {
         for pedaco in peca.repeat(300_000).chunks(16_384) {
             g.guardar(pedaco);
             assert!(g.bytes.len() <= TETO);
-            assert!(g.bytes.capacity() <= TETO + PASSO);
+            assert!(g.bytes.capacity() <= TETO + FOLGA);
         }
         assert!(tudo(&g).starts_with(peca));
         assert!(g.bytes.len() > TETO - 2 * peca.len());
@@ -285,6 +328,45 @@ mod tests {
             assert_ne!(g.bytes[0] & 0xC0, 0x80, "começa no meio de uma letra");
         }
         assert!(g.descartados > 0 && g.bytes.len() > TETO - 4);
+    }
+
+    #[test]
+    fn um_aviso_enorme_nao_vira_texto() {
+        let casos: [(&str, &[u8]); 4] = [
+            ("\x1b]52;c;", b"\x07"),
+            ("\x1b]52;c;", b"\x1b\\"),
+            ("\x1bP+q\x07", b"\x1b\\"),
+            ("\x1b_G", b"\x1b\\"),
+        ];
+        for (abre, fecha) in casos {
+            // O corte cai no meio do aviso, ou logo depois do ESC dele.
+            for passa in [100_000, 0] {
+                let mut g = Guardado::novo(120, 40);
+                g.guardar(b"antes\r\n");
+                let miolo = TETO + 1 - abre.len() + passa;
+                g.guardar(&[abre.as_bytes(), &vec![b'A'; miolo]].concat());
+                assert_eq!(g.descartados, 8 + passa as u64);
+                let lido = |g: &Guardado| {
+                    let cabeca = serde_json::json!({
+                        "cols": g.cols, "rows": g.rows, "tamanhos": g.tamanhos(), "descartados": g.descartados,
+                        "partida": g.partida().len(),
+                    });
+                    Guardado::recebido(&cabeca, &[g.partida(), tudo(g)].concat()).unwrap()
+                };
+                assert_eq!(tela::texto(&g, 50), "antes\n", "{abre:?} {passa}");
+                assert_eq!(tela::texto(&lido(&g), 50), "antes\n");
+
+                // Um terminal refeito agora também engole o resto, que ainda vai chegar.
+                let resto = [b"AAAA", fecha, b"depois"].concat();
+                let mut refeito = Guardado::novo(120, 40);
+                refeito.guardar(&tela::refazer(&g, 50));
+                refeito.guardar(&resto);
+                g.guardar(&resto);
+                for g in [&refeito, &g, &lido(&g)] {
+                    assert_eq!(tela::texto(g, 50), "antes\ndepois\n", "{abre:?} {passa}");
+                }
+            }
+        }
     }
 
     #[test]

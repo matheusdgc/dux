@@ -422,12 +422,18 @@ fn ler(f: &Ficha, linhas: usize) -> Result<String, Recusa> {
             r => return r.map(|g| tela::texto(&g, linhas)).map_err(interno),
         }
     }
-    if f.state == Estado::Lost {
-        let mensagem = "Este agente caiu, e a tela dele não ficou guardada.";
-        return recusa("lost", mensagem);
+    if vivo(&f) {
+        return recusa("internal", "Ele escreve depressa demais. Tente de novo.");
     }
-    let texto = ficha::ler_fim(&f.address).map_err(interno)?;
-    Ok(tela::ultimas(&texto, linhas.saturating_add(f.rows.into())).to_owned())
+    match ficha::ler_fim(&f.address) {
+        Ok(texto) => Ok(tela::ultimas(&texto, linhas.saturating_add(f.rows.into())).to_owned()),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(interno(e)),
+        Err(_) if f.state == Estado::Lost => {
+            let mensagem = "Este agente caiu, e a tela dele não ficou guardada.";
+            recusa("lost", mensagem)
+        }
+        Err(_) => recusa("finished", "A tela dele não ficou guardada."),
+    }
 }
 
 fn resumo(f: &Ficha) -> Value {

@@ -7,7 +7,9 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Barrier;
+use std::sync::mpsc::channel;
 use std::thread;
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -16,7 +18,7 @@ mod motor;
 
 use motor::ficha::{self, Estado};
 use motor::sistema::{self, Canal, prova};
-use motor::{BancaMotor, ate, matar};
+use motor::{BancaMotor, PRAZO, ate, matar};
 
 /// Até a ficha no disco dizer este estado.
 fn ate_avisar(b: &BancaMotor, address: &str, estado: &str) {
@@ -244,6 +246,24 @@ fn ids_nao_repetem() {
     b.ate_terminar(&f);
     fs::remove_file(b.raiz.join("terminais").join("d21.json")).unwrap();
     assert_eq!(b.agente("normal").address, "d22");
+}
+
+#[test]
+fn id_novo_espera_quem_arruma() {
+    let b = BancaMotor::nova();
+    let pasta = b.raiz.join("terminais");
+    fs::create_dir_all(&pasta).unwrap();
+    let trava = fs::File::create(pasta.join("marcas.trava")).unwrap();
+    trava.lock().unwrap();
+    thread::scope(|s| {
+        let (mandar, id) = channel();
+        let raiz = &b.raiz;
+        s.spawn(move || mandar.send(ficha::novo_id_em(raiz).unwrap()));
+        let cedo = id.recv_timeout(Duration::from_millis(300));
+        drop(trava);
+        assert!(cedo.is_err(), "{cedo:?}");
+        assert_eq!(id.recv_timeout(PRAZO).unwrap(), "d1");
+    });
 }
 
 fn arquivos(pasta: &Path) -> Vec<PathBuf> {

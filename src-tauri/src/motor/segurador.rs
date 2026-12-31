@@ -685,7 +685,7 @@ impl Terminal {
         let resposta = match op {
             Ok(Op::Oi) => json!({"protocolo": PROTOCOLO, "versao": ficha::versao()}),
             Ok(Op::Ficha) => self.agora.lock().unwrap().contar()?,
-            Ok(Op::Saida) => return self.mandar_saida(quem),
+            Ok(Op::Saida) => return Self::mandar_saida(&self.guardado, quem),
             Ok(Op::Digitar { texto, quem }) => self.digitar(&texto, quem),
             Ok(Op::Entregar(recado)) => {
                 return self.demorar(quem, |quem| Ok(self.entregar(&recado, quem)));
@@ -736,7 +736,7 @@ impl Terminal {
     }
 
     /// Um quadro no canal 0 com as contas, e depois, no canal 1, a tela de partida seguida dos bytes.
-    fn mandar_saida(&self, quem: &mut File) -> io::Result<()> {
+    fn mandar_saida(guardado: &Mutex<Guardado>, quem: &mut impl Write) -> io::Result<()> {
         // Aos pedaços, e solta: quem lê não para o agente nem dobra a memória daqui.
         let copiar = |g: &Guardado, de: u64, ate: u64| -> io::Result<Vec<u8>> {
             // Já saiu do começo: quem lê ficou para trás, e pede de novo.
@@ -746,7 +746,7 @@ impl Terminal {
             Ok(g.bytes.range(de..ate.min(de + PEDACO)).copied().collect())
         };
         let (cabeca, partida, mut pedaco, mut aqui, ate) = {
-            let g = self.guardado.lock().unwrap();
+            let g = guardado.lock().unwrap();
             let partida = g.partida();
             let (aqui, ate) = (g.descartados, g.descartados + g.bytes.len() as u64);
             let cabeca = json!({
@@ -763,12 +763,15 @@ impl Terminal {
         for parte in partida.chunks(64 * 1024) {
             mandar(quem, 1, parte.to_vec())?;
         }
-        while !pedaco.is_empty() {
+        while aqui < ate {
             for parte in pedaco.chunks(64 * 1024) {
                 mandar(quem, 1, parte.to_vec())?;
             }
             aqui += pedaco.len() as u64;
-            pedaco = copiar(&self.guardado.lock().unwrap(), aqui, ate)?;
+            // Com tudo mandado, não importa se o começo já saiu.
+            if aqui < ate {
+                pedaco = copiar(&guardado.lock().unwrap(), aqui, ate)?;
+            }
         }
         Ok(())
     }
@@ -793,7 +796,7 @@ impl Terminal {
     }
 }
 
-fn mandar(quem: &mut File, canal: u32, dados: Vec<u8>) -> io::Result<()> {
+fn mandar(quem: &mut impl Write, canal: u32, dados: Vec<u8>) -> io::Result<()> {
     quem.write_all(&codificar(&Quadro {
         canal,
         tipo: Tipo::Data,
@@ -931,6 +934,31 @@ mod tests {
         assert_eq!(a.ajudantes.len(), 256);
         avisar(&mut a, "state=clear");
         assert!(a.ajudantes.is_empty());
+    }
+
+    /// Enquanto este lê, o agente escreve mais do que cabe.
+    struct Devagar<'a>(&'a Mutex<Guardado>);
+
+    impl Write for Devagar<'_> {
+        fn write(&mut self, dados: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().guardar(&vec![b'a'; 5 << 20]);
+            Ok(dados.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn so_quem_perdeu_algo_pede_de_novo() {
+        let mandar = |bytes: usize| {
+            let g = Mutex::new(Guardado::novo(120, 40));
+            g.lock().unwrap().guardar(&vec![b'a'; bytes]);
+            Terminal::mandar_saida(&g, &mut Devagar(&g)).map_err(|e| e.kind())
+        };
+        assert_eq!(mandar(PEDACO), Ok(()));
+        assert_eq!(mandar(PEDACO + 1), Err(io::ErrorKind::BrokenPipe));
     }
 
     #[test]

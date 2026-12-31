@@ -71,6 +71,7 @@ pub fn refazer(g: &Guardado, linhas: usize) -> Vec<u8> {
     }
     let mut r = r.into_bytes();
     r.extend(desenhar(&p));
+    r.extend(g.aberto_no_fim());
     r
 }
 

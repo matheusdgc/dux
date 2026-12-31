@@ -6,8 +6,9 @@
 
 Só o segurador, com agente falso, numa pasta temporária. Nada do Dux o usa ainda.
 
-- Memória, com o programa compilado como na publicação, somando o segurador e o terminal do Windows que vem com ele, sem o agente. Três medidas iguais, com 21 terminais abertos ao mesmo tempo: parado, 1,6 MB cada (2,7 reservados); com 10 mil linhas guardadas (1,1 MB de texto), 2,7 MB (4,3 reservados). O limite é 10.
+- Memória, com o programa compilado como na publicação, somando o segurador e o terminal do Windows que vem com ele, sem o agente. Três medidas iguais, com 21 terminais abertos ao mesmo tempo: parado, 1,6 MB cada (4 reservados); com 10 mil linhas guardadas (1,1 MB de texto), 2,7 MB (4,3 reservados). O limite é 10.
 - Memória do segurador sozinho com os 4 MB cheios por um programa de tela cheia, compilado como na publicação: 6 MB reservados, e 7,7 no pico, também com a tela lida várias vezes. Contando também as páginas do Windows que todo programa divide, são 10,6 MB, e 11,4 no pico.
+- Um agente que manda copiar 24 MB de uma vez (OSC 52): o segurador fica nos mesmos 6 MB reservados, e 7,2 no pico. O terminal do Windows ao lado dele (`conhost`) vai a uns 160 MB e não os devolveu nos segundos seguintes: ele lê o aviso antes do Dux.
 - Abrir um terminal: de 0,13 a 0,31 s em 20 seguidos, e 0,78 s no mais lento.
 - Matar quem abriu, com tudo o que nasceu dele: o agente seguiu escrevendo, sem pular linha.
 - Dentro de um grupo do Windows que não deixa sair, a ficha avisa, e o terminal cai com o grupo.

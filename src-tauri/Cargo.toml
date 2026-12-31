@@ -37,7 +37,8 @@ tauri-plugin-dialog = "2"
 
 [target.'cfg(windows)'.dependencies]
 # O leitor de terminal do motor. Anda junto com o terminal que vem com o Windows: trocar um pede refazer as provas.
-vt100 = "=0.18.1"
+# Sem `std`, o miolo de um aviso enorme (OSC) não se acumula na memória do segurador.
+vt100 = { version = "=0.18.1", default-features = false }
 windows-sys = { version = "=0.61.2", features = [
     "Wdk_System_Threading",
     "Win32_Security_Authorization",

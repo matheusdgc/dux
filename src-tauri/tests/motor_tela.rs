@@ -2,6 +2,7 @@
 #![cfg(windows)]
 
 use std::fs;
+use std::io::Read;
 use std::process::Command;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +21,7 @@ mod tela;
 
 use guardado::Guardado;
 use motor::ficha::{Estado, Ficha};
+use motor::sistema::Canal;
 use motor::{BancaMotor, ate, matar, recusa};
 
 const DIA: u64 = 24 * 60 * 60 * 1000;
@@ -341,9 +343,41 @@ fn depois_do_fim() {
             "Este agente caiu, e a tela dele não ficou guardada."
         )
     );
+    // Caiu logo depois de guardar a tela.
+    let fim = b.raiz.join(format!("terminais/{}.fim.txt", f.address));
+    fs::write(&fim, "guardada\n").unwrap();
+    assert_eq!(ler(&b, &[&f.address]), "guardada\n");
     for args in [&["read"][..], &["read", &f.address, "--lines", "x"]] {
         assert_eq!(recusa(&b.hc(args).output().unwrap()).0, "invalid_params");
     }
+}
+
+#[test]
+fn sem_o_que_ler() {
+    let b = BancaMotor::nova();
+    let recusado = |address: &str| recusa(&b.hc(&["read", address]).output().unwrap());
+    let f = mandado(&b);
+
+    // Um segurador que sempre larga a resposta no meio, como quando o agente escreve mais depressa do que se lê.
+    let mut correndo = json!(f);
+    correndo["address"] = json!("d9");
+    fs::write(b.raiz.join("terminais/d9.json"), correndo.to_string()).unwrap();
+    let mut canal = Canal::criar(&b.canal("d9")).unwrap();
+    let larga = std::thread::spawn(move || {
+        for _ in 0..3 {
+            let _ = canal.aceitar().unwrap().read(&mut [0; 100]);
+        }
+        canal
+    });
+    let r = recusado("d9");
+    assert_eq!(r.1, "Ele escreve depressa demais. Tente de novo.");
+    drop(larga.join().unwrap());
+    fs::remove_file(b.raiz.join("terminais/d9.json")).unwrap();
+
+    b.digitar(&f.address, "sair\r");
+    b.ate_terminar(&f);
+    fs::remove_file(b.raiz.join("terminais/d1.fim.txt")).unwrap();
+    assert_eq!(recusado("d1").1, "A tela dele não ficou guardada.");
 }
 
 fn sobras(b: &BancaMotor) -> Vec<String> {
@@ -392,6 +426,7 @@ fn arrumar() {
     fs::write(pasta.join("d2000.json"), "{}").unwrap();
     // O vivo diz ter nascido há muito: a idade dele não conta.
     assert_eq!(b.hc_json(&["arrumar"]), json!({}));
+    assert_eq!(terminou(1), Value::Null, "o vivo não tem fim");
     let certas = [
         "anotações.txt",
         "d1.json",
@@ -467,4 +502,30 @@ fn memoria() {
         );
     }
     pequeno(f.processo);
+}
+
+#[test]
+fn um_aviso_enorme() {
+    let b = BancaMotor::nova();
+    let f = mandado(&b);
+    mostrar(&b, &f, "antes\r\n");
+    // Como um agente que copia 24 MB para a área de transferência.
+    mostrar(
+        &b,
+        &f,
+        &format!("\x1b]52;c;{}\x07depois\r\n", "A".repeat(24 << 20)),
+    );
+    let texto = ate("o depois", || {
+        let texto = ler(&b, &[&f.address, "--lines", "100"]);
+        texto.contains("depois").then_some(texto)
+    });
+    assert!(
+        texto.ends_with("PRONTO\nantes\ndepois\n"),
+        "{}",
+        texto.len()
+    );
+    pequeno(f.processo);
+    b.digitar(&f.address, "sair\r");
+    b.ate_terminar(&f);
+    assert_eq!(ler(&b, &[&f.address]), texto);
 }
