@@ -18,9 +18,14 @@ O motor do Dux, em teste:
 - **O próprio Dux abre e mantém os agentes,** sem passar pelo núcleo do Herdr. A opção fica em **Configurações**, **Motor**: **Abrir líderes novos no motor do Dux**. Ela vem desligada. Os papéis vão junto com o líder, e quem já está aberto continua onde está.
 - **Fechar ou atualizar o Dux não para ninguém.** Os agentes do motor continuam trabalhando, e o Dux novo mostra os que a versão anterior abriu.
 - **Os dois motores numa lista só.** Times, o Mapa, a Central e Esperando você mostram juntos os agentes do Herdr e os do motor do Dux. Se um dos dois cai, os agentes do outro continuam respondendo.
-- **Encerrar,** no terminal de um agente do motor do Dux, fecha o agente e os papéis que ele abriu. O Dux pergunta antes.
+- **Encerrar,** no terminal de um agente do motor do Dux, fecha o agente e todos os que ele abriu. O Dux pergunta antes.
 - **Com a opção desligada,** os líderes continuam abrindo no Herdr, como antes.
 - **O que ainda vem do Dux Herdr,** com a opção ligada ou não: os modelos de líder e os scripts dos times. E um líder do motor do Dux ainda não volta sozinho depois de reiniciar o computador. Antes de ligar, leia as [limitações](docs/limitacoes.md).
+
+Também corrigido:
+
+- Num terminal em uso, aumentar a altura do bloco apagava linhas do histórico.
+- Diminuir a janela na largura e na altura juntas podia deixar metade do terminal vazia.
 
 ## 0.7.0
 

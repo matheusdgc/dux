@@ -4,7 +4,7 @@
 
 ## O motor do Dux, na 0.7.1
 
-Com agentes falsos, em pastas temporárias. Nada disto usou o Dux instalado nem um agente de verdade.
+Com agentes falsos, em pastas temporárias. Nada disto usou um agente de verdade.
 
 O app com o motor, sem a janela e com um Herdr falso ao lado:
 
@@ -16,6 +16,21 @@ As telas, num navegador sem janela, com núcleo falso e dados inventados, em 128
 - Com a opção desligada, Times, Mapa, Central e o terminal ficaram com a imagem igual à de antes do motor. Só Configurações muda.
 - Enter segurado e clique duplo em "Encerrar" não encerram; um clique na pergunta, sim.
 - Com um dos dois motores fora, ou sem o Herdr no computador, os agentes do outro continuaram nas telas.
+
+O Dux instalado pelo instalador, numa cópia com outro nome e dados separados, com um Herdr falso ao lado:
+
+- Quem só atualiza: os dados feitos pela 0.7.0 abriram iguais. O Dux abriu no mesmo tempo que a 0.7.0, de 0,75 a 0,90 s.
+- Um líder no motor chamou dois papéis, e os três apareceram em Times, no Mapa e no menu, ao lado dos times do Herdr. Um pedido da Central a líderes dos dois motores chegou uma vez a cada um.
+- Fechar o Dux, matar o processo dele e instalar uma versão por cima, com os agentes escrevendo: os mesmos agentes e processos, sem linha perdida.
+- Desligar a opção: o próximo líder abriu no Herdr, e o último processo do motor saiu 8,5 s depois do último líder, com o vigia dos scripts aberto.
+- Encerrar um líder: a pergunta contou todos os agentes que ele abriu, e todos pararam em menos de 1 s.
+- Um motor cai de cada vez: os agentes do outro seguiram na tela e recebendo mensagens, e a ligação voltou sozinha em 4 a 5 s.
+- Sem o Herdr no computador: abrir um líder, chamar papéis, a Central, arquivar e mover projetos funcionaram.
+- 20 terminais abertos: 2,6 MB do motor em cada um, mais 1,4 MB do terminal do Windows. Uma tecla aparece em menos de 0,1 s.
+- Desinstalar com um agente aberto: ele continuou trabalhando.
+- Voltar para a 0.7.0: só mudou o que as [limitações](limitacoes.md) dizem.
+- 277 mensagens de 4 a 16 mil letras por `hc send`, e 48 coladas pela tela, chegaram iguais byte a byte.
+- Aumentar, diminuir e estreitar a janela com 1.500 linhas no histórico: nenhuma linha comum sumiu nem se repetiu.
 
 O programa que segura cada terminal:
 
@@ -35,7 +50,7 @@ Os scripts do time, os mesmos do Herdr e sem mudar uma linha, com agentes falsos
 - O vigia abre uma vez só, avisa que o líder parou, pergunta quando um papel bate no limite e leva a escolha ao líder.
 - A lista de líderes e a marca da sessão deles. A retomada automática dos líderes sai sem abrir nada: ela depende do núcleo do Herdr, que aqui não existe.
 
-Não conferido: o Dux instalado, com o motor ligado, e a atualização pelo botão com agentes nele; um agente de verdade aberto pelo Dux no motor; a ficha dizer "solto" fora de qualquer grupo, porque o lugar onde os testes rodaram já prende tudo num; suspender o PC; outra conta do Windows de verdade.
+Não conferido: a atualização pelo botão com agentes no motor (só pelo instalador); clicar num link no terminal; um agente de verdade aberto pelo Dux no motor; a ficha dizer "solto" fora de qualquer grupo, porque o lugar onde os testes rodaram já prende tudo num; suspender o PC; outra conta do Windows de verdade.
 
 ## Na 0.7.1
 
@@ -55,7 +70,7 @@ Os limites, o arquivo de tarefas, a fila e a escolha repetida, com o app compila
 - Copiar a sigla e colar na busca do Dux.
 - A oferta de repetir e dois "Desfazer" juntos, em 1280 e 640 px, com a letra "Muito maior": pelo teclado, nos dois sentidos, nada com foco ficou coberto.
 
-Os testes automáticos do Rust passaram: 372 do app, 23 da conversa com o Herdr e 108 do motor, e mais os 2 que comparam o Dux com uma cópia dos scripts.
+Os testes automáticos do Rust passaram: 372 do app, 23 da conversa com o Herdr e 165 do motor, e mais os 2 que comparam o Dux com uma cópia dos scripts. E os 1.786 das telas.
 
 ## Na 0.7.0
 
