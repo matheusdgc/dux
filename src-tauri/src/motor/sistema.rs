@@ -13,11 +13,13 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Security::Authorization::*;
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::Console::*;
+use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Pipes::*;
 use windows_sys::Win32::System::Threading::*;
@@ -56,7 +58,7 @@ pub struct Console {
     pseudo: Mutex<Option<Pseudo>>,
     entrada: Mutex<PipeWriter>,
     agente: OwnedHandle,
-    /// O agente e tudo o que ele abriu. Só serve a `encerrar_todos`.
+    /// O agente e tudo o que ele abriu. Só serve para `recolher` saber quem são.
     grupo: OwnedHandle,
 }
 
@@ -89,7 +91,7 @@ impl Console {
             return Err(io::Error::from_raw_os_error(r));
         }
         let pseudo = Pseudo(hpc);
-        // Sem marca nenhuma. Encerrar com o grupo levaria um servidor que o agente deixou rodando, e deixar sair o
+        // Sem marca nenhuma. Encerrar o grupo levaria um servidor que o agente deixou rodando, e deixar sair o
         // esvaziaria: o `sh` do Git tira do grupo tudo o que abre, sempre que pode.
         let grupo = novo_grupo(0)?;
         let herda = Herda::Terminal(pseudo.0, &grupo);
@@ -135,11 +137,43 @@ impl Console {
         esvaziar(&self.pseudo);
     }
 
-    /// Para quando `fechar` não basta: quem estava nascendo naquele instante não recebe o aviso do Windows, e o
-    /// terminal o esperaria para sempre.
-    pub fn encerrar_todos(&self) {
-        // SAFETY: `grupo` é nosso e está aberto.
-        unsafe { TerminateJobObject(self.grupo.as_raw_handle(), 1) };
+    /// Encerra quem ficou preso no fim. Sempre, quem nasceu e não começou: todo programa nasce parado, e se quem o
+    /// abriu morre antes de soltá-lo, ninguém mais o solta. Com `ligados`, também quem segue neste terminal: o aviso
+    /// de fim só chega a quem já se ligou. Quem se soltou do terminal continua.
+    /// Diz se ainda há alguém nascendo.
+    pub fn recolher(&self, ligados: bool) -> bool {
+        let daqui = ligacao(&self.agente);
+        let mut nascendo = false;
+        for numero in membros(&self.grupo).unwrap_or_default() {
+            let acesso =
+                PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
+            let Ok(p) = abrir_processo(numero, acesso) else {
+                continue;
+            };
+            let sai = match ligacao(&p) {
+                Ligacao::Nenhuma => false,
+                Ligacao::Terminal(t) => ligados && daqui == Ligacao::Terminal(t),
+                Ligacao::Nascendo(criador) => {
+                    let sozinho = !vive_desde_antes(criador, &p) && parado(numero);
+                    nascendo |= !sozinho;
+                    sozinho
+                }
+            };
+            let mut nosso = 0;
+            // SAFETY: os dois estão abertos. O número pode ter mudado de dono desde a lista, e por isso a pergunta.
+            unsafe {
+                if sai
+                    && IsProcessInJob(p.as_raw_handle(), self.grupo.as_raw_handle(), &mut nosso)
+                        != 0
+                    && nosso != 0
+                {
+                    TerminateProcess(p.as_raw_handle(), 1);
+                    // Só depois de sair ele solta a pasta.
+                    WaitForSingleObject(p.as_raw_handle(), 1000);
+                }
+            }
+        }
+        nascendo
     }
 }
 
@@ -357,6 +391,160 @@ pub fn esperar(processo: &OwnedHandle) -> u32 {
         GetExitCodeProcess(processo.as_raw_handle(), &mut codigo);
     }
     codigo
+}
+
+fn abrir_processo(numero: u32, acesso: PROCESS_ACCESS_RIGHTS) -> io::Result<OwnedHandle> {
+    // SAFETY: a chamada só lê números, e quem recebe é o único dono.
+    unsafe {
+        let h = OpenProcess(acesso, 0, numero);
+        if h.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(OwnedHandle::from_raw_handle(h))
+    }
+}
+
+/// Os processos vivos de um grupo.
+fn membros(grupo: &OwnedHandle) -> io::Result<Vec<u32>> {
+    const COMECO: usize =
+        mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
+    let mut lista = vec![0usize; 256];
+    loop {
+        // SAFETY: `lista` tem o tamanho dito, e o alinhamento da estrutura.
+        let deu = conferir(unsafe {
+            QueryInformationJobObject(
+                grupo.as_raw_handle(),
+                JobObjectBasicProcessIdList,
+                lista.as_mut_ptr().cast(),
+                size_of_val(&*lista) as u32,
+                null_mut(),
+            )
+        });
+        match deu {
+            Err(e) if e.raw_os_error() == Some(ERROR_MORE_DATA as i32) => {
+                lista = vec![0; lista.len() * 2];
+            }
+            Err(e) => return Err(e),
+            Ok(()) => {
+                // SAFETY: a chamada preencheu o começo, que cabe em `lista`.
+                let cabeca = unsafe { &*lista.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+                let quantos = cabeca.NumberOfProcessIdsInList as usize;
+                return Ok(lista[COMECO..][..quantos]
+                    .iter()
+                    .map(|n| *n as u32)
+                    .collect());
+            }
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum Ligacao {
+    /// O número de quem cuida do terminal dele.
+    Terminal(usize),
+    /// Ainda não chegou a se ligar. O número é o de quem o abriu.
+    Nascendo(u32),
+    /// Não tem terminal, ou o Windows não diz.
+    Nenhuma,
+}
+
+/// A que terminal um processo está ligado. A outra forma, `AttachConsole`, pode ficar presa a um terminal que fecha.
+fn ligacao(processo: &OwnedHandle) -> Ligacao {
+    // Fora da documentação; conferido no Windows 11 25H2. Onde for outro, ninguém é encerrado aqui, e o fim ainda chega.
+    const PROCESS_CONSOLE_HOST_PROCESS: PROCESSINFOCLASS = 49;
+    let mut resposta = 0usize;
+    // SAFETY: `processo` está aberto, e `resposta` tem o tamanho dito.
+    let r = unsafe {
+        NtQueryInformationProcess(
+            processo.as_raw_handle(),
+            PROCESS_CONSOLE_HOST_PROCESS,
+            (&raw mut resposta).cast(),
+            size_of_val(&resposta) as u32,
+            null_mut(),
+        )
+    };
+    // Os dois bits de baixo dizem de quem é o número.
+    match (r, resposta & !3, resposta & 3) {
+        (0, 1.., 1) => Ligacao::Terminal(resposta),
+        (0, criador @ 1.., 2) => Ligacao::Nascendo(criador as u32),
+        _ => Ligacao::Nenhuma,
+    }
+}
+
+/// O processo não começou, ou alguém o parou: nenhuma linha dele anda.
+fn parado(processo: u32) -> bool {
+    let linhas = linhas_de(processo).unwrap_or_default();
+    !linhas.is_empty()
+        && linhas.iter().all(|linha| {
+            // SAFETY: a linha está aberta. A conta de paradas volta ao que era logo em seguida.
+            unsafe {
+                match SuspendThread(linha.as_raw_handle()) {
+                    u32::MAX => false,
+                    antes => {
+                        ResumeThread(linha.as_raw_handle());
+                        antes > 0
+                    }
+                }
+            }
+        })
+}
+
+/// `numero` ainda é de quem abriu `filho`, e não de outro que o herdou depois.
+fn vive_desde_antes(numero: u32, filho: &OwnedHandle) -> bool {
+    let acesso = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
+    match abrir_processo(numero, acesso) {
+        Ok(p) => {
+            // SAFETY: `p` está aberto.
+            let vive = unsafe { WaitForSingleObject(p.as_raw_handle(), 0) } == WAIT_TIMEOUT;
+            vive && nascimento(&p) <= nascimento(filho)
+        }
+        // Existe, só não é nosso.
+        Err(e) => e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32),
+    }
+}
+
+fn nascimento(processo: &OwnedHandle) -> u64 {
+    let [mut nasceu, mut resto @ ..] = [FILETIME::default(); 4];
+    let [saiu, nucleo, programa] = &mut resto;
+    // SAFETY: `processo` está aberto, e os quatro recebem o resultado.
+    unsafe {
+        GetProcessTimes(
+            processo.as_raw_handle(),
+            &mut nasceu,
+            saiu,
+            nucleo,
+            programa,
+        )
+    };
+    u64::from(nasceu.dwHighDateTime) << 32 | u64::from(nasceu.dwLowDateTime)
+}
+
+/// As linhas de execução de um processo.
+fn linhas_de(processo: u32) -> io::Result<Vec<OwnedHandle>> {
+    let mut linhas = Vec::new();
+    // SAFETY: a foto e cada linha têm um dono só, que as fecha; `uma` tem o tamanho dito em `dwSize`.
+    unsafe {
+        let h = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let foto = OwnedHandle::from_raw_handle(h);
+        let mut uma = THREADENTRY32 {
+            dwSize: size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut ha = Thread32First(foto.as_raw_handle(), &mut uma);
+        while ha != 0 {
+            if uma.th32OwnerProcessID == processo {
+                let linha = OpenThread(THREAD_SUSPEND_RESUME, 0, uma.th32ThreadID);
+                if !linha.is_null() {
+                    linhas.push(OwnedHandle::from_raw_handle(linha));
+                }
+            }
+            ha = Thread32Next(foto.as_raw_handle(), &mut uma);
+        }
+    }
+    Ok(linhas)
 }
 
 // ---- Canal
@@ -595,6 +783,62 @@ pub fn abrir_parado(programa: &Path) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
     let mut c = std::process::Command::new(programa);
     c.creation_flags(CREATE_SUSPENDED).spawn().map(drop)
+}
+
+/// O que o agente falso pede ao Windows para os testes do fim de um terminal.
+#[cfg(debug_assertions)]
+#[allow(dead_code)] // Os testes incluem este arquivo sem o agente falso.
+pub mod falso {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// `solto` não tem terminal, e `parado` não começa. O resto do nome é o modo dele.
+    pub fn abrir_filho(programa: &Path, nome: &str) -> io::Result<u32> {
+        let mut c = Command::new(programa);
+        let mut marcas = 0;
+        if nome.starts_with("solto") {
+            marcas |= DETACHED_PROCESS;
+            c.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+        }
+        if nome.contains("parado") {
+            marcas |= CREATE_SUSPENDED;
+        }
+        c.env("AGENTE_FALSO", nome).creation_flags(marcas);
+        Ok(c.spawn()?.id())
+    }
+
+    static TARDIO: AtomicU32 = AtomicU32::new(0);
+
+    /// Sem filho, não sai enquanto o Windows deixar. Com filho, solta-o um pouco depois do aviso e sai.
+    pub fn ao_fechar(filho: u32) {
+        unsafe extern "system" fn aviso(_: u32) -> BOOL {
+            let filho = TARDIO.load(Ordering::Relaxed);
+            if filho == 0 {
+                thread::sleep(Duration::from_secs(60));
+            }
+            thread::sleep(Duration::from_millis(500));
+            for linha in linhas_de(filho).unwrap_or_default() {
+                // SAFETY: a linha está aberta.
+                unsafe { ResumeThread(linha.as_raw_handle()) };
+            }
+            0
+        }
+        TARDIO.store(filho, Ordering::Relaxed);
+        // SAFETY: `aviso` existe enquanto o programa existir.
+        unsafe { SetConsoleCtrlHandler(Some(aviso), 1) };
+    }
+
+    pub fn ligar_ao_de(processo: u32) -> io::Result<()> {
+        // SAFETY: as duas só mexem no terminal deste processo.
+        unsafe {
+            FreeConsole();
+            conferir(AttachConsole(processo))
+        }
+    }
 }
 
 /// O que os testes perguntam ao Windows.

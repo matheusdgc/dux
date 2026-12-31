@@ -405,21 +405,25 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
         let codigo = t.console.esperar();
         // O que o agente escreveu por último ainda está a caminho.
         thread::sleep(Duration::from_millis(100));
+        // Fechar enquanto um programa nasce esconde o aviso dele. Nascer leva um instante.
+        let ninguem_nascendo = || {
+            let limite = Instant::now() + RONDA;
+            while t.console.recolher(false) && Instant::now() < limite {
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        ninguem_nascendo();
         // À parte: em alguns Windows, fechar também espera por quem sobrou.
         let quem_fecha = t.clone();
         thread::spawn(move || quem_fecha.console.fechar());
-        let acabou = || {
-            let limite = Instant::now() + PRAZO_DO_FIM;
-            while !leitor.is_finished() && Instant::now() < limite {
-                thread::sleep(Duration::from_millis(10));
-            }
-            leitor.is_finished()
-        };
-        if !acabou() {
-            t.console.encerrar_todos();
-            // Com prazo: um programa que não nasceu aqui pode ter se ligado a este terminal, e o grupo não o alcança.
-            acabou();
+        let limite = Instant::now() + PRAZO_DO_FIM;
+        // Com prazo também depois: um programa que não nasceu aqui pode ter se ligado a este terminal, e ele fica.
+        while !leitor.is_finished() && Instant::now() < limite + PRAZO_DO_FIM {
+            t.console.recolher(Instant::now() > limite);
+            thread::sleep(Duration::from_millis(10));
         }
+        // Quem não segurava o terminal.
+        ninguem_nascendo();
         t.terminar(codigo)
     });
     Ok((canal, terminal))

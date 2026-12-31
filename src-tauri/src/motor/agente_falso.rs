@@ -85,6 +85,30 @@ pub fn rodar() -> io::Result<()> {
         }
         // O `sh` do Git abre cada programa parado e o solta em seguida. Este fica no meio do caminho.
         "parado" => sistema::abrir_parado(&env::current_exe()?)?,
+        // Um filho por palavra, cada um com o seu modo, e o número dele na tela.
+        "familia" => {
+            for filho in env::var("AGENTE_FAMILIA").unwrap_or_default().split(' ') {
+                let numero = sistema::falso::abrir_filho(&env::current_exe()?, filho)?;
+                mostrar(&format!("{filho}={numero}.\r\n"));
+            }
+        }
+        // Quem se soltou do terminal, e quem não quer sair quando ele fecha.
+        "solto" => loop {
+            thread::sleep(Duration::from_secs(60));
+        },
+        "lento" | "lento-2" => sistema::falso::ao_fechar(0),
+        // Está abrindo um programa quando o terminal fecha, e só depois o solta.
+        "atrasado" => {
+            let filho = sistema::falso::abrir_filho(&env::current_exe()?, "parado-comum")?;
+            sistema::falso::ao_fechar(filho);
+            mostrar(&format!("tardio={filho}.\r\n"));
+        }
+        // Não nasceu no terminal: liga-se ao de outro programa.
+        "intruso" => {
+            sistema::falso::ligar_ao_de(numero("AGENTE_ALVO") as u32)?;
+            fs::write(env::var("AGENTE_NOTA").unwrap_or_default(), "ligado")?;
+            thread::sleep(Duration::from_secs(60));
+        }
         // A resposta chega como teclas, e fica no registro.
         "curioso" => mostrar("\x1b]7501;?\x1b\\"),
         "rajada" => {
