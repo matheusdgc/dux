@@ -10,8 +10,10 @@ use serde_json::{Value, json};
 
 use super::abrir::{Opcoes, abrir};
 use super::ficha::{self, Estado, Ficha};
+use super::guardado::Guardado;
 use super::quadro::{Decodificador, Quadro, Tipo, codificar};
 use super::sistema::{self, Canal};
+use super::{segurador, tela};
 
 /// O tipo e a mensagem, em português, para `{"error":{…}}`.
 pub type Recusa = (String, String);
@@ -35,7 +37,7 @@ pub fn rodar(verbo: &str, args: &[String]) -> Result<(Value, i32), Recusa> {
         return run(args).map(|v| (v, 0));
     }
     // Nos outros verbos os scripts põem as opções em qualquer lugar.
-    let (mut todos, mut prazo, mut alvos) = (false, 180, Vec::new());
+    let (mut todos, mut prazo, mut linhas, mut alvos) = (false, 180, 0, Vec::new());
     let mut resto = args.iter();
     while let Some(a) = resto.next() {
         match (verbo, a.as_str()) {
@@ -46,6 +48,10 @@ pub fn rodar(verbo: &str, args: &[String]) -> Result<(Value, i32), Recusa> {
                 Some(s) => prazo = s,
                 None => return recusa("invalid_params", "O prazo é um número de segundos."),
             },
+            ("read", "--lines") => match resto.next().and_then(|s| s.parse().ok()) {
+                Some(n) => linhas = n,
+                None => return recusa("invalid_params", "O número de linhas é um número."),
+            },
             (_, o) if o.starts_with("--") => {
                 return recusa("invalid_params", "Opção desconhecida.");
             }
@@ -55,12 +61,22 @@ pub fn rodar(verbo: &str, args: &[String]) -> Result<(Value, i32), Recusa> {
     let v = match (verbo, &alvos[..]) {
         ("ls", []) => listar(todos),
         ("events", []) => eventos(),
+        ("arrumar", []) => {
+            ficha::arrumar(segurador::agora_ms());
+            json!({})
+        }
+        ("read", [alvo]) => {
+            // Texto puro: quem chama procura palavras nele. Quem fechou a saída não o quer.
+            let _ = io::stdout().write_all(ler(&achar(alvo)?, linhas)?.as_bytes());
+            let _ = io::stdout().flush();
+            std::process::exit(0)
+        }
         ("get", [alvo]) => mostrar(&achar(alvo)?)?,
         ("wait", [alvo]) => return esperar(&achar(alvo)?, prazo),
         ("kill", [alvo]) => encerrar(&achar(alvo)?)?,
         ("rm", [alvo]) => tirar(&achar(alvo)?)?,
         ("label", [alvo, pares @ ..]) if !pares.is_empty() => rotular(alvo, pares)?,
-        ("ls" | "events" | "get" | "wait" | "kill" | "rm" | "label", _) => {
+        ("ls" | "events" | "arrumar" | "read" | "get" | "wait" | "kill" | "rm" | "label", _) => {
             return recusa("invalid_params", "Falta ou sobra algo neste comando.");
         }
         _ => return recusa("invalid_params", "Comando desconhecido."),
@@ -105,6 +121,7 @@ fn run(args: &[String]) -> Result<Value, Recusa> {
     if programa.is_empty() {
         return recusa("invalid_params", "Falta o programa.");
     }
+    ficha::arrumar(segurador::agora_ms());
     let f = abrir(o, programa)?;
     avisar_se_preso(&f);
     Ok(json!({"address": f.address, "name": f.name, "state": f.state, "cwd": f.cwd}))
@@ -155,7 +172,35 @@ pub fn ligar(address: &str) -> io::Result<File> {
     Canal::ligar(&ficha::canal(&ficha::raiz(), address)?, PRAZO)
 }
 
-pub fn pedir_por(mut canal: File, pedido: &Value) -> io::Result<(Value, File)> {
+pub fn pedir_por(canal: File, pedido: &Value) -> io::Result<(Value, File)> {
+    let mut resposta = Value::Null;
+    let canal = conversar(canal, pedido, |q| {
+        resposta = serde_json::from_slice(&q.dados)?;
+        Ok(true)
+    })?;
+    Ok((resposta, canal))
+}
+
+/// O que o segurador guardou da saída de um terminal vivo.
+pub fn pedir_saida(address: &str) -> io::Result<Guardado> {
+    let (mut cabeca, mut bytes) = (Value::Null, Vec::new());
+    conversar(ligar(address)?, &json!({"op": "saida"}), |q| {
+        if q.canal == 0 {
+            cabeca = serde_json::from_slice(&q.dados)?;
+        } else {
+            bytes.extend(q.dados);
+        }
+        Ok(bytes.len() as u64 >= cabeca["bytes"].as_u64().unwrap_or(0))
+    })?;
+    Guardado::recebido(&cabeca, &bytes)
+}
+
+/// Manda um pedido e entrega cada quadro da resposta a `chegou`, até ele dizer que veio tudo.
+fn conversar(
+    mut canal: File,
+    pedido: &Value,
+    mut chegou: impl FnMut(Quadro) -> io::Result<bool>,
+) -> io::Result<File> {
     canal.write_all(&codificar(&Quadro {
         canal: 0,
         tipo: Tipo::Data,
@@ -171,8 +216,10 @@ pub fn pedir_por(mut canal: File, pedido: &Value) -> io::Result<(Value, File)> {
         let quadros = decodificador
             .alimentar(&pedaco[..n])
             .map_err(|_| io::Error::other("resposta grande demais"))?;
-        if let Some(q) = quadros.into_iter().next() {
-            return Ok((serde_json::from_slice(&q.dados)?, canal));
+        for q in quadros {
+            if chegou(q)? {
+                return Ok(canal);
+            }
         }
     }
 }
@@ -200,6 +247,27 @@ fn mostrar(f: &Ficha) -> Result<Value, Recusa> {
     };
     campos.insert("status".into(), status);
     Ok(v)
+}
+
+/// A tela e até `linhas` acima dela; de quem terminou, o mesmo tanto do que ficou guardado.
+fn ler(f: &Ficha, linhas: usize) -> Result<String, Recusa> {
+    let mut f = f.clone();
+    // De novo se ele terminou no meio, ou se escreveu mais depressa do que se leu.
+    for _ in 0..3 {
+        if !vivo(&f) {
+            break;
+        }
+        match pedir_saida(&f.address) {
+            Err(e) if acabou(&e) => f = achar(&f.address)?,
+            r => return r.map(|g| tela::texto(&g, linhas)).map_err(interno),
+        }
+    }
+    if f.state == Estado::Lost {
+        let mensagem = "Este agente caiu, e a tela dele não ficou guardada.";
+        return recusa("lost", mensagem);
+    }
+    let texto = ficha::ler_fim(&f.address).map_err(interno)?;
+    Ok(tela::ultimas(&texto, linhas.saturating_add(f.rows.into())).to_owned())
 }
 
 fn resumo(f: &Ficha) -> Value {

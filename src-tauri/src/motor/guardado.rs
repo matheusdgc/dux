@@ -1,6 +1,13 @@
 //! O que o segurador guarda da saída: os bytes crus do fim, e o que é preciso para refazer a tela a partir deles.
 
 use std::collections::VecDeque;
+use std::io;
+
+use serde::Deserialize;
+use serde_json::Value;
+use vt100::Parser;
+
+use super::tela;
 
 const LINHAS: usize = 10_000;
 const TETO: usize = 4 * 1024 * 1024;
@@ -12,13 +19,24 @@ pub struct Guardado {
     linhas: usize,
     /// Quantos bytes já saíram do começo.
     pub descartados: u64,
-    /// A tela no ponto em que `bytes` começa.
-    pub partida: Vec<u8>,
+    /// A tela no ponto em que `bytes` começa, sem histórico. Nada: o começo ainda está todo aqui.
+    comeco: Option<Parser>,
     /// O tamanho do terminal nesse ponto.
     pub cols: u16,
     pub rows: u16,
     /// Cada mudança de tamanho, com a posição contada desde o primeiro byte de todos.
     mudancas: VecDeque<(u64, u16, u16)>,
+}
+
+/// Uma tela inteira redesenhada pelo Windows.
+pub struct Redesenho {
+    pub aqui: usize,
+    /// O que vem depois já não é ela.
+    pub fim: usize,
+    pub cols: u16,
+    pub rows: u16,
+    /// Quantas mudanças de tamanho ela encerra.
+    usadas: usize,
 }
 
 impl Guardado {
@@ -27,16 +45,48 @@ impl Guardado {
             bytes: VecDeque::new(),
             linhas: 0,
             descartados: 0,
-            partida: Vec::new(),
+            comeco: None,
             cols,
             rows,
             mudancas: VecDeque::new(),
         }
     }
 
+    /// O que veio de um segurador, para ler aqui sem ocupar o de lá.
+    pub fn recebido(cabeca: &Value, bytes: &[u8]) -> io::Result<Self> {
+        let falta = || io::Error::from(io::ErrorKind::InvalidData);
+        let numero = |campo: &str| cabeca[campo].as_u64().ok_or_else(falta);
+        let lado = |campo: &str| u16::try_from(numero(campo)?).map_err(|_| falta());
+        let (cols, rows) = (lado("cols")?, lado("rows")?);
+        let partida = numero("partida")? as usize;
+        let (partida, bytes) = bytes.split_at_checked(partida).ok_or_else(falta)?;
+        let descartados = numero("descartados")?;
+        let tamanhos: Vec<(u64, u16, u16)> = Deserialize::deserialize(&cabeca["tamanhos"])?;
+        let mut comeco = tela::novo(cols, rows, 0);
+        tela::alimentar(&mut comeco, partida);
+        Ok(Guardado {
+            bytes: bytes.to_vec().into(),
+            linhas: bytes.iter().filter(|b| **b == b'\n').count(),
+            descartados,
+            comeco: (!partida.is_empty()).then_some(comeco),
+            cols,
+            rows,
+            mudancas: tamanhos
+                .into_iter()
+                .map(|(p, c, r)| (p.saturating_add(descartados), c, r))
+                .collect(),
+        })
+    }
+
     pub fn guardar(&mut self, novos: &[u8]) {
         if self.bytes.len() + novos.len() > self.bytes.capacity() {
-            self.bytes.reserve_exact(PASSO.max(novos.len()));
+            // Cada passo copia tudo. Da metade em diante vai de uma vez, para nunca haver duas cópias quase cheias.
+            let passo = if self.bytes.len() < TETO / 2 {
+                PASSO
+            } else {
+                TETO + PASSO - self.bytes.len()
+            };
+            self.bytes.reserve_exact(passo.max(novos.len()));
         }
         self.bytes.extend(novos);
         self.linhas += novos.iter().filter(|b| **b == b'\n').count();
@@ -45,33 +95,125 @@ impl Guardado {
 
     /// Tira do começo o que passa do limite, sem começar no meio de uma sequência ou de uma letra.
     fn descartar(&mut self) {
-        let antes = self.bytes.len();
+        let mut corte = 0;
+        let mut linhas = self.linhas;
         let mut ultimo = b'\n';
-        while self.linhas > LINHAS || self.bytes.len() > TETO {
-            ultimo = self.bytes.pop_front().unwrap_or(b'\n');
-            self.linhas -= usize::from(ultimo == b'\n');
+        let mut bytes = self.bytes.iter().copied();
+        while linhas > LINHAS || self.bytes.len() - corte > TETO {
+            ultimo = bytes.next().unwrap_or(b'\n');
+            corte += 1;
+            linhas -= usize::from(ultimo == b'\n');
         }
         if ultimo != b'\n' {
             // Uma sequência tem no máximo 4 KB; se não há outra por perto, não há onde cortar melhor.
-            let mut perto = self.bytes.iter().take(8192);
-            let corte = perto
+            let mut perto = self.bytes.range(corte..).take(8192);
+            corte += perto
                 .clone()
                 .position(|b| *b == 0x1b)
                 // Sem ela, ao menos pula o resto de uma letra cortada.
-                .or_else(|| perto.position(|b| b & 0xC0 != 0x80));
-            let resto = self.bytes.drain(..corte.unwrap_or(0));
-            self.linhas -= resto.filter(|b| *b == b'\n').count();
+                .or_else(|| perto.position(|b| b & 0xC0 != 0x80))
+                .unwrap_or(0);
         }
-        self.descartados += (antes - self.bytes.len()) as u64;
-        while let Some((_, cols, rows)) = self
-            .mudancas
-            .pop_front_if(|(posicao, ..)| *posicao <= self.descartados)
-        {
-            (self.cols, self.rows) = (cols, rows);
+        if corte > 0 {
+            self.tirar(corte);
         }
     }
 
+    /// O que sai passa pelo emulador: é ele que sabe a tela em que o resto começa.
+    fn tirar(&mut self, corte: usize) {
+        let redesenhos = self.redesenhos(corte);
+        let saem: Vec<u8> = self.bytes.drain(..corte).collect();
+        self.linhas -= saem.iter().filter(|b| **b == b'\n').count();
+        let mut tela = self
+            .comeco
+            .take()
+            .unwrap_or_else(|| tela::novo(self.cols, self.rows, 0));
+        let mut feito = 0;
+        for r in redesenhos {
+            tela::alimentar(&mut tela, &saem[feito..r.aqui]);
+            // No mesmo tamanho, o redesenho só passa por cima.
+            if (self.cols, self.rows) != (r.cols, r.rows) {
+                tela = tela::recomecar(&tela, r.cols, r.rows, 0);
+                (self.cols, self.rows) = (r.cols, r.rows);
+            }
+            feito = r.aqui;
+            self.mudancas.drain(..r.usadas);
+        }
+        tela::alimentar(&mut tela, &saem[feito..]);
+        self.comeco = Some(tela);
+        self.descartados += corte as u64;
+    }
+
+    /// As sequências que refazem a tela do ponto em que `bytes` começa. Vazio se nada foi descartado.
+    pub fn partida(&self) -> Vec<u8> {
+        self.comeco.as_ref().map_or_else(Vec::new, tela::desenhar)
+    }
+
+    /// Onde, antes de `ate`, o Windows redesenha a tela toda. Ele o faz um pouco depois de cada mudança de tamanho, e
+    /// quando um programa sai da tela cheia; começa indo ao primeiro canto.
+    ///
+    /// Mudanças coladas dão um redesenho só ou mais de um, com muita saída no meio, e um pedaço do que o agente já
+    /// mandara também pode começar no primeiro canto. Quem diz de que tamanho é cada um são as fileiras dele.
+    pub fn redesenhos(&self, ate: usize) -> Vec<Redesenho> {
+        const CANTO: u64 = 0x1b_5b_48;
+        const SAIU_DA_CHEIA: u64 = u64::from_be_bytes(*b"\x1b[?1049l");
+        let mut agora = (self.cols, self.rows);
+        let mut mudancas = self.tamanhos().into_iter().peekable();
+        let mut pendentes: Vec<(u16, u16)> = Vec::new();
+        // Quantas idas ao canto ainda podem ser um redesenho.
+        let mut chances = 0;
+        let mut ultimos = 0_u64;
+        let mut achados = Vec::new();
+        for (i, b) in self.bytes.range(..ate).enumerate() {
+            ultimos = ultimos << 8 | u64::from(*b);
+            if ultimos == SAIU_DA_CHEIA {
+                chances = chances.max(1);
+            }
+            if ultimos & 0xFF_FF_FF != CANTO {
+                continue;
+            }
+            let aqui = i - 2;
+            let antes = pendentes.len();
+            while let Some((_, c, r)) = mudancas.next_if(|m| m.0 <= aqui as u64) {
+                pendentes.push((c, r));
+            }
+            if pendentes.len() > antes {
+                chances = pendentes.len() + 1;
+            }
+            if chances == 0 {
+                continue;
+            }
+            chances -= 1;
+            let (corpo, inteiro) = tela::corpo(self.bytes.range(aqui..).copied());
+            let mudou = pendentes
+                .iter()
+                .rposition(|(c, r)| tela::enche(&corpo, *c, *r))
+                // Ainda chegando, ou de um jeito que não se conhece: vale o último tamanho pedido.
+                .or_else(|| (!inteiro || chances == 0).then(|| pendentes.len().checked_sub(1))?);
+            let usadas = mudou.map_or(0, |n| n + 1);
+            let resolvida = pendentes.drain(..usadas).next_back();
+            if let Some(tamanho) = resolvida {
+                agora = tamanho;
+                chances = pendentes.len() + 1;
+            } else if !tela::enche(&corpo, agora.0, agora.1) {
+                continue;
+            }
+            achados.push(Redesenho {
+                aqui,
+                fim: aqui + corpo.len(),
+                cols: agora.0,
+                rows: agora.1,
+                usadas,
+            });
+        }
+        achados
+    }
+
     pub fn mudar_tamanho(&mut self, cols: u16, rows: u16) {
+        let ultimo = self.mudancas.back().map(|m| (m.1, m.2));
+        if ultimo.unwrap_or((self.cols, self.rows)) == (cols, rows) {
+            return;
+        }
         let aqui = self.descartados + self.bytes.len() as u64;
         self.mudancas.push_back((aqui, cols, rows));
     }
@@ -80,7 +222,7 @@ impl Guardado {
     pub fn tamanhos(&self) -> Vec<(u64, u16, u16)> {
         self.mudancas
             .iter()
-            .map(|(p, c, r)| (p - self.descartados, *c, *r))
+            .map(|(p, c, r)| (p.saturating_sub(self.descartados), *c, *r))
             .collect()
     }
 }
@@ -88,6 +230,12 @@ impl Guardado {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Como o Windows redesenha: todas as fileiras, da primeira à última, e o cursor de volta ao lugar.
+    fn redesenho(primeira: &str, ultima: &str, rows: usize) -> Vec<u8> {
+        let meio = "\x1b[K\r\n".repeat(rows - 1);
+        format!("\x1b[?25l\x1b[H{primeira}{meio}{ultima}\x1b[K\x1b[2;1H\x1b[?25h").into()
+    }
 
     fn tudo(g: &Guardado) -> Vec<u8> {
         g.bytes.iter().copied().collect()
@@ -150,8 +298,42 @@ mod tests {
         assert_eq!((g.cols, g.rows), (120, 40));
 
         g.guardar(&b"\n".repeat(LINHAS - 1));
-        // "antes" saiu, e com ele o tamanho em que foi escrito.
-        assert_eq!((g.cols, g.rows), (100, 30));
-        assert_eq!(g.tamanhos(), [(5, 90, 20)]);
+        // "antes" saiu, mas o Windows ainda não tinha redesenhado: o que resta começa no tamanho velho.
+        assert_eq!((g.cols, g.rows), (120, 40));
+        assert_eq!(g.tamanhos(), [(0, 100, 30), (5, 90, 20)]);
+
+        g.guardar(&redesenho("meio", "", 20));
+        g.guardar(&b"\n".repeat(LINHAS));
+        assert_eq!((g.cols, g.rows), (90, 20));
+        assert_eq!(g.tamanhos(), []);
+    }
+
+    #[test]
+    fn a_partida_e_a_tela_do_corte() {
+        // Uma tela cheia que muda de tamanho e nunca quebra linha: o cabeçalho, escrito uma vez, já foi descartado.
+        let mut g = Guardado::novo(120, 40);
+        g.guardar(b"antes\r\n\x1b[?1049h\x1b[2J");
+        g.mudar_tamanho(100, 30);
+        g.guardar(&redesenho("\x1b[31mCABEÇALHO\x1b[m", "rodapé", 30));
+        let quadro = |n: usize| format!("\x1b[15;3Hquadro {n:06}");
+        for n in 0..TETO / 10 {
+            g.guardar(quadro(n).as_bytes());
+        }
+        assert!(g.descartados > 0);
+        assert_eq!((g.cols, g.rows, g.tamanhos()), (100, 30, vec![]));
+        let cabeca = serde_json::json!({
+            "cols": g.cols, "rows": g.rows, "tamanhos": g.tamanhos(), "descartados": g.descartados,
+            "partida": g.partida().len(),
+        });
+        let tudo = [g.partida(), tudo(&g)].concat();
+        let g = Guardado::recebido(&cabeca, &tudo).unwrap();
+        let texto = tela::texto(&g, 50);
+        let linhas: Vec<&str> = texto.lines().collect();
+        assert_eq!(linhas.len(), 30);
+        assert_eq!((linhas[0], linhas[29]), ("CABEÇALHO", "rodapé"));
+        assert_eq!(linhas[14], format!("  quadro {:06}", TETO / 10 - 1));
+
+        assert!(Guardado::recebido(&cabeca, &tudo[..3]).is_err());
+        assert!(Guardado::recebido(&serde_json::json!({}), &tudo).is_err());
     }
 }

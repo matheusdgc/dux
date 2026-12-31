@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 use std::{env, fs, io, thread, time::Duration};
 
 use serde::{Deserialize, Serialize};
@@ -72,6 +73,16 @@ fn terminais(raiz: &Path) -> PathBuf {
     raiz.join("terminais")
 }
 
+/// As últimas linhas de quem terminou, em texto. É o único lugar em que o motor põe no disco o que havia na tela.
+const FIM: &str = "fim.txt";
+const TRAVA: &str = "marcas.trava";
+/// Quanto a ficha e o texto de quem terminou ficam.
+const UM_DIA_MS: u64 = 24 * 60 * 60 * 1000;
+
+fn fim(raiz: &Path, address: &str) -> PathBuf {
+    terminais(raiz).join(format!("{address}.{FIM}"))
+}
+
 fn arquivo(address: &str) -> PathBuf {
     terminais(&raiz()).join(format!("{address}.json"))
 }
@@ -99,6 +110,10 @@ pub fn novo_id() -> io::Result<String> {
 pub fn novo_id_em(raiz: &Path) -> io::Result<String> {
     let pasta = terminais(raiz);
     fs::create_dir_all(&pasta)?;
+    // Vários podem criar marcas juntos, mas não enquanto `arrumar` as tira: um número apagado entre a conta e a criação
+    // voltaria a ser usado. O Windows solta a trava quando o arquivo fecha.
+    let trava = fs::File::create(pasta.join(TRAVA))?;
+    trava.lock_shared()?;
     let mut n = numeros(&pasta, "id")?.max().unwrap_or(0);
     loop {
         n += 1;
@@ -134,7 +149,8 @@ fn trocar(destino: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut tentativas = 0;
     loop {
         match fs::rename(&novo, destino) {
-            Err(_) if tentativas < 400 => {
+            // Sem o novo não há o que esperar: outro processo já fez a mesma troca.
+            Err(e) if tentativas < 400 && e.kind() != io::ErrorKind::NotFound => {
                 tentativas += 1;
                 thread::sleep(Duration::from_millis(5));
             }
@@ -143,8 +159,73 @@ fn trocar(destino: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
+/// O texto sai primeiro: se um programa o segura, a ficha fica para se tentar de novo.
 pub fn apagar(address: &str) -> io::Result<()> {
+    let texto = fim(&raiz(), address);
+    for caminho in [texto.with_extension("novo"), texto] {
+        match fs::remove_file(caminho) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
     fs::remove_file(arquivo(address))
+}
+
+pub fn gravar_fim(address: &str, texto: &str) -> io::Result<()> {
+    trocar(&fim(&raiz(), address), texto.as_bytes())
+}
+
+pub fn ler_fim(address: &str) -> io::Result<String> {
+    fs::read_to_string(fim(&raiz(), address))
+}
+
+/// Apaga o que sobrou de quem terminou há mais de um dia. Quem ainda roda não é tocado, nem o que não é nosso. O que não
+/// der agora fica para a próxima vez.
+pub fn arrumar(agora_ms: u64) {
+    let pasta = terminais(&raiz());
+    for f in ler_todas() {
+        if matches!(f.state, Estado::Starting | Estado::Live) {
+            continue;
+        }
+        match f.finished_ms {
+            Some(t) if t <= agora_ms => {
+                if agora_ms - t > UM_DIA_MS {
+                    let _ = apagar(&f.address);
+                }
+            }
+            // Caiu sem dizer quando, ou o relógio andou para trás: o dia conta a partir de agora.
+            _ => {
+                if let Some(mut f) = ler(&f.address) {
+                    f.finished_ms = Some(agora_ms);
+                    let _ = gravar(&f);
+                }
+            }
+        }
+    }
+    // Um texto sem ficha que o explique: só a hora do arquivo diz a idade dele.
+    for extensao in [FIM, "fim.novo"] {
+        for n in numeros(&pasta, extensao).into_iter().flatten() {
+            let address = format!("d{n}");
+            let texto = pasta.join(format!("{address}.{extensao}"));
+            let velho = || {
+                let mudou = fs::metadata(&texto).and_then(|m| m.modified()).ok()?;
+                let mudou = mudou.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+                Some(agora_ms.abs_diff(mudou) > UM_DIA_MS)
+            };
+            if !arquivo(&address).exists() || ler(&address).is_none() && velho() == Some(true) {
+                let _ = fs::remove_file(texto);
+            }
+        }
+    }
+    let trava = fs::File::create(pasta.join(TRAVA));
+    if !trava.is_ok_and(|t| t.try_lock().is_ok()) {
+        return;
+    }
+    let marcas: Vec<u64> = numeros(&pasta, "id").into_iter().flatten().collect();
+    let maior = marcas.iter().max();
+    for n in marcas.iter().filter(|n| Some(*n) != maior) {
+        let _ = fs::remove_file(pasta.join(format!("d{n}.id")));
+    }
 }
 
 /// A ficha como está no disco. Nada se não existe ou se está estragada.

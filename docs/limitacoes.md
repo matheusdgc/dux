@@ -78,6 +78,9 @@
 - Em `hc run`, o Git troca o que parece caminho do Linux antes de o programa receber: `/resume` chega como `C:/Program Files/Git/resume`. Acontece também com `rota=/api/login`, `--add-dir=/tmp/x`, `a/b:/c`, `"/x"`, `@/x` e um texto que começa com `(/api/x)`. Uma frase com `/api/login` no meio, um endereço da web e um texto de várias linhas chegam iguais.
 - Um programa aberto por um agente que pede ao Windows para sair do grupo de processos dele (`CREATE_BREAKAWAY_FROM_JOB`) recebe "Acesso negado".
 - Se o programa que segura um terminal for encerrado à força bem quando o agente abre outro programa, esse outro pode ficar parado e prender a pasta dele até você encerrá-lo no Gerenciador de Tarefas.
+- Se o tamanho do terminal muda enquanto o agente escreve, o Windows às vezes não entrega algumas linhas, e elas não aparecem nem na tela nem em `hc read`. Quando não dá para ter certeza de que um trecho é o mesmo, o Dux o mostra duas vezes, em vez de arriscar perdê-lo.
+- Um agente que cai, ou é encerrado à força junto com o programa que segura o terminal dele, não deixa o fim da tela guardado.
+- Na última coluna do terminal, um símbolo como ⚠️ aparece estreito em `hc read`.
 
 ## No resto do app
 

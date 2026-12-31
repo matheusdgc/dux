@@ -18,6 +18,7 @@ use super::ficha::{self, Estado, Ficha};
 use super::guardado::Guardado;
 use super::quadro::{Decodificador, Quadro, Tipo, codificar};
 use super::sistema::{self, Canal, Console};
+use super::tela;
 
 /// Muda quando um lado deixa de entender o outro.
 const PROTOCOLO: u32 = 1;
@@ -37,6 +38,10 @@ const ESPERA_DO_DISCO: Duration = Duration::from_millis(200);
 const ULTIMA_GRAVACAO: Duration = Duration::from_secs(5);
 /// Um ano. O relógio não aceita somar qualquer número.
 const MAIOR_PRAZO_MS: u64 = 365 * 24 * 60 * 60 * 1000;
+/// Quantas linhas do fim ficam no disco por um dia.
+const LINHAS_DO_FIM: usize = 200;
+/// Quanto da saída se copia de cada vez para quem a pede.
+const PEDACO: usize = 256 * 1024;
 const MAIS_AJUDANTES: usize = 256;
 const ENTENDO: &str =
     "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
@@ -103,7 +108,7 @@ fn cabe(cols: u16, rows: u16) -> bool {
         .all(|lado| (1..=MAIOR_LADO).contains(lado))
 }
 
-fn agora_ms() -> u64 {
+pub fn agora_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
@@ -525,6 +530,10 @@ impl Terminal {
     }
 
     fn terminar(&self, codigo: u32) -> ! {
+        // Antes da ficha: quem a vê terminada já encontra o texto. Sem ele o fim segue igual.
+        let texto = tela::texto(&self.guardado.lock().unwrap(), LINHAS_DO_FIM);
+        let address = self.agora.lock().unwrap().ficha.address.clone();
+        let _ = ficha::gravar_fim(&address, tela::ultimas(&texto, LINHAS_DO_FIM));
         let mut agora = self.agora.lock().unwrap();
         agora.ficha.state = Estado::Finished;
         agora.ficha.exit_code = Some(codigo);
@@ -679,25 +688,38 @@ impl Terminal {
 
     /// Um quadro no canal 0 com as contas, e depois, no canal 1, a tela de partida seguida dos bytes.
     fn mandar_saida(&self, quem: &mut File) -> io::Result<()> {
-        // Copia e solta: quem lê devagar não pode parar o agente.
-        // shortcut: quem pede e não lê prende uma cópia (até 4 MB) enquanto ficar ligado, pôr prazo na etapa do `assistir`.
-        let (cabeca, tudo) = {
+        // Aos pedaços, e solta: quem lê não para o agente nem dobra a memória daqui.
+        let copiar = |g: &Guardado, de: u64, ate: u64| -> io::Result<Vec<u8>> {
+            // Já saiu do começo: quem lê ficou para trás, e pede de novo.
+            let de = de.checked_sub(g.descartados);
+            let de = de.ok_or(io::ErrorKind::BrokenPipe)? as usize;
+            let ate = (ate - g.descartados) as usize;
+            Ok(g.bytes.range(de..ate.min(de + PEDACO)).copied().collect())
+        };
+        let (cabeca, partida, mut pedaco, mut aqui, ate) = {
             let g = self.guardado.lock().unwrap();
-            let (a, b) = g.bytes.as_slices();
-            let tudo = [&g.partida, a, b].concat();
+            let partida = g.partida();
+            let (aqui, ate) = (g.descartados, g.descartados + g.bytes.len() as u64);
             let cabeca = json!({
                 "cols": g.cols,
                 "rows": g.rows,
                 "tamanhos": g.tamanhos(),
                 "descartados": g.descartados,
-                "partida": g.partida.len(),
-                "bytes": tudo.len(),
+                "partida": partida.len(),
+                "bytes": partida.len() + g.bytes.len(),
             });
-            (cabeca, tudo)
+            (cabeca, partida, copiar(&g, aqui, ate)?, aqui, ate)
         };
         mandar(quem, 0, cabeca.to_string().into_bytes())?;
-        for pedaco in tudo.chunks(64 * 1024) {
-            mandar(quem, 1, pedaco.to_vec())?;
+        for parte in partida.chunks(64 * 1024) {
+            mandar(quem, 1, parte.to_vec())?;
+        }
+        while !pedaco.is_empty() {
+            for parte in pedaco.chunks(64 * 1024) {
+                mandar(quem, 1, parte.to_vec())?;
+            }
+            aqui += pedaco.len() as u64;
+            pedaco = copiar(&self.guardado.lock().unwrap(), aqui, ate)?;
         }
         Ok(())
     }

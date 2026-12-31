@@ -43,7 +43,8 @@ fn ler_mensagem() -> io::Result<Vec<u8>> {
     }
 }
 
-/// O teste digita os avisos, um por Enter, e o agente os manda. `linhas` escreve 40 linhas um instante depois.
+/// O teste digita os avisos, um por Enter, e o agente os manda. `linhas` escreve 40 linhas um instante depois,
+/// `mostrar` escreve um arquivo como está, e `foto` guarda noutro o que o Windows tem na tela.
 fn obedecer(mensagem: &[u8]) {
     for ordem in String::from_utf8_lossy(mensagem).split_terminator('\r') {
         if ordem == "linhas" {
@@ -51,6 +52,18 @@ fn obedecer(mensagem: &[u8]) {
             // De uma vez: com o PC ocupado, 40 escritas passam de 1 s, o teto de quem espera.
             let linhas: String = (1..=40).map(|n| format!("fim {n}\r\n")).collect();
             mostrar(&linhas);
+        } else if let Some(arquivo) = ordem.strip_prefix("mostrar ") {
+            mostrar(&fs::read_to_string(arquivo).unwrap());
+        } else if let Some(arquivo) = ordem.strip_prefix("foto ") {
+            let novo = std::path::Path::new(arquivo).with_extension("novo");
+            fs::write(
+                &novo,
+                serde_json::to_vec(&sistema::foto().unwrap()).unwrap(),
+            )
+            .unwrap();
+            fs::rename(novo, arquivo).unwrap();
+        } else if ordem == "sair" {
+            std::process::exit(0);
         } else {
             mostrar(&format!("\x1b]7501;{ordem}\x1b\\"));
         }

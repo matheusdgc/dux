@@ -38,6 +38,9 @@ pub struct BancaMotor {
 
 pub struct Saida {
     pub cabeca: Value,
+    /// A tela no ponto em que `bytes` começa.
+    #[allow(dead_code)] // Só `motor_tela` a refaz.
+    pub partida: Vec<u8>,
     pub bytes: Vec<u8>,
 }
 
@@ -280,7 +283,9 @@ impl BancaMotor {
             if let Some(c) = &cabeca
                 && bytes.len() as u64 == c["bytes"].as_u64().unwrap_or(0)
             {
+                let partida = c["partida"].as_u64().unwrap_or(0) as usize;
                 return Saida {
+                    partida: bytes.drain(..partida).collect(),
                     cabeca: cabeca.unwrap(),
                     bytes,
                 };

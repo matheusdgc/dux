@@ -21,6 +21,8 @@ mod quadro;
 mod segurador;
 #[cfg(windows)]
 mod sistema;
+#[cfg(windows)]
+mod tela;
 
 #[cfg(not(windows))]
 fn main() -> ExitCode {

@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Barrier;
 use std::thread;
@@ -246,7 +246,7 @@ fn ids_nao_repetem() {
     assert_eq!(b.agente("normal").address, "d22");
 }
 
-fn arquivos(pasta: &Path) -> Vec<std::path::PathBuf> {
+fn arquivos(pasta: &Path) -> Vec<PathBuf> {
     fs::read_dir(pasta)
         .unwrap()
         .flat_map(|e| {
@@ -264,7 +264,10 @@ fn arquivos(pasta: &Path) -> Vec<std::path::PathBuf> {
 fn ficha_sem_segredo() {
     let b = BancaMotor::nova();
     let linha = format!("{} abc123", b.linha_do_agente());
-    let f = b.abrir(&linha, &[("SEGREDO", "abc123"), ("AGENTE_FALSO", "normal")]);
+    let f = b.abrir(
+        &linha,
+        &[("SEGREDO", "so-no-ambiente"), ("AGENTE_FALSO", "normal")],
+    );
     // O agente mostra os argumentos: o segredo está mesmo na linha e na tela.
     b.ate_mostrar(&f.address, "abc123");
     b.digitar(&f.address, "abc123 no teclado\r");
@@ -274,15 +277,33 @@ fn ficha_sem_segredo() {
     let conferir = || {
         let todos = arquivos(&b.raiz);
         assert!(todos.iter().any(|a| a.ends_with("d1.json")));
-        for a in todos {
-            let bytes = fs::read(&a).unwrap();
-            assert!(!bytes.windows(6).any(|w| w == b"abc123"), "{a:?}");
-        }
+        let com = |segredo: &str| -> Vec<_> {
+            let tem = |a: &&PathBuf| {
+                let bytes = fs::read(a).unwrap();
+                bytes
+                    .windows(segredo.len())
+                    .any(|w| w == segredo.as_bytes())
+            };
+            let nome = |a: &PathBuf| a.file_name().unwrap().to_str().unwrap().to_owned();
+            todos.iter().filter(tem).map(nome).collect()
+        };
+        assert!(com("so-no-ambiente").is_empty());
+        assert!(com("so-na-linha").is_empty());
+        com("abc123")
     };
-    conferir();
+    assert!(conferir().is_empty(), "nada, enquanto o terminal vive");
     b.pedir(&f.address, json!({"op": "encerrar"}));
     b.ate_terminar(&f);
-    conferir();
+    // O fim da tela, que a pessoa aceitou guardar por um dia, e só ele.
+    assert_eq!(conferir(), ["d1.fim.txt"]);
+
+    // A linha de comando que o programa não mostra não vai nem para lá.
+    let f = b.abrir("cmd.exe /d /q /k rem so-na-linha", &[]);
+    b.ate_mostrar(&f.address, ">");
+    assert_eq!(conferir(), ["d1.fim.txt"]);
+    b.pedir(&f.address, json!({"op": "encerrar"}));
+    b.ate_terminar(&f);
+    assert_eq!(conferir(), ["d1.fim.txt"]);
 }
 
 #[test]

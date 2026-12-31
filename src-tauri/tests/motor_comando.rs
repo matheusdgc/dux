@@ -4,11 +4,11 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::Barrier;
-use std::sync::mpsc::channel;
-use std::thread;
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -660,7 +660,7 @@ fn rotulos_e_segredos() {
         "--label",
         "do=programa",
     ]);
-    let r = resposta(&hc.env("SENHA", "abc123").output().unwrap());
+    let r = resposta(&hc.env("SENHA", "so-no-ambiente").output().unwrap());
     assert_eq!(
         r,
         json!({"address": "d1", "name": "cto", "state": "live", "cwd": b.casa()})
@@ -672,17 +672,68 @@ fn rotulos_e_segredos() {
         v["labels"],
         json!({"herdr.space": "e2", "herdr.project": "C:/loja nova=2", "herdr.session": "S1"})
     );
+    let pasta = b.raiz.join("terminais");
+    let com_segredo = || -> Vec<String> {
+        let arquivos = fs::read_dir(&pasta).unwrap().map(|e| e.unwrap());
+        arquivos
+            .filter(|e| {
+                let bytes = fs::read(e.path()).unwrap();
+                assert!(!bytes.windows(14).any(|w| w == b"so-no-ambiente"));
+                bytes.windows(6).any(|w| w == b"abc123")
+            })
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect()
+    };
+    assert!(com_segredo().is_empty(), "nada, enquanto o terminal vive");
+    let (mut hc, linhas, _) = escutar(&b);
+    ate("a primeira linha", || {
+        b.hc_json(&["label", "cto", &format!("n={:?}", Instant::now())]);
+        linhas.try_recv().ok()
+    });
     b.hc_json(&["kill", "cto"]);
-    for e in fs::read_dir(b.raiz.join("terminais")).unwrap() {
-        let bytes = fs::read(e.unwrap().path()).unwrap();
-        assert!(!bytes.windows(6).any(|w| w == b"abc123"));
+    loop {
+        let evento = linhas.recv_timeout(PRAZO).expect("o fim nos eventos");
+        assert!(!evento.to_string().contains("abc123"));
+        if evento["state"] == "finished" {
+            break;
+        }
     }
+    hc.kill().unwrap();
+    hc.wait().unwrap();
+    // Só o fim da tela, que a pessoa aceitou guardar por um dia. Ficha, lista e erros não.
+    assert_eq!(com_segredo(), ["d1.fim.txt"]);
+    for args in [
+        &["get", "cto"][..],
+        &["ls", "--all"],
+        &["read", "cto", "--lines", "abc123"],
+        &["run", "--bg", "nao-existe.exe", "abc123"],
+    ] {
+        let r = b.hc(args).output().unwrap();
+        let tudo = [r.stdout, r.stderr].concat();
+        assert!(!tudo.is_empty(), "{args:?}");
+        assert!(
+            !String::from_utf8_lossy(&tudo).contains("abc123"),
+            "{args:?}"
+        );
+    }
+    // Um dia depois, `arrumar` o leva; `rm`, na hora.
+    let ficha = pasta.join("d1.json");
+    let mut velha: Value = serde_json::from_slice(&fs::read(&ficha).unwrap()).unwrap();
+    velha["finished_ms"] = json!(velha["finished_ms"].as_u64().unwrap() - 25 * 60 * 60 * 1000);
+    fs::write(&ficha, velha.to_string()).unwrap();
+    b.hc_json(&["arrumar"]);
+    assert!(com_segredo().is_empty());
+    let novo = b.hc_json(&["run", "--bg", &agente, "abc123"]);
+    let novo = novo["address"].as_str().unwrap();
+    b.ate_mostrar(novo, "abc123");
+    b.hc_json(&["kill", novo]);
+    assert_eq!(com_segredo(), [format!("{novo}.fim.txt")]);
+    b.hc_json(&["rm", novo]);
+    assert!(com_segredo().is_empty());
 }
 
-#[test]
-fn eventos() {
-    let b = BancaMotor::nova();
-    let f = mandado(&b, "cto");
+/// `hc events`, e o que ele escreve. Soltar as linhas o encerra.
+fn escutar(b: &BancaMotor) -> (Child, Receiver<Value>, JoinHandle<()>) {
     let mut hc = b.hc(&["events"]).stdout(Stdio::piped()).spawn().unwrap();
     let saida = BufReader::new(hc.stdout.take().unwrap());
     let (mandar, linhas) = channel();
@@ -695,6 +746,14 @@ fn eventos() {
             }
         }
     });
+    (hc, linhas, leitor)
+}
+
+#[test]
+fn eventos() {
+    let b = BancaMotor::nova();
+    let f = mandado(&b, "cto");
+    let (mut hc, linhas, leitor) = escutar(&b);
     // Até ele começar a olhar.
     let mut n = 0;
     ate("a primeira linha", || {
@@ -713,8 +772,12 @@ fn eventos() {
     };
     assert_eq!(ate_dizer("status", "working")["address"], "d1");
     let novo = mandado(&b, "novo");
-    assert_eq!(ate_dizer("name", "novo")["address"], *novo.address);
-    ate_dizer("status", "idle");
+    let nasceu = ate_dizer("name", "novo");
+    assert_eq!(nasceu["address"], *novo.address);
+    // Se ele parou logo, nascer e parar vêm juntos.
+    if nasceu["status"] != "idle" {
+        ate_dizer("status", "idle");
+    }
     b.hc_json(&["kill", "novo"]);
     assert_eq!(ate_dizer("state", "finished")["address"], *novo.address);
     // Sem mudança, silêncio.

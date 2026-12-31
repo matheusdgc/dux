@@ -776,6 +776,52 @@ pub fn terminal_cru() {
     }
 }
 
+/// Para o agente falso: o que o Windows tem na memória do terminal deste processo, fileira por fileira. Cada célula é um
+/// símbolo e a cor; a segunda metade de um símbolo largo vem vazia.
+#[cfg(debug_assertions)]
+#[allow(dead_code)] // Os testes incluem este arquivo sem o agente falso.
+pub fn foto() -> io::Result<Vec<Vec<(String, u16)>>> {
+    let mut conta = CONSOLE_SCREEN_BUFFER_INFO::default();
+    // SAFETY: o valor é o da saída deste processo, e `conta` recebe o resultado.
+    let tela = unsafe {
+        let tela = GetStdHandle(STD_OUTPUT_HANDLE);
+        conferir(GetConsoleScreenBufferInfo(tela, &mut conta))?;
+        tela
+    };
+    let cols = conta.dwSize.X as usize;
+    let fileira = |y| {
+        let (mut letras, mut cores) = (vec![0_u16; cols], vec![0_u16; cols]);
+        let (mut lidas, comeco) = (0, COORD { X: 0, Y: y });
+        // SAFETY: os dois blocos têm uma posição por coluna, e é esse o tamanho dito.
+        unsafe {
+            let n = cols as u32;
+            conferir(ReadConsoleOutputAttribute(
+                tela,
+                cores.as_mut_ptr(),
+                n,
+                comeco,
+                &mut lidas,
+            ))?;
+            conferir(ReadConsoleOutputCharacterW(
+                tela,
+                letras.as_mut_ptr(),
+                n,
+                comeco,
+                &mut lidas,
+            ))?;
+        }
+        let mut letras = letras.into_iter();
+        let celula = |cor: u16| {
+            let segunda = cor & COMMON_LVB_TRAILING_BYTE != 0;
+            let letra = if segunda { None } else { letras.next() };
+            let texto = String::from_utf16_lossy(letra.as_slice());
+            (texto, cor & 0xFF)
+        };
+        Ok(cores.into_iter().map(celula).collect())
+    };
+    (0..conta.dwSize.Y).map(fileira).collect()
+}
+
 /// Para o agente falso: um filho que nasceu no terminal e não começou.
 #[cfg(debug_assertions)]
 #[allow(dead_code)] // Os testes incluem este arquivo sem o agente falso.
