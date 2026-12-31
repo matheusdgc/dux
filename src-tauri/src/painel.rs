@@ -18,13 +18,15 @@ use crate::dados::organizacoes::{Organizacoes, apagar, desfazer, mover, registra
 use crate::dados::pedidos::{
     AProcurar, Caixa, Leituras, Lidas, Pedidos, Saida, ler_respostas, so_do_disco,
 };
-use crate::dados::projetos::{devolver, juntar, lider_dentro, norm, semear, tem_lider, tirar};
+use crate::dados::projetos::{
+    aberto, devolver, juntar, lider_dentro, norm, semear, tem_lider, tirar,
+};
 use crate::dados::{agora, scripts, seguir_limites, seguir_tarefas};
 use crate::hc::conexao::ErroHc;
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
 use crate::hc::terminais::{Novidade, Terminal, vigiar};
 use crate::lider::{self, LiderAberto, Motores, NovoLider};
-use crate::motores::{self, Motor, MotorDux, dito, motor_de};
+use crate::motores::{Motor, MotorDux, dito, motor_de, ninguem_no_herdr};
 use crate::volta::{self, ESPERE, TODOS, Trazendo, Volta};
 
 /// O último valor de cada evento, `null` antes do primeiro.
@@ -145,7 +147,7 @@ impl Painel {
     }
 
     /// A chave dos líderes novos. Só liga com o motor pronto; os terminais abertos ficam onde estão. O erro vai para
-    /// a tela, e também no `dux://motor`.
+    /// a tela, e também no `dux://motor` se o Dux não fala com ele agora: senão, ali o erro é só o da ligação.
     pub async fn ligar_motor(
         &self,
         guarda: &Guarda,
@@ -168,8 +170,10 @@ impl Painel {
             self.motor.ligado.send_replace(ligado);
         }
         let mudar = |c: &mut Contado| {
+            if !c.seguindo {
+                c.erro = fim.clone().err();
+            }
             c.seguindo |= ligado && fim.is_ok();
-            c.erro = fim.clone().err();
         };
         self.mudar_motor(mudar, emitir);
         fim
@@ -261,15 +265,20 @@ impl Painel {
     /// Fala com o motor do Dux enquanto a chave está ligada ou há um agente nele. Fora isso, não abre processo nenhum.
     async fn seguir_motor(&self, guarda: &Guarda, emitir: &impl Fn(&str, &Value)) {
         let mut ligado = self.motor.ligado.subscribe();
+        // Depois de o próprio motor dizer que não há ninguém nele, só a chave o traz de volta: o `hc` do Dux que ainda
+        // roda faria valer uma ficha velha.
+        let mut dispensado = false;
         loop {
-            ligado.borrow_and_update();
-            let em_uso = self.motor.em_uso();
-            self.mudar_motor(|c| c.seguindo = em_uso, emitir);
-            if !em_uso {
+            let chave = *ligado.borrow_and_update();
+            if !chave && (dispensado || !self.motor.em_uso()) {
+                let largar = |c: &mut Contado| (c.seguindo, c.erro) = (false, None);
+                self.mudar_motor(largar, emitir);
                 // O outro lado é do próprio painel: nunca fecha.
                 _ = ligado.changed().await;
                 continue;
             }
+            dispensado = false;
+            self.mudar_motor(|c| c.seguindo = true, emitir);
             let ligacao = match self.motor.pronta().await {
                 Ok(ligacao) => ligacao,
                 Err(e) => {
@@ -294,7 +303,7 @@ impl Painel {
             let nunca = Notify::new();
             tokio::select! {
                 () = vigiar(|ligar| ligacao.nucleo.conectar(ligar), &nunca, ao_mudar) => {}
-                () = self.motor_dispensado(&mut ligado) => {}
+                () = self.motor_dispensado(&mut ligado) => dispensado = true,
             }
             let largar = |c: &mut Contado| (c.de_pe, c.erro) = (false, None);
             self.mudar_motor(largar, emitir);
@@ -304,18 +313,29 @@ impl Painel {
     /// Espera a chave estar desligada e o último agente do motor do Dux terminar.
     async fn motor_dispensado(&self, ligado: &mut watch::Receiver<bool>) {
         let mut lista = self.terminais.subscribe();
+        // Com a ligação de pé, a lista sabe mais que as fichas. Sem ela, a lista é a de antes.
+        let na_lista = || {
+            let contado = self.contado.lock().unwrap();
+            let dux = contado.dux.as_ref().filter(|_| contado.de_pe);
+            dux.map(|l| l.iter().any(aberto))
+        };
         loop {
-            // A ficha muda antes de a lista chegar: sem olhar as duas, a tela ficaria com um agente que já terminou.
-            let na_lista = lista.borrow_and_update().iter().any(|t| {
-                motor_de(&t.address) == Motor::Dux && ["starting", "live"].contains(&&*t.state)
-            });
-            ligado.borrow_and_update();
-            if !na_lista && !self.motor.em_uso() {
-                return;
+            lista.borrow_and_update();
+            if !*ligado.borrow_and_update() {
+                let em_uso = self.motor.em_uso();
+                if em_uso && na_lista() == Some(false) {
+                    // Uma ficha velha, ou a de quem acabou de abrir e a lista ainda não mostra.
+                    sleep(DE_NOVO).await;
+                }
+                if !*ligado.borrow_and_update() && !na_lista().unwrap_or(em_uso) {
+                    return;
+                }
             }
             tokio::select! {
                 _ = ligado.changed() => {}
                 _ = lista.changed() => {}
+                // Ninguém avisa que a ligação caiu, nem que uma ficha mudou.
+                () = sleep(DE_NOVO) => {}
             }
         }
     }
@@ -323,7 +343,7 @@ impl Painel {
     /// Ao abrir e a cada hora, sem segurar mais nada.
     async fn arrumar_o_motor(&self) {
         loop {
-            motores::arrumar(&self.motor.raiz, &self.motor.versao).await;
+            self.motor.arrumar().await;
             sleep(UMA_HORA).await;
         }
     }
@@ -527,6 +547,12 @@ impl Painel {
         volta::retomar(ligacao, trazendo, pode, lista, script, terminal, created_ms).await
     }
 
+    /// Com a chave ligada, um Herdr que não está instalado não faz falta.
+    fn sem_herdr(&self) -> bool {
+        let falta = self.atual().conexao["erro"] == ErroHc::NaoEncontrado.to_string();
+        falta && *self.motor.ligado.borrow() && ninguem_no_herdr(&self.terminais.borrow())
+    }
+
     /// Se dá para abrir um líder, ou trazer um de volta, agora. O erro vai para a tela.
     fn pode_agir(&self) -> Result<(), String> {
         let conexao = self.atual().conexao;
@@ -552,7 +578,10 @@ impl Painel {
         let _vez = self.abrindo.lock().await;
         let conhecidos = guarda.estado().projetos;
         let lista = self.terminais.subscribe();
-        let pode = || self.pode_agir();
+        let pode = || match self.sem_herdr() {
+            true => Ok(()),
+            false => self.pode_agir(),
+        };
         // Antes do motor do Dux: é o motivo do Herdr que a pessoa pode resolver.
         pode()?;
         let ligado = *self.motor.ligado.borrow();
@@ -601,13 +630,14 @@ impl Painel {
     /// O estado de agora, se dá para confiar nele.
     fn sabendo_quem_trabalha(&self) -> Result<EstadoAtual, String> {
         let atual = self.atual();
-        if atual.conexao["ok"] != true || !atual.terminais.is_array() {
+        let (leu_o_herdr, sabe_do_motor) = {
+            let contado = self.contado.lock().unwrap();
+            let do_motor = !contado.seguindo || contado.de_pe && contado.dux.is_some();
+            (contado.herdr.is_some(), do_motor)
+        };
+        if !(atual.conexao["ok"] == true && leu_o_herdr || self.sem_herdr()) {
             return Err(arquivo::SEM_SABER.into());
         }
-        let sabe_do_motor = {
-            let contado = self.contado.lock().unwrap();
-            !contado.seguindo || contado.de_pe && contado.dux.is_some()
-        };
         if !sabe_do_motor {
             return Err(dito(Motor::Dux, arquivo::SEM_SABER.into()));
         }
@@ -850,11 +880,12 @@ pub(crate) mod tests {
     use crate::dados::projetos::acrescentar;
     use crate::dados::teste::{Pasta, gravar, terminal};
     use crate::hc::ligacao::teste::{falso, registro};
-    use crate::motores::teste::motor;
+    use crate::motores::teste::{motor, rodando_em};
     use crate::volta::teste::{chamadas, falso as falso_retomar, mandar};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
-    use std::fs;
+    use std::fs::{self, File};
+    use std::io::Write;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
@@ -882,13 +913,13 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         motor: MotorDux,
         passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
     ) {
-        com_falsos_e(pasta, roteiro, motor, |_, _, _| {}, passos).await;
+        com_falsos_e(pasta, falso(pasta, roteiro), motor, |_, _, _| {}, passos).await;
     }
 
     /// Como o `com_falsos`; `ao_emitir` roda dentro de cada evento.
     async fn com_falsos_e(
         pasta: &Path,
-        roteiro: Value,
+        herdr: Nucleo,
         motor: MotorDux,
         ao_emitir: impl Fn(&Painel, &str, &Value),
         passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
@@ -910,7 +941,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             herdr_retomar: falso_retomar(pasta),
             core: pasta.join("core"),
         };
-        let painel = Painel::novo(falso(pasta, roteiro), motor);
+        let painel = Painel::novo(herdr, motor);
         let guarda = Guarda::abrir(pasta.join("estado.json"));
         let caixa = caixa(pasta);
         assert_eq!(painel.atual(), EstadoAtual::default());
@@ -1026,7 +1057,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         };
         com_falsos_e(
             &pasta,
-            roteiro,
+            falso(&pasta, roteiro),
             motor(&pasta, None),
             ao_emitir,
             async |painel, _, _| {
@@ -1839,9 +1870,9 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             painel.entregar(&caixa, &emitir, a),
             painel.entregar(&caixa, &emitir, b)
         );
-        assert_eq!(receberam(&pasta), ["t2"]);
         let pedido = na_tela(&caixa.para_a_tela(), &id);
-        assert_eq!(estados(&pedido), ["recusado", "enviado"]);
+        assert_eq!(estados(&pedido), ["recusado", "enviado"], "{pedido}");
+        assert_eq!(receberam(&pasta), ["t2"]);
         assert_eq!(vistos.borrow().len(), 3);
         assert_eq!(vistos.borrow()[2], pedido);
     }
@@ -2022,6 +2053,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             limites: json!({"pendentes": []}),
             ..Default::default()
         };
+        painel.contado.lock().unwrap().herdr = Some(vec![]);
         painel
     }
 
@@ -2040,13 +2072,14 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let pasta = Pasta::nova();
         let (login, run) = entregue(&pasta, "login");
         let dirs = [login.clone()];
-        for falta in ["conexao", "terminais", "tarefas", "limites"] {
+        for falta in ["conexao", "herdr", "tarefas", "limites"] {
             let painel = com_tarefas(json!([run]));
             {
                 let mut atual = painel.atual.lock().unwrap();
                 match falta {
                     "conexao" => atual.conexao = json!({"ok": false, "erro": "Caiu."}),
-                    "terminais" => atual.terminais = json!(null),
+                    // A lista que está na tela pode ser só a do motor do Dux.
+                    "herdr" => painel.contado.lock().unwrap().herdr = None,
                     "tarefas" => atual.tarefas = json!({"erro": "sem Python"}),
                     _ => atual.limites = json!({"pendentes": null}),
                 }
@@ -2173,7 +2206,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         fs::create_dir_all(&dux).unwrap();
         for d in fichas {
             let ficha = dux.join(format!("motor/terminais/{d}.json"));
-            gravar(ficha, r#"{"state": "live"}"#);
+            gravar(ficha, r#"{"state": "live", "versao": "0.7.1"}"#);
         }
         roteiro["endereco"] = json!("d");
         motor(&dux, Some(falso(&dux, roteiro)))
@@ -2192,6 +2225,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let pasta = Pasta::nova();
         let dux = pasta.join("dux");
         let motor = no_dux(&pasta, com_vivos(&[vivo("d1")]), &["d1"]);
+        let _rodando = rodando_em(&motor.raiz, "0.7.1");
         let roteiro = com_vivos(&[vivo("t1")]);
         com_motor(&pasta, roteiro, motor, async |painel, _, _| {
             let de_pe = json!({"ligado": false, "erro": null, "lido": true});
@@ -2242,6 +2276,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             };
             qual["segura"] = json!(espera);
             let motor = no_dux(&pasta, dux, &["d1"]);
+            let _rodando = rodando_em(&motor.raiz, "0.7.1");
             com_motor(&pasta, herdr, motor, async |painel, guarda, _| {
                 ate("o que respondeu", || enderecos(painel) == [primeiro]).await;
                 ate("se já leu o motor", || {
@@ -2401,18 +2436,233 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
     /// Ele fica ligado até o último agente terminar, e o que terminou continua na lista.
     #[tokio::test]
     async fn desligada_com_um_agente_ele_continua_na_lista() {
+        for caiu in [false, true] {
+            let pasta = Pasta::nova();
+            let dux = pasta.join("dux");
+            // Cada `hc connect` fica com uma destas aberta enquanto vive.
+            let vigia = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut roteiro = com_vivos(&[vivo("d1")]);
+            roteiro["vigia"] = json!(vigia.local_addr().unwrap().port());
+            let motor = no_dux(&pasta, roteiro, &["d1"]);
+            let rodando = rodando_em(&motor.raiz, "0.7.1");
+            com_motor(&pasta, com_vivos(&[]), motor, async |painel, guarda, _| {
+                ate("o agente", || enderecos(painel) == ["d1"]).await;
+                let (ligacao, _) = vigia.accept().await.unwrap();
+                painel.ligar_motor(guarda, &|_, _| {}, true).await.unwrap();
+                painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
+                assert_eq!(enderecos(painel), ["d1"]);
+                let conexoes = || {
+                    let linhas = registro(&dux);
+                    linhas.iter().filter(|l| *l == "connect").count()
+                };
+                assert_eq!(conexoes(), 1, "mexeu na ligação");
+
+                let antes = if caiu {
+                    // A última lista diz que ele vive, e nada mais vai desmenti-la.
+                    fs::write(dux.join("parado"), "x").unwrap();
+                    let erro = || painel.atual().motor["erro"].is_string();
+                    ate("a queda", erro).await;
+                    ["d1", "live"]
+                } else {
+                    // A lista chega antes de o fim estar na ficha.
+                    let mut fim = vivo("d1");
+                    fim["state"] = json!("finished");
+                    painel.chegou(Motor::Dux, vec![terminal(fim)], guarda, &|_, _| {});
+                    ["d1", "finished"]
+                };
+                sleep(Duration::from_millis(300)).await;
+                let mut ficha = File::options()
+                    .write(true)
+                    .truncate(true)
+                    .open(dux.join("motor/terminais/d1.json"))
+                    .unwrap();
+                ficha.write_all(br#"{"state": "finished"}"#).unwrap();
+                let fechou = async {
+                    // O falso cai sem se despedir: pode ser o fim ou um erro.
+                    let aberta = |e: std::io::Error| e.kind() == std::io::ErrorKind::WouldBlock;
+                    while ligacao.try_read(&mut [0]).is_err_and(aberta) {
+                        ligacao.readable().await.unwrap();
+                    }
+                };
+                let fechou = timeout(Duration::from_secs(20), fechou).await;
+                assert!(fechou.is_ok(), "a ligação continua aberta");
+                let desligada = json!({"ligado": false, "erro": null, "lido": true});
+                ate("o descanso", || painel.atual().motor == desligada).await;
+                let vezes = conexoes();
+                sleep(DE_NOVO + Duration::from_secs(1)).await;
+                assert_eq!(conexoes(), vezes, "abriu de novo");
+                let atual = painel.atual().terminais;
+                assert_eq!([&atual[0]["address"], &atual[0]["state"]], antes);
+            })
+            .await;
+            drop(rodando);
+        }
+    }
+
+    /// A ficha de quem acabou de abrir vem antes de a lista o mostrar.
+    #[tokio::test]
+    async fn desligada_antes_de_a_lista_mostrar_o_agente_ele_fica() {
         let pasta = Pasta::nova();
-        let motor = no_dux(&pasta, com_vivos(&[vivo("d1")]), &["d1"]);
-        let ficha = pasta.join("dux/motor/terminais/d1.json");
+        let motor = no_dux(&pasta, com_vivos(&[]), &["d1"]);
+        let _rodando = rodando_em(&motor.raiz, "0.7.1");
         com_motor(&pasta, com_vivos(&[]), motor, async |painel, guarda, _| {
-            ate("o agente", || enderecos(painel) == ["d1"]).await;
+            painel.ligar_motor(guarda, &|_, _| {}, true).await.unwrap();
+            ate("a lista", || painel.contado.lock().unwrap().dux.is_some()).await;
+            painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
+            sleep(Duration::from_millis(500)).await;
+            painel.chegou(Motor::Dux, vec![terminal(vivo("d1"))], guarda, &|_, _| {});
+            sleep(DE_NOVO + Duration::from_secs(1)).await;
+            assert!(painel.contado.lock().unwrap().seguindo);
+        })
+        .await;
+    }
+
+    /// O próprio `hc connect` do Dux segura o programa: a ficha velha não pode valer por causa dele.
+    #[tokio::test]
+    async fn uma_ficha_velha_nao_prende_a_ligacao() {
+        let pasta = Pasta::nova();
+        let mut caido = vivo("d1");
+        caido["state"] = json!("lost");
+        let motor = no_dux(&pasta, com_vivos(&[caido]), &["d1"]);
+        let _rodando = rodando_em(&motor.raiz, "0.7.1");
+        com_motor(&pasta, com_vivos(&[]), motor, async |painel, guarda, _| {
+            ate("a lista", || enderecos(painel) == ["d1"]).await;
             painel.ligar_motor(guarda, &|_, _| {}, true).await.unwrap();
             painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
-            fs::write(&ficha, r#"{"state": "finished"}"#).unwrap();
-            assert_eq!(enderecos(painel), ["d1"]);
-            let linhas = registro(&pasta.join("dux"));
-            let conexoes = linhas.iter().filter(|l| *l == "connect");
-            assert_eq!(conexoes.count(), 1, "mexeu na ligação");
+            ate("o descanso", || !painel.contado.lock().unwrap().seguindo).await;
+            let antes = registro(&pasta.join("dux")).len();
+            sleep(DE_NOVO + Duration::from_secs(1)).await;
+            assert_eq!(registro(&pasta.join("dux")).len(), antes, "abriu de novo");
+        })
+        .await;
+    }
+
+    /// O PC reiniciou com um agente vivo, e o antivírus tirou o motor.
+    #[tokio::test]
+    async fn uma_ficha_velha_sem_o_motor_nao_trava_o_herdr() {
+        for ficha in [r#"{"state": "live", "versao": "0.7.1"}"#, "{"] {
+            let pasta = Pasta::nova();
+            gravar(pasta.join("motor/terminais/d7.json"), ficha);
+            gravar(
+                pasta.join("core/templates/cto.md"),
+                "---\ncommand: claude\n---\n",
+            );
+            let mut roteiro = com_vivos(&[]);
+            roteiro["run"] = json!({});
+            com_falsos(&pasta, roteiro, async |painel, guarda, _| {
+                ate_sossegar(painel, &pasta).await;
+                let fim = abrir_cto(painel, guarda, &pasta).await;
+                assert_eq!(fim.unwrap().terminal, "novo-0", "{ficha}");
+                assert_eq!(arquivar_estranha(painel).await, FORA_DA_LISTA, "{ficha}");
+            })
+            .await;
+        }
+    }
+
+    const FORA_DA_LISTA: &str = "Esta tarefa não está na lista do Dux.";
+
+    /// Só chega a este motivo quem já sabe que ninguém trabalha.
+    async fn arquivar_estranha(painel: &Painel) -> String {
+        ate("as leituras", || {
+            let atual = painel.atual();
+            atual.tarefas["runs"].is_array() && atual.limites["pendentes"].is_array()
+        })
+        .await;
+        let fim = painel.mover_tarefas(&["C:/r/.herdr/runs/x".into()], true);
+        fim.unwrap_err()
+    }
+
+    /// O CTO da própria pasta do teste.
+    async fn abrir_cto(
+        painel: &Painel,
+        guarda: &Guarda,
+        pasta: &Path,
+    ) -> Result<LiderAberto, String> {
+        let loja = pasta.to_str().unwrap();
+        let mudar = |e: &mut EstadoDux| acrescentar(&mut e.projetos, loja);
+        painel.mudar_projetos(guarda, &|_, _| {}, mudar).unwrap();
+        let pedido = json!({"pasta": loja, "sub": null, "tipo": "cto", "frente": "", "nome": "cto-loja", "mensagem": "Oi"});
+        let pedido = serde_json::from_value(pedido).unwrap();
+        painel
+            .abrir_lider(guarda, &pasta.join("core"), pedido)
+            .await
+    }
+
+    #[tokio::test]
+    async fn sem_o_herdr_instalado_a_chave_ligada_basta() {
+        let pasta = Pasta::nova();
+        gravar(pasta.join("estado.json"), r#"{"motor_dux": true}"#);
+        let mut roteiro = com_vivos(&[]);
+        roteiro["run"] = json!({});
+        let motor = no_dux(&pasta, roteiro, &[]);
+        let herdr = Nucleo::novo("nao-existe-nenhum-hc", vec![]);
+        com_falsos_e(&pasta, herdr, motor, |_, _, _| {}, async |painel, guarda, _| {
+            let falta = ErroHc::NaoEncontrado.to_string();
+            ate("a falta do Herdr", || painel.atual().conexao["erro"] == falta).await;
+            ate("o motor", || painel.atual().terminais.is_array()).await;
+            let sem_modelos = "Os modelos de líder vêm da pasta de dados do Herdr, e ela não existe neste computador. Instale o Dux Herdr.";
+            let abrir = || abrir_cto(painel, guarda, &pasta);
+            assert_eq!(abrir().await.unwrap_err(), sem_modelos);
+            gravar(pasta.join("core/templates/cto.md"), "---\ncommand: claude\n---\n");
+
+            // O arquivo pode ter saído só por um instante, numa atualização: os líderes do Herdr continuam.
+            for state in ["live", "starting"] {
+                let mut do_herdr = vivo("t1");
+                do_herdr["state"] = json!(state);
+                painel.chegou(Motor::Herdr, vec![terminal(do_herdr)], guarda, &|_, _| {});
+                assert_eq!(abrir().await.unwrap_err(), falta, "{state}");
+                assert_eq!(arquivar_estranha(painel).await, arquivo::SEM_SABER, "{state}");
+            }
+            painel.chegou(Motor::Herdr, vec![], guarda, &|_, _| {});
+            assert_eq!(abrir().await.unwrap().terminal, "d0");
+            assert!(abrir().await.unwrap().ja_aberto);
+            assert_eq!(arquivar_estranha(painel).await, FORA_DA_LISTA);
+            // Sem nunca ter ouvido o Herdr também.
+            painel.contado.lock().unwrap().herdr = None;
+            assert_eq!(arquivar_estranha(painel).await, FORA_DA_LISTA);
+
+            painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
+            assert_eq!(abrir().await.unwrap_err(), falta);
+            assert_eq!(arquivar_estranha(painel).await, arquivo::SEM_SABER);
+        })
+        .await;
+    }
+
+    /// Com ele de pé, `erro` só fala da ligação: quem clicou já recebe o motivo.
+    #[tokio::test]
+    async fn um_clique_recusado_nao_parece_queda() {
+        let pasta = Pasta::nova();
+        let dux = pasta.join("dux");
+        gravar(dux.join("casa/bin/hc"), "");
+        let motor = no_dux(&pasta, com_vivos(&[vivo("d1")]), &["d1"]);
+        let _rodando = rodando_em(&motor.raiz, "0.7.1");
+        com_motor(&pasta, com_vivos(&[]), motor, async |painel, guarda, _| {
+            let de_pe = json!({"ligado": false, "erro": null, "lido": true});
+            ate("o motor", || {
+                enderecos(painel) == ["d1"] && painel.atual().motor == de_pe
+            })
+            .await;
+            assert!(painel.ligar_motor(guarda, &|_, _| {}, true).await.is_err());
+            assert_eq!(painel.atual().motor, de_pe);
+
+            // E um clique que dá certo não esconde uma queda.
+            fs::write(dux.join("parado"), "x").unwrap();
+            ate("a queda", || painel.atual().motor["erro"].is_string()).await;
+            painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
+            assert!(painel.atual().motor["erro"].is_string());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn desligar_tira_o_motivo_de_um_motor_que_nao_se_prepara() {
+        let pasta = Pasta::nova();
+        gravar(pasta.join("estado.json"), r#"{"motor_dux": true}"#);
+        com_falsos(&pasta, com_vivos(&[]), async |painel, guarda, _| {
+            ate("o motivo", || painel.atual().motor["erro"].is_string()).await;
+            painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
+            let desligada = json!({"ligado": false, "erro": null, "lido": true});
+            ate("o descanso", || painel.atual().motor == desligada).await;
         })
         .await;
     }

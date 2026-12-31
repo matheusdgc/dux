@@ -132,16 +132,21 @@ pub fn lider_dentro(terminais: &[Terminal], pasta: &str) -> bool {
     lideres_vivos(terminais).any(|dele| dentro(&dele, &chave))
 }
 
+/// Se há alguém nele. O motor do Dux mostra também quem ainda está abrindo.
+pub fn aberto(t: &Terminal) -> bool {
+    ["starting", "live"].contains(&&*t.state)
+}
+
 /// O projeto de cada líder vivo, por `norm`.
 fn lideres_vivos(terminais: &[Terminal]) -> impl Iterator<Item = String> {
-    let lideres = terminais.iter().filter(|t| t.state == "live" && e_lider(t));
+    let lideres = terminais.iter().filter(|t| aberto(t) && e_lider(t));
     lideres.map(|t| norm(projeto_de(t)))
 }
 
 /// Acrescenta os projetos dos terminais vivos. Um que a pessoa tirou da lista só volta com um líder
 /// aberto depois.
 pub fn juntar(estado: &mut EstadoDux, terminais: &[Terminal]) {
-    for t in terminais.iter().filter(|t| t.state == "live") {
+    for t in terminais.iter().filter(|t| aberto(t)) {
         let pasta = projeto_de(t);
         match estado.tirados.get(&norm(pasta)) {
             Some(&tirado) if !e_lider(t) || t.created_ms.is_none_or(|criado| criado <= tirado) => {}
@@ -312,6 +317,16 @@ mod tests {
         )];
         assert!(!tem_lider(&lideres, "C:/projetos"));
         assert!(tem_lider(&lideres, "C:/projetos/loja"));
+    }
+
+    #[test]
+    fn um_lider_que_ainda_esta_abrindo_conta() {
+        let abrindo = json!({"template": "cto", "cwd": "C:/loja", "state": "starting"});
+        let abrindo = [terminal(abrindo)];
+        assert!(tem_lider(&abrindo, "C:/loja") && lider_dentro(&abrindo, "C:/loja"));
+        let mut estado = EstadoDux::default();
+        juntar(&mut estado, &abrindo);
+        assert_eq!(estado.projetos, ["C:/loja"]);
     }
 
     #[test]

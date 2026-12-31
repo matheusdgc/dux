@@ -74,6 +74,9 @@
 
 ## No motor do Dux, ainda em construção
 
+- Mesmo com o motor do Dux ligado, os modelos de líder e os scripts dos times vêm do Dux Herdr. Sem a pasta de dados do Herdr, **Novo líder** diz isso e não abre. Sem os scripts, o Dux também não arquiva tarefas.
+- Se o Herdr sai do computador com um agente dele ainda na última lista que o Dux leu, o Dux não abre líder nem arquiva até o Herdr voltar ou o Dux ser fechado e aberto.
+- Se o computador reiniciar com o motor desligado e um agente ainda aberto nele, esse agente não aparece até você ligar o motor.
 - Com o computador muito ocupado, o fim da resposta de um agente pode chegar depois do aviso de que ele terminou.
 - Em `hc run`, o Git troca o que parece caminho do Linux antes de o programa receber: `/resume` chega como `C:/Program Files/Git/resume`. Acontece também com `rota=/api/login`, `--add-dir=/tmp/x`, `a/b:/c`, `"/x"`, `@/x` e um texto que começa com `(/api/x)`. Uma frase com `/api/login` no meio, um endereço da web e um texto de várias linhas chegam iguais.
 - Um programa aberto por um agente que pede ao Windows para sair do grupo de processos dele (`CREATE_BREAKAWAY_FROM_JOB`) recebe "Acesso negado".

@@ -2,9 +2,10 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -12,7 +13,9 @@ use tokio::sync::{OnceCell, watch};
 use tokio::time::timeout;
 
 use crate::dados::estado::insistir;
+use crate::dados::projetos::aberto;
 use crate::hc::ligacao::{Ligacao, Nucleo};
+use crate::hc::terminais::Terminal;
 use crate::processo::comando;
 
 /// O `hc` é o que os agentes e os scripts chamam. O instalador só traz o outro.
@@ -36,6 +39,13 @@ pub fn motor_de(address: &str) -> Motor {
         Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Motor::Dux,
         _ => Motor::Herdr,
     }
+}
+
+/// Se a última lista conhecida não tem um agente do Herdr. Numa atualização o `hc` dele some por um instante, e os
+/// agentes continuam.
+pub fn ninguem_no_herdr(lista: &[Terminal]) -> bool {
+    let do_herdr = |t: &&Terminal| motor_de(&t.address) == Motor::Herdr;
+    !lista.iter().filter(do_herdr).any(aberto)
 }
 
 /// O motivo como a pessoa o lê: os textos do `hc` falam no Herdr, e o deste terminal pode ser o do Dux.
@@ -76,7 +86,10 @@ fn criar(nova: &Path, pasta: &Path, programa: &[u8]) -> io::Result<()> {
     let tentar = || {
         fs::create_dir_all(nova)?;
         for nome in PROGRAMAS {
-            fs::write(nova.join(nome), programa)?;
+            // No disco de verdade antes de a pasta ter o nome dela: uma queda de energia não pode deixar um vazio ali.
+            let mut arquivo = File::create(nova.join(nome))?;
+            arquivo.write_all(programa)?;
+            arquivo.sync_all()?;
         }
         insistir(|| fs::rename(nova, pasta))
     };
@@ -107,16 +120,23 @@ fn fichas(raiz: &Path) -> Vec<PathBuf> {
     arquivos.filter(e_ficha).collect()
 }
 
-/// Limpa o que os agentes que já terminaram deixaram: as fichas velhas, e as versões que ninguém mais usa. Sem ficha
-/// nenhuma, não abre processo.
-pub async fn arrumar(raiz: &Path, versao: &str) {
-    let mut hc = raiz.join(versao).join("hc.exe");
-    if !hc.exists() {
-        // Com a opção desligada, o Dux novo não prepara a pasta dele só para limpar.
-        let outra = versoes(raiz).into_iter().next();
-        hc = outra.map_or(hc, |v| raiz.join(v).join("hc.exe"));
+/// O `hc` que limpa: o que este Dux preparou. Com a chave desligada ele não prepara a pasta dele só para isso, e serve
+/// o de qualquer versão que já está lá.
+fn quem_arruma(raiz: &Path, versao: &str, preparado: Option<&Path>) -> PathBuf {
+    let hc = |v: &str| raiz.join(v).join("hc.exe");
+    let desta = preparado.map_or_else(|| hc(versao), Path::to_owned);
+    match versoes(raiz).first() {
+        Some(outra) if !desta.exists() => hc(outra),
+        _ => desta,
     }
-    arrumar_com(raiz, versao, &[hc.as_os_str()]).await;
+}
+
+/// Se um programa desta pasta está rodando: o Windows não deixa ninguém escrever nele.
+fn rodando(pasta: &Path) -> bool {
+    PROGRAMAS.into_iter().any(|p| {
+        let abriu = File::options().write(true).open(pasta.join(p));
+        abriu.is_err_and(|e| e.kind() != io::ErrorKind::NotFound)
+    })
 }
 
 /// `hc` é o programa e o que vem antes do subcomando.
@@ -153,9 +173,7 @@ async fn arrumar_com(raiz: &Path, versao: &str, hc: &[&OsStr]) {
     };
     for v in versoes(raiz) {
         let pasta = raiz.join(&v);
-        // O Windows não deixa escrever num programa que está rodando.
-        let livre = |p: &str| File::options().write(true).open(pasta.join(p)).is_ok();
-        if !atual(&v) && !em_uso.contains(&&*v) && PROGRAMAS.into_iter().all(livre) {
+        if !atual(&v) && !em_uso.contains(&&*v) && !rodando(&pasta) {
             _ = apagar(&pasta);
         }
     }
@@ -193,6 +211,8 @@ pub struct MotorDux {
     /// A pasta da pessoa.
     casa: PathBuf,
     pronto: OnceCell<Ligacao>,
+    /// O `hc` da pasta pronta.
+    preparado: OnceLock<PathBuf>,
     /// Vale até a pasta ficar pronta. Sem o programa ali, tudo o que passa por ela dá erro.
     antes: Ligacao,
     /// Se os líderes novos abrem nele.
@@ -208,6 +228,7 @@ impl MotorDux {
             versao,
             casa,
             pronto: OnceCell::new(),
+            preparado: OnceLock::new(),
             antes: Ligacao::nova(Nucleo::do_motor(hc)),
             ligado: Default::default(),
         }
@@ -225,6 +246,7 @@ impl MotorDux {
             let preparar = move || preparar(&raiz, &origem, &versao);
             let hc = tauri::async_runtime::spawn_blocking(preparar).await;
             let hc = hc.map_err(|e| e.to_string())??;
+            _ = self.preparado.set(hc.clone());
             Ok(Ligacao::nova(Nucleo::do_motor(hc)))
         };
         self.pronto.get_or_try_init(preparada).await
@@ -239,19 +261,40 @@ impl MotorDux {
         }
     }
 
-    /// Se é preciso falar com ele: ligado, ou com um agente que ficou de antes.
+    /// Se é preciso falar com ele: ligado, ou com um agente que ficou de antes. A ficha de quem caiu com o PC ainda o diz
+    /// vivo, e só vale com um programa da versão dela rodando.
     pub fn em_uso(&self) -> bool {
-        let terminou = |f: &PathBuf| {
-            let ficha: Value = serde_json::from_slice(&fs::read(f).ok()?).ok()?;
-            Some(ficha["state"] == "finished")
+        let viva = |f: &PathBuf| {
+            let ficha = fs::read(f).unwrap_or_default();
+            let ficha: Value = serde_json::from_slice(&ficha).unwrap_or_default();
+            if ficha["state"] == "finished" {
+                return false;
+            }
+            match ficha["versao"].as_str() {
+                Some(versao) => rodando(&self.raiz.join(versao)),
+                // Ilegível: pode ser de qualquer uma.
+                None => {
+                    let pastas = fs::read_dir(&self.raiz).into_iter().flatten().flatten();
+                    pastas.map(|p| p.path()).any(|p| rodando(&p))
+                }
+            }
         };
-        *self.ligado.borrow() || fichas(&self.raiz).iter().any(|f| terminou(f) != Some(true))
+        *self.ligado.borrow() || fichas(&self.raiz).iter().any(viva)
+    }
+
+    /// Limpa o que os agentes que já terminaram deixaram: as fichas velhas, e as versões que ninguém mais usa. Sem ficha
+    /// nenhuma, não abre processo.
+    pub async fn arrumar(&self) {
+        let preparado = self.preparado.get().map(PathBuf::as_path);
+        let hc = quem_arruma(&self.raiz, &self.versao, preparado);
+        arrumar_com(&self.raiz, &self.versao, &[hc.as_os_str()]).await;
     }
 }
 
 #[cfg(test)]
 pub(crate) mod teste {
     use super::*;
+    use crate::dados::teste::gravar;
 
     /// O motor numa raiz só do teste, com este hc no lugar do dele. Sem nenhum, ele não tem de onde se copiar.
     pub fn motor(pasta: &Path, hc: Option<Nucleo>) -> MotorDux {
@@ -261,12 +304,22 @@ pub(crate) mod teste {
             ..MotorDux::novo(raiz, origem, "0.7.1".into(), pasta.join("casa"))
         }
     }
+
+    /// O programa desta versão rodando, até isto sair de cena: o Windows não deixa ninguém escrever nele.
+    pub fn rodando_em(raiz: &Path, versao: &str) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        let programa = raiz.join(versao).join("dux-motor.exe");
+        gravar(programa.clone(), "x");
+        let mut abrir = File::options();
+        abrir.read(true).share_mode(1).open(programa).unwrap()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
+    use super::teste::{motor, rodando_em};
     use super::*;
     use crate::dados::teste::{Pasta, gravar};
     use crate::hc::ligacao::teste::registro;
@@ -393,15 +446,59 @@ mod tests {
             arrumar_com_falso(&pasta, estranho).await;
             assert_eq!(nomes(&raiz).len(), 4);
         }
-        fs::remove_file(pasta.join("registro")).unwrap();
+        fs::remove_dir_all(pasta.join("registro")).unwrap();
         let recebeu = arrumar_com_falso(&pasta, json!({"terminals": [lider, watch]})).await;
         assert_eq!(recebeu, ["arrumar", "ls"]);
         assert_eq!(nomes(&raiz), ["0.7.1", "0.7.2", "terminais"]);
         // O vigia sozinho não tem o que vigiar.
-        fs::remove_file(pasta.join("registro")).unwrap();
+        fs::remove_dir_all(pasta.join("registro")).unwrap();
         let recebeu = arrumar_com_falso(&pasta, json!({"terminals": [watch]})).await;
         assert_eq!(recebeu, ["arrumar", "ls", "kill d4"]);
         assert_eq!(nomes(&raiz), ["0.7.2", "terminais"]);
+    }
+
+    /// O PC que reiniciou deixa fichas de agentes vivos que não existem mais.
+    #[test]
+    fn uma_ficha_so_conta_com_o_programa_dela_rodando() {
+        for (ficha, conta) in [
+            (r#"{"state": "live", "versao": "0.7.1"}"#, true),
+            (r#"{"state": "starting", "versao": "0.7.1"}"#, true),
+            (r#"{"state": "live", "versao": "0.7.0"}"#, false),
+            (r#"{"state": "finished", "versao": "0.7.1"}"#, false),
+            (r#"{"state": "finished"}"#, false),
+            // Sem saber de qual versão, vale qualquer uma.
+            ("{", true),
+            ("{}", true),
+        ] {
+            let pasta = Pasta::nova();
+            let motor = motor(&pasta, None);
+            gravar(motor.raiz.join("terminais/d1.json"), ficha);
+            assert!(!motor.em_uso(), "sem programa nenhum: {ficha}");
+            versoes(&pasta, &["0.7.0", "0.7.1"]);
+            assert!(!motor.em_uso(), "nada rodando: {ficha}");
+            let rodando = rodando_em(&motor.raiz, "0.7.1");
+            assert_eq!(motor.em_uso(), conta, "{ficha}");
+            drop(rodando);
+            motor.ligado.send_replace(true);
+            assert!(motor.em_uso());
+        }
+    }
+
+    #[test]
+    fn quem_limpa_e_o_hc_preparado() {
+        let pasta = Pasta::nova();
+        let raiz = pasta.join("motor");
+        let hc = |v: &str| raiz.join(v).join("hc.exe");
+        let quem = |preparado: Option<&str>| {
+            let preparado = preparado.map(hc);
+            quem_arruma(&raiz, "0.7.2", preparado.as_deref())
+        };
+        assert_eq!(quem(None), hc("0.7.2"));
+        versoes(&pasta, &["0.7.1"]);
+        assert_eq!(quem(None), hc("0.7.1"), "com a chave desligada");
+        versoes(&pasta, &["0.7.2", "0.7.2-2"]);
+        assert_eq!(quem(None), hc("0.7.2"));
+        assert_eq!(quem(Some("0.7.2-2")), hc("0.7.2-2"));
     }
 
     #[cfg(windows)]

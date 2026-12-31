@@ -2,6 +2,8 @@
 
 use std::process::{Command, Stdio};
 
+pub mod registro;
+
 pub const FALSO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/falso_hc.py");
 
 /// Remove o terminal de teste mesmo quando o teste falha.

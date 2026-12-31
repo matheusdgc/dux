@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use comum::registro::ler_registro;
 use comum::{FALSO, Limpeza};
 use dux_lib::hc::ligacao::Nucleo;
 use dux_lib::hc::sessao::{Alvo, Fim, Motivo, Sessoes};
@@ -97,8 +98,7 @@ impl Banca {
     }
 
     fn registro(&self) -> Vec<String> {
-        let texto = fs::read_to_string(self.pasta.join("registro")).unwrap_or_default();
-        texto.lines().map(str::to_owned).collect()
+        ler_registro(&self.pasta.join("registro"))
     }
 
     /// Os quadros que o hc recebeu fora do canal 0, quando `ultimo` chegar.

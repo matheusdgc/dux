@@ -12,10 +12,11 @@ use tokio::sync::watch;
 use tokio::time::timeout;
 
 use crate::dados::papeis::{LIMITE, Leituras, campo, existe, ler_comeco};
-use crate::dados::projetos::{norm, projeto_de, tipo_do_lider, tipo_pelo_nome};
+use crate::dados::projetos::{aberto, norm, projeto_de, tipo_do_lider, tipo_pelo_nome};
+use crate::hc::conexao::ErroHc;
 use crate::hc::ligacao::{Ligacao, PRAZO};
 use crate::hc::terminais::Terminal;
-use crate::motores::{Motor, dito};
+use crate::motores::{Motor, dito, ninguem_no_herdr};
 
 const LIMITE_TIME: u64 = 64 * 1024;
 /// Quanto o terminal novo tem para chegar à lista, por onde o clique seguinte sabe dele.
@@ -26,6 +27,7 @@ const LIMITE_COMANDO: usize = 30_000;
 const SEM_PASTA: &str = "Não achei esta pasta.";
 const INVALIDO: &str = "Pedido inválido.";
 const COMPRIDA: &str = "A primeira tarefa é comprida demais. Escreva um resumo e mande o resto depois que o líder abrir.";
+const SEM_PASTA_DO_HERDR: &str = "Os modelos de líder vêm da pasta de dados do Herdr, e ela não existe neste computador. Instale o Dux Herdr.";
 const SEM_MODELO: &str = "Falta o modelo de terminal do líder. Atualize o Dux Herdr.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -123,8 +125,12 @@ pub struct Motores<'a> {
 }
 
 impl Motores<'_> {
-    /// Os terminais de agora, dos dois. Sem saber de um deles, dá erro: o líder pode estar lá.
-    async fn terminais(&self) -> Result<Vec<Terminal>, String> {
+    /// Os terminais de agora, dos dois. Sem saber de um deles, dá erro: o líder pode estar lá. Com a chave ligada, um
+    /// Herdr que não está instalado não tem ninguém, a não ser que a última `lista` diga o contrário.
+    async fn terminais(
+        &self,
+        lista: &watch::Receiver<Vec<Terminal>>,
+    ) -> Result<Vec<Terminal>, String> {
         let do_dux = async {
             match self.dux {
                 Some(dux) => dux.nucleo.terminais().await,
@@ -132,7 +138,14 @@ impl Motores<'_> {
             }
         };
         let (herdr, dux) = tokio::join!(self.herdr.nucleo.terminais(), do_dux);
-        let mut todos = herdr.map_err(|e| e.to_string())?;
+        let mut todos = match herdr {
+            Err(ErroHc::NaoEncontrado)
+                if self.novo == Motor::Dux && ninguem_no_herdr(&lista.borrow()) =>
+            {
+                Vec::new()
+            }
+            herdr => herdr.map_err(|e| e.to_string())?,
+        };
         todos.extend(dux.map_err(|e| dito(Motor::Dux, e.to_string()))?);
         Ok(todos)
     }
@@ -203,8 +216,12 @@ pub async fn abrir(
 
     let preparar = {
         let (sub, destino) = (sub.clone(), destino.clone());
+        let core = core.to_owned();
         let modelo = core.join(format!("templates/{tipo}.md"));
         move || {
+            if !core.is_dir() {
+                return Err(SEM_PASTA_DO_HERDR.to_owned());
+            }
             if let Some(sub) = sub {
                 criar(Path::new(&destino))
                     .map_err(|e| format!("Não deu para criar a pasta {sub}: {e}."))?;
@@ -223,7 +240,7 @@ pub async fn abrir(
     let espaco = espaco(motores.herdr, projeto).await;
     // O disco e os espaços demoram: nesse meio-tempo o núcleo pode ter reiniciado, ou o painel do Herdr, aberto o
     // mesmo líder.
-    let agora = motores.terminais().await;
+    let agora = motores.terminais(&lista).await;
     pode()?;
     let agora = agora?;
     if let Some(lider) = ja_aberto(&agora) {
@@ -271,11 +288,6 @@ pub async fn abrir(
 fn simples(nome: &str) -> bool {
     let letra = |b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-');
     !nome.is_empty() && nome.bytes().all(letra)
-}
-
-/// O motor do Dux mostra também o que ainda está abrindo.
-fn aberto(t: &Terminal) -> bool {
-    ["starting", "live"].contains(&&*t.state)
 }
 
 /// Se este é o líder vivo desta frente nesta pasta, como o `leaderTarget` de `painel.ts`: um sem o nome da frente serve
@@ -336,7 +348,7 @@ mod tests {
     use crate::dados::teste::{Pasta, bash, gravar};
     use crate::hc::ligacao::teste::{falso, registro};
     use crate::motores::MotorDux;
-    use crate::motores::teste::motor;
+    use crate::motores::teste::{motor, rodando_em};
     use crate::painel::Painel;
     use crate::painel::tests::{ate, ate_sossegar, com_motor, no_dux};
     use crate::volta::teste::mandar;
@@ -1038,6 +1050,7 @@ mod tests {
                 ligar(&pasta);
             }
             let motor = no_dux(&pasta, roteiro(no_motor), &["d7"]);
+            let _rodando = rodando_em(&motor.raiz, "0.7.1");
             com_loja_e(
                 &pasta,
                 motor,
@@ -1068,6 +1081,7 @@ mod tests {
                 ligar(&pasta);
             }
             let motor = no_dux(&pasta, roteiro(json!([])), &["d7"]);
+            let _rodando = rodando_em(&motor.raiz, "0.7.1");
             fs::write(dux.join("parado"), "x").unwrap();
             com_loja_e(
                 &pasta,

@@ -10,7 +10,8 @@ Uso: python falso_hc.py '<roteiro JSON>' [connect | server status --json | run .
   mudo:       método que fica sem resposta; se for também o `fim_apos`, o processo sai sem responder
   credito:    [canal, total, texto]: quando os CREDIT do canal somam o total, manda o texto nele
   segura:     arquivo que, enquanto existe, segura a resposta ao hello
-  registro:   arquivo que ganha uma linha por comando e por pedido: `connect`, `terminal.keys {...}`
+  registro:   pasta que ganha um arquivo por processo, com uma linha por comando e por pedido, e quando ela foi escrita:
+              `<ns> connect`, `<ns> terminal.keys {...}`. Quem lê é o `comum/registro.rs`
   parado:     arquivo que, se existe, quer dizer core parado: o status sai com 5, um connect aberto cai, e um
               novo o apaga (liga o core, como o de verdade). Com texto nele, o core não liga: o connect sai com 5
   nucleo:     o que o status responde (padrão: um core ligado há uma hora)
@@ -53,8 +54,10 @@ saida = sys.stdout.buffer
 
 def registrar(linha):
     if "registro" in roteiro:
-        with open(roteiro["registro"], "a", encoding="utf-8") as arquivo:
-            arquivo.write(linha + "\n")
+        os.makedirs(roteiro["registro"], exist_ok=True)
+        # Este relógio é o mesmo em todos os processos.
+        with open(os.path.join(roteiro["registro"], str(os.getpid())), "a", encoding="utf-8") as arquivo:
+            arquivo.write(f"{time.perf_counter_ns()} {linha}\n")
 
 
 if sys.argv[2:3] == ["run"]:

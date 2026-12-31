@@ -537,7 +537,6 @@ fn nao_digitou(e: &ErroHc) -> Option<String> {
 
 #[cfg(test)]
 pub(crate) mod teste {
-    use std::fs;
     use std::path::Path;
 
     use serde_json::{Value, json};
@@ -552,10 +551,11 @@ pub(crate) mod teste {
         Nucleo::novo("python", vec![script.into(), roteiro.to_string()])
     }
 
+    include!("../../tests/comum/registro.rs");
+
     /// Os comandos e os pedidos que o falso recebeu.
     pub fn registro(pasta: &Path) -> Vec<String> {
-        let texto = fs::read_to_string(pasta.join("registro")).unwrap_or_default();
-        let linhas: Vec<_> = texto.lines().map(str::to_owned).collect();
+        let linhas = ler_registro(&pasta.join("registro"));
         // Um enter cairia na pergunta seguinte.
         let enter = |l: &String| l.starts_with("terminal.keys") && l.contains("enter");
         assert!(!linhas.iter().any(enter), "{linhas:?}");

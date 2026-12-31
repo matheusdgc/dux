@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 
 use super::fila;
 use super::papeis::com_maiuscula;
-use super::projetos::{dentro, norm};
+use super::projetos::{aberto, dentro, norm};
 use crate::hc::terminais::Terminal;
 
 pub const SEM_SABER: &str = "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.";
@@ -121,7 +121,7 @@ pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
         };
         papeis.iter().find(|(papel, _)| e_dele(papel))
     };
-    let vivos = || s.terminais.iter().filter(|t| t.state == "live");
+    let vivos = || s.terminais.iter().filter(|t| aberto(t));
     for t in vivos() {
         let Some((papel, (rotulo, chamado))) = t.name.as_deref().and_then(papel_de) else {
             continue;
@@ -460,6 +460,11 @@ mod tests {
             let trabalha = com_status(nome, json!({"state": "working"}));
             assert_eq!(trabalha, motivo, "{nome}");
         }
+        let raiz = Pasta::nova();
+        let login = tarefa(&raiz, "login");
+        fs::remove_file(login.join("back.md")).unwrap();
+        let abrindo = [json!({"name": "login-back-claude", "state": "starting"})];
+        assert_eq!(impede_em(&login, &abrindo, json!([])), motivo);
     }
 
     /// Alguns agentes aparecem parados enquanto abrem, e outros param para perguntar e escrevem depois.

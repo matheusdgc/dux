@@ -10,7 +10,7 @@ use dux_lib::comandos::Guarda;
 use dux_lib::dados::pedidos::Caixa;
 use dux_lib::hc::ligacao::Nucleo;
 use dux_lib::lider::NovoLider;
-use dux_lib::motores::{MotorDux, arrumar};
+use dux_lib::motores::MotorDux;
 use dux_lib::painel::{Fontes, Painel};
 use serde_json::{Value, json};
 use tokio::time::sleep;
@@ -90,6 +90,13 @@ async fn do_comeco_ao_fim(pasta: &Path) {
         json!({"respostas": {"events.subscribe": {"result": foto}, "doc.get": {"result": doc}}});
     let falso = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/falso_hc.py");
     let herdr = Nucleo::novo("python", vec![falso.into(), roteiro.to_string()]);
+    // O de um Dux que ainda não preparou a pasta dele.
+    let mais_novo = MotorDux::novo(
+        raiz.clone(),
+        origem.clone(),
+        "0.7.2".into(),
+        pasta.join("casa"),
+    );
     let motor = MotorDux::novo(raiz.clone(), origem, "0.7.1".into(), pasta.join("casa"));
     let painel = Painel::novo(herdr, motor);
     let guarda = Guarda::abrir(pasta.join("estado.json"));
@@ -142,7 +149,7 @@ async fn do_comeco_ao_fim(pasta: &Path) {
             fs::copy(raiz.join("0.7.1/hc.exe"), raiz.join("0.7.0").join(nome)).unwrap();
         }
         ate("a limpeza da que ninguém usa", async || {
-            arrumar(&raiz, "0.7.2").await;
+            mais_novo.arrumar().await;
             versoes(&raiz) == ["0.7.1"]
         })
         .await;
@@ -163,7 +170,7 @@ async fn do_comeco_ao_fim(pasta: &Path) {
     drop(painel);
     // Com a ligação do Dux fechada e sem agente, a versão velha sai.
     ate("a limpeza", async || {
-        arrumar(&raiz, "0.7.2").await;
+        mais_novo.arrumar().await;
         versoes(&raiz).is_empty()
     })
     .await;
