@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { pendente, terminal } from "../../tests/exemplos";
 import type { Pendente, Terminal } from "../tipos";
-import { esperando, mensagemDe, pedidoDe, perguntasDosPedidos, separarPergunta } from "./espera";
+import { esperando, mensagemDe, mesmoMotivo, nomeDaEscolha, pedidoDe, perguntasDosPedidos, separarPergunta, type UltimaEscolha } from "./espera";
 import { rememberAgents } from "./painel";
 
 afterEach(() => rememberAgents({}));
@@ -284,4 +284,53 @@ test("separarPergunta", () => {
   const { question, options } = separarPergunta(`${"p".repeat(300)} (${"a · ".repeat(60)}b)`);
   expect([question?.length, options?.length]).toEqual([260, 160]);
   expect(question?.endsWith("…")).toBe(true);
+});
+
+describe("as que esperam pelo mesmo motivo da que acabou de ter uma escolha", () => {
+  const escolha = (u: Partial<UltimaEscolha> = {}): UltimaEscolha => ({ terminal: "login-front", modelo: "claude", escolha: "continuar", rotulo: "Continuar no Claude", quando: 1000, ...u });
+  const iguais = (u: UltimaEscolha | null, ...pendentes: Pendente[]) => mesmoMotivo(u, ver([], { pendentes })).map((i) => i.pendente!.terminal);
+  const semModelo = (terminal: string, p: Partial<Pendente> = {}) => pendente({ terminal, tipo: "sem-modelo", modelo: undefined, ...p });
+
+  test("sem uma escolha, nenhuma", () => {
+    expect(iguais(null, pendente({ terminal: "pix-qa" }))).toEqual([]);
+  });
+
+  test("o mesmo modelo, noutro terminal", () => {
+    expect(iguais(escolha(), pendente({ em: 600 }), pendente({ terminal: "pix-qa" }), pendente({ terminal: "vitrine-back", modelo: "codex" }))).toEqual(["pix-qa"]);
+  });
+
+  test("uma que ficou sem modelo só vale com as outras sem modelo, mesmo que digam qual era", () => {
+    const todas = [semModelo("pix-qa"), semModelo("vitrine-back", { modelo: "claude" }), pendente({ terminal: "vitrine-front" })];
+    expect(iguais(escolha({ tipo: "sem-modelo", modelo: undefined, escolha: "usar:codex-dev" }), ...todas)).toEqual(["pix-qa", "vitrine-back"]);
+    expect(iguais(escolha({ escolha: "usar:codex-dev" }), ...todas)).toEqual(["vitrine-front"]);
+  });
+
+  test("uma que já tem escolha não entra", () => {
+    const [item] = ver([], { pendentes: [pendente({ terminal: "pix-qa" })] });
+    expect(mesmoMotivo(escolha(), [item, { ...item, pendente: { ...item.pendente!, escolha: "esperar" } }])).toEqual([item]);
+  });
+
+  test("quem não é uma escolha de modelo não entra", () => {
+    expect(mesmoMotivo(escolha({ modelo: undefined }), ver([front({ status: "blocked", status_msg: "answer: Pode?" })]))).toEqual([]);
+  });
+
+  test("um pedido feito depois da escolha não entra", () => {
+    expect(iguais(escolha({ quando: 700 }), pendente({ terminal: "pix-qa", em: 700 }), pendente({ terminal: "vitrine-back", em: 701 }))).toEqual(["pix-qa"]);
+  });
+
+  test("trocar para o próximo só vale nas que têm um", () => {
+    const todas = [pendente({ terminal: "pix-qa", proximo: "qwen" }), pendente({ terminal: "vitrine-back" })];
+    expect(iguais(escolha({ escolha: "proximo" }), ...todas)).toEqual(["pix-qa"]);
+    expect(iguais(escolha({ escolha: "esperar" }), ...todas)).toEqual(["pix-qa", "vitrine-back"]);
+  });
+});
+
+test("o nome de uma escolha é o do botão dela, com o modelo e a hora de cada tarefa", () => {
+  const agora = new Date(2026, 11, 22, 10).getTime() / 1000;
+  const nome = (e: string, p: Partial<Pendente> = {}) => nomeDaEscolha(pendente(p), e, [{ nome: "qwen", rotulo: "Qwen da loja" }], agora);
+  expect(nome("continuar")).toBe("Continuar no Claude");
+  expect(nome("continuar", { modelo: undefined })).toBe("Continuar");
+  expect(nome("proximo", { proximo: "qwen" })).toBe("Trocar para Qwen da loja");
+  expect(nome("esperar", { volta: agora + 3600 })).toBe("Esperar até 11:00");
+  expect(nome("esperar", { volta: agora - 1 })).toBe("Esperar o limite");
 });

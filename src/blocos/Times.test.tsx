@@ -292,10 +292,14 @@ describe("a última visita", () => {
   });
 
   test("nenhum evento nem relógio marca como visto", async () => {
-    const { chamadas, emitir } = await montar({ runs: [pronta] });
+    const { chamadas, de, emitir } = await montar({ runs: [pronta] });
+    // As de Limites, ao lado, que relê as pausas ao abrir.
+    const releituras = de("tentar_de_novo");
+    expect(releituras.every(({ qual }) => qual === "pausas")).toBe(true);
     for (let i = 0; i < 5; i++) await emitir("tarefas", { runs: [pronta] });
     await passar(120_000);
-    expect([...new Set(chamadas.map(([c]) => c))].filter((c) => !c.startsWith("plugin:event|")).sort()).toEqual(["equipes", "estado_atual", "procurar_atualizacao"]);
+    expect([...new Set(chamadas.map(([c]) => c))].filter((c) => !c.startsWith("plugin:event|")).sort()).toEqual(["equipes", "estado_atual", "procurar_atualizacao", "tentar_de_novo"]);
+    expect(de("tentar_de_novo")).toEqual(releituras);
   });
 });
 
@@ -985,7 +989,7 @@ describe("quando falta dado", () => {
     await clicar(VISTO);
     expect(de("marcar_visto")).toEqual([{ ate: SEG, emAndamento: [falhou.dir] }]);
     await clicar(/^Tentar de novo/);
-    expect(de("tentar_de_novo")).toEqual([{ qual: "tarefas" }]);
+    expect(de("tentar_de_novo").filter(({ qual }) => qual !== "pausas")).toEqual([{ qual: "tarefas" }]);
     await emitir("tarefas", { runs: [falhou] });
     expect(bloco().queryByRole("alert")).toBeNull();
     expect(texto()).not.toContain("da última leitura");

@@ -478,3 +478,88 @@ describe("as organizações", () => {
     expect(novos()).toEqual([["massa", false]]);
   });
 });
+
+describe("as pausas dos modelos", () => {
+  const PAUSA = { on: true, "5 horas": 80, semana: 80 };
+  const usos = [{ nome: "claude", rotulo: "Claude", pausa: PAUSA }, { nome: "modelo-a", pausa: null }];
+  const lidos = (pausa: object = {}, resto: object = {}) => ({ uso: usos, pendentes: [], pausas: { claude: { ...PAUSA, ...pausa } }, pausas_em: AGORA - 1, erro: null, erro_pausas: null, ...resto });
+  const naTela = () => [dux.limites?.pausas?.claude["5 horas"], (dux.limites?.uso as typeof usos)[0].pausa?.["5 horas"]];
+  const comecar = async (respostas: Record<string, unknown> = {}, limites: object = lidos()) => {
+    const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, limites }, tentar_de_novo: () => null, ...respostas });
+    await montar();
+    return nucleo;
+  };
+
+  test("valem no uso inteiro, também quando chegam depois dele", async () => {
+    const { emitir } = await comecar();
+    await emitir("limites", lidos({ "5 horas": 70 }));
+    expect(naTela()).toEqual([70, 70]);
+    expect((dux.limites?.uso as typeof usos)[1].pausa).toBeNull();
+  });
+
+  test("com as pendências estranhas, continuam na tela", async () => {
+    const { emitir } = await comecar();
+    await emitir("limites", lidos({ "5 horas": 70 }, { pendentes: {} }));
+    expect(naTela()).toEqual([70, 70]);
+    expect(dux.limites?.erro).toContain("não entende");
+    await emitir("limites", { ...semLimites, uso: usos, pendentes: {}, pausas: null });
+    expect(naTela()).toEqual([70, 70]);
+  });
+
+  test("uma que o Dux não entende fica de fora, e as outras valem", async () => {
+    await comecar({}, { ...lidos(), pausas: { claude: PAUSA, codex: { on: "sim" }, novo: null } });
+    expect(Object.keys(dux.limites!.pausas!)).toEqual(["claude"]);
+    expect(dux.erro).toBeNull();
+  });
+
+  test("a mudança gravada aparece na hora, e uma leitura que começou antes não traz a velha de volta, por mais que demore", async () => {
+    const { emitir, de } = await comecar({ mudar_pausa: true });
+    await act(async () => expect(await dux.mudarPausa("claude", "5 horas", 80, 90)).toBe(true));
+    expect(de("mudar_pausa")).toEqual([{ modelo: "claude", campo: "5h", de: 80, para: 90 }]);
+    expect(naTela()).toEqual([90, 90]);
+    await passar(60_000);
+    await emitir("limites", lidos({}, { pausas_em: AGORA - 1 }));
+    await emitir("limites", lidos({ semana: 60 }, { pausas_em: AGORA - 1 }));
+    expect(naTela()).toEqual([90, 90]);
+    expect(dux.limites?.pausas?.claude.semana).toBe(60);
+  });
+
+  test("uma leitura que começou depois da gravação vale na hora, também com o valor de antes", async () => {
+    const { emitir } = await comecar({ mudar_pausa: true });
+    await act(async () => void await dux.mudarPausa("claude", "5 horas", 80, 90));
+    await emitir("limites", lidos({}, { pausas_em: AGORA }));
+    expect(naTela()).toEqual([80, 80]);
+  });
+
+  test("uma que começou antes, com outro valor, já viu a mudança seguinte do Herdr", async () => {
+    const { emitir } = await comecar({ mudar_pausa: true });
+    await act(async () => void await dux.mudarPausa("claude", "5 horas", 80, 90));
+    await emitir("limites", lidos({ "5 horas": 50 }, { pausas_em: AGORA - 1 }));
+    expect(naTela()).toEqual([50, 50]);
+  });
+
+  test.each([["recusa", false], ["não diz se gravou", () => { throw "Não deu para saber se gravou."; }]])("se o Herdr %s a mudança seguinte, vale a leitura", async (_, resposta) => {
+    const { emitir, respostas } = await comecar({ mudar_pausa: true });
+    await act(async () => void await dux.mudarPausa("claude", "5 horas", 80, 90));
+    respostas.mudar_pausa = resposta;
+    await act(async () => void await dux.mudarPausa("claude", "5 horas", 90, 80).catch(() => {}));
+    await emitir("limites", lidos({}, { pausas_em: AGORA - 1 }));
+    expect(naTela()).toEqual([80, 80]);
+  });
+
+  test("o que não gravou não muda a tela", async () => {
+    await comecar({ mudar_pausa: false });
+    await act(async () => expect(await dux.mudarPausa("claude", "semana", 80, 90)).toBe(false));
+    expect(dux.limites?.pausas?.claude.semana).toBe(80);
+  });
+
+  test("o erro só delas não é o dos limites, e ninguém relê por conta própria", async () => {
+    const { emitir, de } = await comecar(), erro_pausas = "O script do Herdr demorou demais e foi parado.";
+    for (let i = 0; i < 2; i++) await emitir("limites", lidos({}, { erro_pausas }));
+    expect([dux.limites?.erro, dux.limites?.erro_pausas]).toEqual([null, erro_pausas]);
+    await emitir("limites", lidos({}, { erro_pausas, pendentes: {} }));
+    expect(dux.limites?.erro).toContain("não entende");
+    expect(dux.limites?.erro_pausas).toBe(erro_pausas);
+    expect(de("tentar_de_novo")).toEqual([]);
+  });
+});

@@ -80,6 +80,15 @@ export function subir(fila: string[], template: string): string[] {
   return i < 1 ? fila : [...fila.slice(0, i - 1), template, fila[i - 1], ...fila.slice(i + 1)];
 }
 
+/** Troca com o de baixo: é ele que sobe. Sem ninguém embaixo, ou sem o modelo na fila, nada muda. */
+export const descer = (fila: string[], template: string): string[] => subir(fila, fila[fila.indexOf(template) + 1]);
+
+/** Sem o `template`. O único fica: o núcleo não aceita uma fila vazia. */
+export function tirar(fila: string[], template: string): string[] {
+  const resto = fila.filter((t) => t !== template);
+  return resto.length && resto.length < fila.length ? resto : fila;
+}
+
 /** O que mandar gravar no lugar de `de`. O núcleo não aceita como novo um modelo removido, e a ordem padrão pode ter um. */
 export const aGravar = (de: string[] | null, fila: string[], conferidos: Conferidos | null): string[] =>
   de ? fila : fila.filter((t) => conferidos?.modelos[t]?.existe !== false);

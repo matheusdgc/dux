@@ -1,6 +1,6 @@
 /** A fila de modelos de um papel, aberta dentro da faixa do time no Mapa. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { aGravar, depoisDaTroca, filaDe, mesmos, noLugar, semRepetir, subir, temMotivo, type ModeloNaFila } from "../regras/modelos";
+import { aGravar, depoisDaTroca, descer, filaDe, mesmos, noLugar, semRepetir, subir, temMotivo, tirar, type ModeloNaFila } from "../regras/modelos";
 import { useDux } from "../estado/useDux";
 import type { useModelos } from "../estado/useModelos";
 import { iguais } from "../estado/usePapeisDosTimes";
@@ -86,13 +86,31 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
     }
     return { feitas, falhas, mudaram, gravada: feitas.find((f) => f.papel.role === papel.role)?.papel.fila };
   }
-  const trocarPor = (nova: string[], deu: Pick<Resultado, "troca" | "frases">) => umaPorVez(async () => {
-    const { feitas, falhas, mudaram, gravada } = await gravar([{ papel, para: aGravar(papel.fila, nova, saber.conferidos) }]);
-    setResultado({ gravada, ...(feitas.length ? deu : { frases: mudaram }), falhas, desfazer: feitas });
+  const seriaGravada = (nova: string[]) => aGravar(papel.fila, nova, saber.conferidos);
+  const trocarPor = (nova: string[], deu: Pick<Resultado, "troca" | "frases"> & Partial<Pick<Resultado, "desfazer">>) => umaPorVez(async () => {
+    const { feitas, falhas, mudaram, gravada } = await gravar([{ papel, para: seriaGravada(nova) }]);
+    setResultado({ gravada, falhas, desfazer: feitas, ...(feitas.length ? deu : { frases: mudaram }) });
   });
   const usarNoLugar = (escolhido: string) => {
     const nova = noLugar(templates, escolhido);
     trocarPor(nova, { troca: { fila: nova, escolhido }, frases: [] });
+  };
+  /** Subir e Descer, só se a ordem gravada muda: a primeira fila de um papel não leva os removidos, e passar por um deles não muda nada. */
+  const mover = ({ template, nome }: ModeloNaFila, botao: "Subir" | "Descer") => {
+    const nova = (botao === "Subir" ? subir : descer)(templates, template), ordem = seriaGravada(nova);
+    return !iguais(ordem, seriaGravada(templates)) && (
+      <Botao nome={botao} de={nome} escreve preso={preso} aoClicar={() => trocarPor(nova, { frases: [`${nome} ${botao === "Subir" ? "subiu" : "desceu"} para ${ordem.indexOf(template) + 1}º.`] })} />
+    );
+  };
+  const botaoTirar = ({ template, nome, tipo }: ModeloNaFila) => {
+    const nova = tirar(templates, template);
+    // O núcleo não aceita de volta um que não existe mais. Num papel sem fila, desfazer só tira a linha dela.
+    const semVolta = papel.fila && tipo === "removido";
+    return nova !== templates && seriaGravada(nova).length > 0 && (
+      <Botao nome="Tirar" de={nome} escreve quieto preso={preso} aoClicar={() => trocarPor(nova, semVolta
+        ? { frases: [`${nome} saiu da fila. Ele não existe mais no Herdr, e por isso não dá para desfazer.`], desfazer: [] }
+        : { frases: [`${nome} saiu da fila.`] })} />
+    );
   };
   const fazerOMesmo = () => umaPorVez(async () => {
     const { escolhido } = troca!;
@@ -133,7 +151,9 @@ export function FilaDoPapel({ papel, daFaixa, saber, preso, umaPorVez, mudar, fe
         {fila.map((m, i) => (
           <Linha key={m.template} modelo={m} posicao={i + 1}>
             {i > 1 && usar(m)}
-            {i > 0 && <Botao nome="Subir" de={m.nome} escreve preso={preso} aoClicar={() => trocarPor(subir(templates, m.template), { frases: [`${m.nome} subiu para ${i}º.`] })} />}
+            {mover(m, "Subir")}
+            {mover(m, "Descer")}
+            {botaoTirar(m)}
           </Linha>
         ))}
       </ol>

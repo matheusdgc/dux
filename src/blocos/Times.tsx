@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 import { useAbrirLider, useTimesDaTela } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
+import { arquivadas, MAXIMO_DE_ARQUIVADAS } from "../regras/arquivo";
 import { desdeQuando, ha } from "../regras/datas";
 import { dicaDaLinha, emAndamento, estadoDoLider, listaDeTimes, modeloDoLider, nomeDaLinha, situacaoDaLinha, type GrupoDaLista, type Linha } from "../regras/lista";
 import { pastaNaTela } from "../regras/organizacoes";
@@ -13,7 +14,8 @@ import { alvoDoTime } from "../regras/projetos";
 import { DEMORANDO } from "../regras/volta";
 import { liderDentro, listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO, UmaLinha } from "./comum";
+import { Arquivadas, noArquivo, useArquivo } from "./Arquivo";
+import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, PERGUNTAS_VOLTAM, SEM_CONEXAO, TrazerLider, ULTIMO_ESTADO, UmaLinha, useAlturaPresa } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Mover, nomeDaPasta, Tirar, useMudarProjetos } from "./MudarProjetos";
@@ -168,12 +170,13 @@ function Grupo({ time, linhas, vistas, terminal, mostrando, aoMostrar, completo,
 /** Uma lista à esquerda e, ao lado, a linha escolhida inteira. O que chega muda a lista, nunca a escolha, a rolagem ou o foco da pessoa. */
 export function Times({ api, containerApi }: IDockviewPanelProps) {
   const {
-    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler, orgs,
+    runs, ausentes, terminais, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler, orgs, pastas,
   } = useDux();
   const [marcando, setMarcando] = useState(false);
   const [naoSalvou, setNaoSalvou] = useState<string>();
   /** Os times com as entregas já vistas abertas, por `chave`. */
   const [mostrando, setMostrando] = useState<Record<string, boolean>>({});
+  const [arquivoAberto, setArquivoAberto] = useState(false);
   /** Onde só cabe um dos dois, é o detalhe que está na tela. */
   const [abriu, setAbriu] = useState(false);
   const separado = useNoArranjo(containerApi, (api) => !!api.getPanel("esperando"));
@@ -201,7 +204,24 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
     if (escolhida === null && primeira !== undefined) escolher(primeira);
   }, [escolhida, primeira, escolher]);
 
+  const guardadas = useMemo(() => {
+    // As de um projeto tirado ainda chegam, como em `times`.
+    const naLista = (pasta: string) => !(norm(pasta) in tirados) || lista?.some((t) => norm(t.pasta) === norm(pasta));
+    return arquivadas((runs ?? []).filter((r) => naLista(r.project || r.folder)), orgs, pastas);
+  }, [runs, orgs, pastas, tirados, lista]);
+  const arquivo = useArquivo(), { foi: moveu } = arquivo, [viu, setViu] = useState(moveu);
+  if (viu !== moveu) {
+    setViu(moveu);
+    // A lista volta antes de o foco ir para o "Desfazer", que fica nela.
+    if (moveu?.comando === "arquivar_tarefa" && moveu.chave === escolhida) setAbriu(false);
+  }
+
+  /** Sem as que já foram, e a lista ainda não mostra. */
+  const ficam = naLista.filter(({ linha: { cartao } }) => !cartao || !arquivo.vai(cartao.runs));
+
   const mudar = useMudarProjetos(), { foi, lugar: desfazer } = mudar;
+  const presa = useRef<HTMLDivElement>(null);
+  useAlturaPresa(presa, "--altura-do-desfazer");
   const coluna = useRef<HTMLDivElement>(null), detalhe = useRef<HTMLElement>(null);
   // Antes do `useFocoQueFica`, que só conhece os times com líder: o foco que saiu com o time vai para o vizinho.
   useLayoutEffect(() => {
@@ -210,8 +230,36 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
     (times[Math.min(foi.lugar, times.length - 1)] ?? desfazer.current!.querySelector("button")).focus();
   }, [foi, desfazer]);
 
-  const foco = useFocoQueFica([...grupos.flatMap(({ time }) => (time.lider ? time.chave : [])), ...(atual?.linha.pedidos ?? []).map((i) => i.chave), "detalhe", ...naLista.map(({ linha }) => linha.chave)]);
+  // As arquivadas antes: o foco de uma tarefa que some não desce para elas. Sem mais nenhuma, ele fica no bloco até a linha da que voltou aparecer.
+  const foco = useFocoQueFica([...(arquivoAberto ? guardadas.map((a) => noArquivo(a.chave)) : []), "arquivadas", ...grupos.flatMap(({ time }) => (time.lider ? time.chave : [])), ...(atual?.linha.pedidos ?? []).map((i) => i.chave), "detalhe", ...naLista.map(({ linha }) => linha.chave)]);
   const { aoClicar, recusa } = useCliqueCerto(foco.ref);
+
+  // Só o foco que ainda está no clique, ou se perdeu com ele: a pessoa já pode estar noutro lugar.
+  const semDono = () => [document.body, foco.ref.current].includes(document.activeElement as HTMLDivElement);
+  useLayoutEffect(() => {
+    if (moveu?.comando !== "arquivar_tarefa") return;
+    if (!moveu.desfaz && (semDono() || [moveu.foco, detalhe.current].includes(document.activeElement))) {
+      // Já está à vista, preso no alto.
+      arquivo.lugar.current!.querySelector("button")?.focus({ preventScroll: true });
+    }
+    if (escolhida === moveu.chave && ficam.length) escolher(ficam[Math.min(moveu.lugar, ficam.length - 1)].linha.chave);
+  }, [moveu]);
+  /** A que voltou para onde estava e já teve o foco, ou não veio na leitura que a traria: mais tarde, seria por outro motivo. */
+  const voltou = useRef<typeof moveu>(undefined);
+  useLayoutEffect(() => {
+    const restaurou = moveu?.comando === "restaurar_tarefa";
+    if (!moveu || !(restaurou || moveu.desfaz) || voltou.current === moveu) return;
+    const chave = restaurou ? moveu.chave : noArquivo(moveu.chave);
+    const linha = [...coluna.current!.querySelectorAll<HTMLElement>("[data-chave]")].find((li) => li.dataset.chave === chave);
+    const fechado = restaurou && !linha && grupos.find(({ vistas }) => vistas.some((v) => v.chave === chave))?.time.chave;
+    // Com ele aberto, isto roda de novo e acha a linha.
+    if (fechado) return setMostrando((m) => ({ ...m, [fechado]: true }));
+    if (linha || arquivo.leu) voltou.current = moveu;
+    if (!linha) return;
+    if (!semDono()) return;
+    linha.focus();
+    if (restaurou && moveu.desfaz) escolher(moveu.chave);
+  });
 
   useOlhada(api, foco.ref, lista && !erro && !erroTarefas && naTela.ate !== null ? JSON.stringify(naTela) : null, contarVisita);
   const porLer = (atual?.linha.cartao?.runs ?? []).filter((r) => r.dir in naoLidas).map((r) => [r.dir, naoLidas[r.dir]]);
@@ -231,6 +279,9 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
     const linhas = [...coluna.current!.querySelectorAll<HTMLElement>(".linha-do-time")];
     ((linhas.find((li) => li.dataset.chave === escolhida) ?? linhas[0])?.querySelector("button") ?? foco.ref.current)?.focus();
   }
+
+  // A recusa do "Arquivar" fica ao lado dele, se a tarefa ainda está aberta; as outras, com o "Desfazer".
+  const naoFoi = atual && arquivo.aviso(atual.linha.chave) ? undefined : arquivo.aviso();
 
   function marcar() {
     setMarcando(true);
@@ -263,7 +314,12 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {mudar.aviso}
           {/* Com o bloco Esperando você aberto, é ele que diz. */}
           {!separado && <SobreOsPedidos emTimes />}
-          {mudar.desfazer}
+          {/* Juntos, para um não ficar atrás do outro no alto. O foco chega aqui no meio de um Enter segurado, que desfaria. */}
+          <div ref={presa} className="desfazer" onKeyDown={(e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); }} data-foi={mudar.temDesfazer || arquivo.temDesfazer || !!naoFoi || undefined}>
+            {mudar.desfazer}
+            {arquivo.frase}
+            {naoFoi}
+          </div>
           {erroTarefas && lista && <p>As tarefas abaixo são da última leitura que deu certo.</p>}
           {conexao?.ok === false && lista && <p>{ULTIMO_ESTADO}</p>}
           {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
@@ -292,8 +348,9 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
               aoTirar={conexao?.ok && g.time.tiravel ? () => mudar.tirar(g.time.pasta) : undefined}
             />
           ))}
+          <Arquivadas lista={guardadas} cortou={(runs ?? []).filter((r) => r.archived).length >= MAXIMO_DE_ARQUIVADAS} aberta={arquivoAberto} aoMostrar={() => setArquivoAberto(!arquivoAberto)} arquivo={arquivo} />
         </div>
-        <Detalhe ref={detalhe} linha={atual?.linha} time={atual?.time} sumiu={escolhida !== null} voltar={voltar} />
+        <Detalhe ref={detalhe} linha={atual?.linha} time={atual?.time} sumiu={escolhida !== null} voltar={voltar} arquivo={arquivo} aoArquivar={(cartao) => arquivo.arquivar(cartao, ficam.indexOf(atual!))} />
       </div>
       <Recusa recusa={recusa} />
     </>

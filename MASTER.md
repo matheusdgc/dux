@@ -98,6 +98,8 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 - **Quem trabalha na tarefa:** uma linha por papel, com modelo e sinal, ligada à tarefa por uma linha fina em `--linha`. Aberta só na tarefa escolhida e nas que andam ou esperam a pessoa; uma entrega já vista não a tem. Leva ao terminal ou, sem ele, escolhe a tarefa.
 - **O clique numa linha:** o segundo de um clique duplo não faz nada, e uma linha que um dado novo acabou de mover só vale meio segundo depois, com o aviso dos botões que gravam. Rolar não conta, e o teclado não espera.
 - **Detalhe:** o nome, de quem é e com quem está; o pedido e os botões que respondem ou, sem pedido, o retorno mais novo com quem o escreveu; o resumo do líder e o plano; uma linha por papel, com ícone, nome, estado, hora e o que voltou, que abre no que foi pedido, no relatório e nas rodadas anteriores; e, embaixo, sempre à vista, o campo para falar com o líder.
+- **Arquivar:** botão quieto no fim do detalhe, depois dos papéis e longe dos que respondem. Preso enquanto alguém trabalha, espera a pessoa ou não dá para saber, com o motivo ao lado; a recusa do núcleo aparece embaixo dele, e sai quando a tarefa sai do lugar ou a pessoa escolhe outra. Não pergunta antes: "vitrine-R02-261230 foi arquivada." fica preso no alto da lista, com "Desfazer". O foco vai para o "Desfazer", a tarefa vizinha fica escolhida e, onde só cabe um dos dois, a lista volta. Desfeito, o foco vai para a linha da tarefa. A frase sai se a tarefa voltar sem o Dux, e um Enter segurado não desfaz. Se uma rodada além das 8 entra no lugar dela, a frase diz: "Uma parte mais antiga dela continua na lista." Ao restaurar, "no arquivo".
+- **Arquivadas:** no fim da lista, separada só por uma linha fina em `--linha`, fechada, e só aparece se houver alguma: "Arquivadas (3)" com "Mostrar". Uma linha por tarefa, com nome, time, dia e "Restaurar". Com 20 lidas, "Só as 20 mais novas aparecem aqui." O foco da que voltou vai para a seguinte, nunca para o botão dela. Se ela volta para as entregas já vistas, elas se abrem. Se o Herdr não a mostra, a frase diz: "O Herdr só mostra as 8 mais novas."
 - O que falta, falhou, foi cortado ou é de uma rodada anterior está sempre escrito.
 - Um líder sem agente mostra "voltando…", "abrindo…" ou "não voltou" no cabeçalho do time, com **Trazer de volta** ao lado do último, também em "Para" na Central, no cartão e junto do campo do detalhe. Na demora, "Os líderes estão demorando a voltar", sem instrução; na falha, "Não deu para trazer os líderes de volta" e "Use “Trazer de volta” em cada time." Os times sem líder ficam no fim da lista, com **Abrir CTO**.
 
@@ -122,6 +124,10 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 - Uma coluna de até 860 px, com uma linha fina entre um pedido e outro, sem cartão.
 - Central: o campo que escreve no alto, com os líderes a marcar em cima. Num pedido, o texto da pessoa em 600, o estado escrito à direita, a resposta e uma linha por tarefa, com o motivo sempre junto do que falhou. "Mostrar tudo" abre. Uma resposta tardia não reabre um concluído: a linha "Concluídos" e o menu dizem que há algo novo. Um pedido não sai do lugar ao ser aberto.
 - Esperando você: a tarefa e o time em 13, a pergunta em 16 e os botões. Os pedidos vêm por tipo (perguntas, permissões, escolhas de modelo, erros) e, em cada tipo, quem espera há mais tempo primeiro. Quem ninguém sabe desde quando espera vai para o fim, sem hora. "Responder no terminal" é um botão comum. De um líder, só o nome do time.
+- **"Fazer o mesmo":** depois de uma escolha de modelo que chegou, se outras tarefas esperam pelo mesmo motivo, o alto da lista diz: "Você escolheu “Trocar para Codex”. Outras 2 tarefas esperam pelo mesmo motivo.", com "Fazer o mesmo nelas…" (comum) e "Agora não" (quieto). Só texto, com uma linha fina embaixo, sem caixa, ícone nem animação, e sem tomar o foco. Em Times, quando Esperando você está fechado, aparece no alto da lista.
+- "Fazer o mesmo nelas…" não grava: abre uma linha por tarefa com o que vai acontecer nela, já que o próximo modelo de cada uma pode ser outro, e o foco vai para essa lista. Só "Confirmar nas 2" grava, uma por vez, porque não há como desfazer. Vale o que a pessoa leu: uma tarefa que chega depois não entra. Só entram as que estão na tela: nada de outra organização nem do que ficou para depois. Duas com o mesmo nome levam o time na frente: "loja (CTO), vitrine, Front".
+- O resultado fica no mesmo lugar e diz o nome de quem não recebeu: "1 tarefa recebeu a mesma escolha. vitrine, Front ficou como estava: o pedido mudou." Sem certeza, "Não dá para saber se vitrine, Front recebeu", nunca como feita. Ele sai com a próxima escolha, e não se perde se o bloco fechar ou mudar durante o envio.
+- Fechada, a oferta acompanha a rolagem, porque a tarefa respondida pode estar longe do alto. Aberta não, nem com menos de 26 em de altura ou 18 em de largura: ela tomaria quase todo o bloco. Com o "Desfazer" de um projeto ou de uma tarefa à vista, ela prende em cima, e ele, logo embaixo; se desfazer foi recusado, só ele prende, porque o motivo pode ser longo. O botão em foco nunca fica atrás dela.
 
 ## Menu
 
@@ -151,6 +157,16 @@ Tudo que se ajusta no Dux: Aparência, Organizações, Projetos e Atualização.
 - Um botão preso diz por quê ao lado dele. "Mover para" com o líder aberto só aparece aqui; em Times ele some.
 - O aviso com "Desfazer" fica preso no alto da seção Projetos enquanto ela rola.
 - Abre com 60% da largura, para a lista das seções caber ao lado.
+
+## Limites
+
+Uma linha por modelo, separada por linha fina: o nome de um lado e o uso do outro, o medidor, o estado e a hora da leitura. Só texto, sem caixa nem cor de fundo.
+
+- **No alto:** "Vale para todas as organizações, neste computador.", em `--t-detalhe` e `--tinta-2`. É ali que a escolha da organização vai entrar, quando cada uma tiver as suas contas.
+- **A pausa:** embaixo do uso, a frase "Pergunta antes de usar: 80% nas 5 h, 80% na semana", só com as janelas que o modelo informa, ou "Não pergunta antes de usar.". "Mudar", quieto, no fim da linha. Um modelo sem pausa no Herdr não tem nem a frase nem o botão.
+- **Os campos:** "Mudar" troca a frase pela caixa de marcar e por um campo de número para cada janela, com o rótulo escrito antes e "%" depois, na mesma coluna. Um modelo aberto por vez. Sem a caixa marcada, os números saem da tela. "Gravar" é o principal, e "Cancelar", quieto. O erro de um número fica ao lado do campo dele.
+- **O que aconteceu:** embaixo da linha do modelo, com "Desfazer" (comum) ao lado e, depois, o que não gravou. A frase e o botão saem se o Herdr mudar o número de novo. Um dado novo não troca o que a pessoa está escrevendo. Se algo não gravou, a frase da pausa que vale volta para cima dos campos.
+- **Só as pausas não foram lidas:** "Não deu para ler as pausas", no alto e só aqui, com "Tentar de novo". Os números de uso continuam certos, e nenhuma outra tela fala disso.
 
 ## Mapa
 
@@ -189,7 +205,9 @@ A fila aberta:
 
 - Uma por vez no Mapa, dentro da faixa, embaixo das etapas e na largura toda, entre duas linhas finas, a `--e2` das etapas. Abre, fecha e muda na hora, sem animação.
 - O alcance ("Vale para todos os times, a partir da próxima tarefa.") vem logo abaixo do título, antes de qualquer botão que grava: numa janela baixa, os dois ficam à vista juntos.
-- Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 40 em na faixa, a situação e os botões descem para baixo do nome.
+- Uma linha por modelo, separadas por `--linha`: posição, nome, situação em `--t-detalhe` e os botões à direita. A lista para em 50 rem vezes `--tamanho`, para o botão não ficar longe do nome. Com menos de 48 em na faixa, a situação e os botões descem para baixo do nome.
+- Na fila, os botões vêm nesta ordem: "Usar no lugar do…", "Subir", "Descer" e "Tirar". "Descer" tem o peso de "Subir", e "Tirar" é quieto. "Subir" e "Descer" só aparecem se mudam a ordem que seria gravada, e o único da fila não se tira.
+- Tirar da fila do papel um modelo que o Herdr já removeu não tem "Desfazer", e a frase diz por quê: "Velho saiu da fila. Ele não existe mais no Herdr, e por isso não dá para desfazer."
 - O resultado ("Claude assume no lugar do Codex.") fica logo embaixo da lista, em `--t-menu` e `--tinta`, com "Desfazer" e, se o escolhido está livre, "Fazer o mesmo em…". Depois vêm "Outros modelos" e, por último, "Quem já está trabalhando ou esperando segue como está." As frases do resultado somem se a fila de que falam muda em outro lugar.
 - Os botões que gravam têm a trava de clique de Central e Times: o segundo de um clique duplo não vale, porque outra linha pode ter tomado o lugar. O teclado segue o foco e não espera.
-- O foco abre no título, segue a linha que mudou de lugar e volta ao botão do papel com "Fechar" ou Esc. O anel de uma linha cabe na folga entre ela e a vizinha.
+- O foco abre no título, segue a linha que mudou de lugar, também a que foi tirada para "Outros modelos", e volta ao botão do papel com "Fechar" ou Esc. O anel de uma linha cabe na folga entre ela e a vizinha.

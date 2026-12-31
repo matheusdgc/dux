@@ -10,6 +10,7 @@ import { estadoTarefa, type SituacaoTarefa } from "../regras/tarefas";
 import { dicaDoRun, nomeDoRun, type CartaoTime, type Time } from "../regras/times";
 import { motivoSemAgente } from "../regras/volta";
 import type { Run } from "../tipos";
+import { Arquivar, type Arquivo } from "./Arquivo";
 import { Amparo, Aviso, Botao, Estado, Novo, SEM_CONEXAO, TrazerLider } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { Pedido } from "./EsperandoVoce";
@@ -95,7 +96,10 @@ function FalarComOLider({ chave, run, time }: { chave: string; run: Run; time: T
   );
 }
 
-function Conteudo({ linha, time }: { linha: Linha; time?: Time }) {
+/** Para guardar a tarefa do detalhe. */
+interface ComArquivo { arquivo: Arquivo; aoArquivar(cartao: CartaoTime): void }
+
+function Conteudo({ linha, time, ...comArquivo }: { linha: Linha; time?: Time } & ComArquivo) {
   const { terminais, adiados, ctx, agora } = useDux();
   const { chave, cartao, pedidos } = linha, ultimo = cartao?.retornos[0];
   const onde = [
@@ -116,6 +120,7 @@ function Conteudo({ linha, time }: { linha: Linha; time?: Time }) {
             <Partes runs={cartao.runs} time={time} />
           </Amparo>
         )}
+        {cartao && <Arquivar cartao={cartao} {...comArquivo} />}
       </div>
       {cartao && time && <FalarComOLider chave={chave} run={cartao.runs[0]} time={time} />}
     </>
@@ -123,10 +128,10 @@ function Conteudo({ linha, time }: { linha: Linha; time?: Time }) {
 }
 
 /** Sem `linha`, a pessoa ainda não escolheu ou a que ela escolheu sumiu. `time` falta em quem não é de nenhum. */
-export const Detalhe = ({ ref, linha, time, sumiu, voltar }: { ref: Ref<HTMLElement>; linha?: Linha; time?: Time; sumiu: boolean; voltar(): void }) => (
+export const Detalhe = ({ ref, linha, time, sumiu, voltar, ...comArquivo }: { ref: Ref<HTMLElement>; linha?: Linha; time?: Time; sumiu: boolean; voltar(): void } & ComArquivo) => (
   <section ref={ref} className="detalhe" data-chave="detalhe" tabIndex={-1} aria-label="Tarefa escolhida">
     <div className="volta"><Botao nome="Voltar para a lista" de="Times" quieto aoClicar={voltar} /></div>
     {/* Pela chave: outra tarefa não herda o "Enviado" nem os papéis abertos desta. */}
-    {linha ? <Conteudo key={linha.chave} linha={linha} time={time} /> : sumiu && <p className="menor">Escolha uma tarefa na lista.</p>}
+    {linha ? <Conteudo key={linha.chave} linha={linha} time={time} {...comArquivo} /> : sumiu && <p className="menor">Escolha uma tarefa na lista.</p>}
   </section>
 );

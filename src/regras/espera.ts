@@ -1,6 +1,7 @@
 /** Quem está esperando a pessoa: as regras `waitingAgents`, `asking` e `splitAsk` do `main.js` do painel. */
 import type { Pendente, Run, Terminal } from "../tipos";
 import { codigosDe, semCodigo } from "./codigo";
+import { proxima } from "./datas";
 import { rotuloDoModelo } from "./limites";
 import { fimDaTela, isCto, isSide, knownRoles, leaderKind, norm, onDialog, roleName, slug } from "./painel";
 
@@ -114,6 +115,32 @@ export function motivoDoPendente(p: Pendente, uso: unknown): string {
 
 /** Uma tarefa segurada espera a pessoa só até ela escolher; "esperar" espera o limite. */
 export const semEscolha = (p: Pendente) => !p.escolha;
+
+/** O nome do botão de "continuar", "proximo" ou "esperar" nesta tarefa. `agora` em segundos. */
+export function nomeDaEscolha(p: Pendente, escolha: string, uso: unknown, agora: number): string {
+  if (escolha === "continuar") return p.modelo ? `Continuar no ${nomeDoModelo(p.modelo, uso)}` : "Continuar";
+  if (escolha === "proximo") return `Trocar para ${nomeDoModelo(p.proximo, uso)}`;
+  return p.volta && p.volta > agora ? `Esperar até ${proxima(p.volta, agora)}` : "Esperar o limite";
+}
+
+/** A última escolha de modelo que chegou ao Herdr, com o motivo por que a tarefa esperava. */
+export interface UltimaEscolha {
+  terminal: string;
+  tipo?: string;
+  modelo?: string;
+  /** Ver `Pendente`. */
+  escolha: string;
+  /** O nome do botão que a pessoa clicou. */
+  rotulo: string;
+  /** Quando ela clicou, em segundos. */
+  quando: number;
+}
+
+/** As outras que esperam pelo mesmo motivo, pela regra do painel: só as que já esperavam quando a pessoa escolheu. */
+export const mesmoMotivo = (u: UltimaEscolha | null, itens: ItemEspera[]): ItemEspera[] => (!u ? [] : itens.filter(({ pendente: p }) =>
+  p && semEscolha(p) && p.terminal !== u.terminal && p.em <= u.quando
+  && (u.tipo === "sem-modelo" ? p.tipo === "sem-modelo" : p.tipo !== "sem-modelo" && p.modelo === u.modelo)
+  && (u.escolha !== "proximo" || !!p.proximo)));
 
 /** Um texto num inteiro seguro, sempre o mesmo. */
 const numeroDe = (texto: string) => [...texto].reduce((n, c) => (n * 65599 + c.codePointAt(0)!) % 68719476731, 0);

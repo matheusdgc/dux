@@ -7,7 +7,7 @@ type Dados = Record<string, unknown>;
 
 export const conectado = { ok: true, erro: null };
 export const semTarefas = { runs: [] };
-export const semLimites = { uso: {}, pendentes: [], erro: null };
+export const semLimites = { uso: {}, pendentes: [], pausas: {}, pausas_em: 0, erro: null, erro_pausas: null };
 /** O `estado_atual` de um Dux que já leu tudo e não achou nada. */
 export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites, projetos: [], volta: { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null }, organizacoes: soPessoal };
 

@@ -248,7 +248,7 @@
 }
 
 /* Não cabe a linha inteira: a situação e os botões descem para baixo do nome. */
-@container etapa (width < 40em) {
+@container etapa (width < 48em) {
   .fila > :is(ol, ul) {
     grid-template-columns: auto minmax(0, 1fr);
   }

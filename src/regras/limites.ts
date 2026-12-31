@@ -1,5 +1,5 @@
 /** O uso de cada modelo, do `herdr-uso`, em palavras. Qualquer campo pode faltar. */
-import type { UsoModelo } from "../tipos";
+import type { Limites, UsoModelo } from "../tipos";
 import { ha, proxima } from "./datas";
 
 const VELHO_S = 10 * 60;
@@ -65,6 +65,18 @@ function linha(m: UsoModelo, agora: number): LinhaDeUso {
 }
 
 export const modelosDe = (uso: unknown) => (Array.isArray(uso) ? uso as (UsoModelo | null)[] : []).flatMap((m) => m ?? []);
+
+/** O `uso` com a pausa que vale agora: a dele é a de quando o uso foi lido, minutos atrás. */
+export const comPausas = (uso: unknown, pausas: Limites["pausas"]): unknown =>
+  Array.isArray(uso) && pausas ? (uso as (UsoModelo | null)[]).map((m) => (m?.nome && pausas[m.nome] ? { ...m, pausa: { ...pausas[m.nome] } } : m)) : uso;
+
+/** Só com as janelas que o modelo informa; sem nenhuma, com as duas. */
+export function fraseDaPausa({ limites, pausa }: UsoModelo): string {
+  if (!pausa?.on) return "Não pergunta antes de usar.";
+  const duas = [["5 horas", "nas 5 h"], ["semana", "na semana"]];
+  const informadas = duas.filter(([janela]) => limites?.janelas?.some((j) => j?.nome === janela && typeof j.usado === "number"));
+  return `Pergunta antes de usar: ${(informadas.length ? informadas : duas).map(([janela, onde]) => `${pausa[janela]}% ${onde}`).join(", ")}`;
+}
 
 /** `agora` em segundos. */
 export const linhasDeUso = (uso: unknown, agora: number): LinhaDeUso[] => modelosDe(uso).map((m) => linha(m, agora));

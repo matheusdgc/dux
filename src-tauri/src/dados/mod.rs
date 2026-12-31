@@ -1,11 +1,13 @@
 //! O que a interface mostra além dos terminais: projetos, tarefas dos times e limites dos modelos.
 
+pub mod arquivo;
 pub mod estado;
 pub mod fila;
 pub mod modelos;
 pub mod observador;
 pub mod organizacoes;
 pub mod papeis;
+pub mod pausa;
 pub mod pedidos;
 pub mod projetos;
 pub mod scripts;
@@ -19,13 +21,15 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{MissedTickBehavior, interval, sleep};
 
 use crate::hc::terminais::Terminal;
 use observador::observar;
 use scripts::ErroScript;
 
 const RELER_LIMITES: Duration = Duration::from_secs(5 * 60);
+/// Entre a leitura das tarefas que falhou e a segunda tentativa.
+const UM_INSTANTE: Duration = Duration::from_millis(300);
 
 /// Em segundos, com a fração: o `mtime` das tarefas também a tem.
 pub fn agora() -> f64 {
@@ -92,10 +96,17 @@ pub async fn seguir_tarefas<Fut>(
     };
     let leituras = async {
         loop {
-            let pastas = atuais.borrow().clone();
-            // Antes de rodar: o que for entregue daí em diante pode não estar no resultado.
-            let lido_em = agora();
-            let lido = rodar(pastas).await;
+            let ler = async || {
+                let pastas = atuais.borrow().clone();
+                // Antes de rodar: o que for entregue daí em diante pode não estar no resultado.
+                (agora(), rodar(pastas).await)
+            };
+            let (mut lido_em, mut lido) = ler().await;
+            // O `herdr-runs` quebra se uma pasta muda de lugar no meio da leitura, como ao arquivar.
+            if matches!(lido, Err(ErroScript::Saida { .. })) {
+                sleep(UM_INSTANTE).await;
+                (lido_em, lido) = ler().await;
+            }
             emitir(ou_erro(lido.map(|mut tarefas| {
                 tarefas["lido_em"] = json!(lido_em);
                 tarefas
@@ -129,28 +140,44 @@ impl Lido {
     }
 }
 
-/// Lê o uso e as pendências ao abrir, a cada 5 min e quando o `gatilho` pede; um aviso de `pausas`
-/// relê só as pendências. Cada um chega por si: o uso demora e pode falhar sem segurar o outro.
-pub async fn seguir_limites<Uso, Pendentes>(
-    mut pausas: mpsc::Receiver<()>,
+/// Lê o uso, as pendências e as pausas ao abrir, a cada 5 min e quando o `gatilho` pede; um dos `avisos` de
+/// pendência nova relê tudo menos o uso, e o `reler_pausas`, só as pausas. Cada um chega por si: o uso demora e
+/// pode falhar sem segurar os outros. O erro das pausas vem à parte: sem elas, os limites continuam certos.
+pub async fn seguir_limites<Uso, Pendentes, Pausas>(
+    mut avisos: mpsc::Receiver<()>,
     gatilho: &Notify,
+    reler_pausas: &Notify,
     uso: impl Fn() -> Uso,
     pendentes: impl Fn() -> Pendentes,
+    pausas: impl Fn() -> Pausas,
     emitir: impl Fn(Value),
 ) where
     Uso: Future<Output = Result<Value, ErroScript>>,
     Pendentes: Future<Output = Result<Value, ErroScript>>,
+    Pausas: Future<Output = Result<Value, ErroScript>>,
 {
     let (ler_uso, ler_pendentes) = (Notify::new(), Notify::new());
-    let lidos = Mutex::new([Lido::default(), Lido::default()]);
+    let lidos = Mutex::new([(); 3].map(|()| Lido::default()));
+    // Quando começou a última leitura boa das pausas: antes de uma gravação, ela ainda traz o que havia.
+    let pausas_em = Mutex::new(None);
     let contar = |qual: usize, lido| {
         let mut lidos = lidos.lock().unwrap();
         lidos[qual].guardar(lido);
-        let [uso, pendentes] = &*lidos;
-        let mut erros: Vec<_> = lidos.iter().filter_map(|l| l.erro.as_deref()).collect();
+        let [uso, pendentes, pausas] = &*lidos;
+        let mut erros: Vec<&str> = [uso, pendentes]
+            .into_iter()
+            .filter_map(|l| l.erro.as_deref())
+            .collect();
         erros.dedup();
         let erro = (!erros.is_empty()).then(|| erros.join(" "));
-        emitir(json!({"uso": uso.valor, "pendentes": pendentes.valor, "erro": erro}));
+        emitir(json!({
+            "uso": uso.valor,
+            "pendentes": pendentes.valor,
+            "pausas": pausas.valor,
+            "pausas_em": *pausas_em.lock().unwrap(),
+            "erro": erro,
+            "erro_pausas": pausas.erro,
+        }));
     };
     let pedidos = async {
         // O primeiro toque vem na hora: é a leitura ao abrir.
@@ -158,11 +185,12 @@ pub async fn seguir_limites<Uso, Pendentes>(
         relogio.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
-                Some(()) = pausas.recv() => {}
+                Some(()) = avisos.recv() => {}
                 _ = relogio.tick() => ler_uso.notify_one(),
                 _ = gatilho.notified() => ler_uso.notify_one(),
             }
             ler_pendentes.notify_one();
+            reler_pausas.notify_one();
         }
     };
     let leituras_uso = async {
@@ -177,7 +205,18 @@ pub async fn seguir_limites<Uso, Pendentes>(
             contar(1, pendentes().await);
         }
     };
-    tokio::join!(pedidos, leituras_uso, leituras_pendentes);
+    let leituras_pausas = async {
+        loop {
+            reler_pausas.notified().await;
+            let comecou = agora_ms();
+            let lidas = pausas().await;
+            if lidas.is_ok() {
+                *pausas_em.lock().unwrap() = Some(comecou);
+            }
+            contar(2, lidas);
+        }
+    };
+    tokio::join!(pedidos, leituras_uso, leituras_pendentes, leituras_pausas);
 }
 
 /// A pasta de dados do herdr-core, pela regra do `herdr-uso`: `HERDR_CORE_DIR` ou `herdr-core` na
@@ -286,7 +325,7 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
-    use tokio::time::{Instant, sleep, timeout};
+    use tokio::time::{Instant, timeout};
 
     use super::observador::observar_pasta;
     use super::teste::{Pasta, gravar, terminal};
@@ -364,6 +403,48 @@ mod tests {
         // Uma falha não traz hora: vale a da leitura que está na tela.
         assert!(emitidos[1]["erro"].is_string());
         assert_eq!(emitidos[1].get("lido_em"), None);
+    }
+
+    /// Uma pasta que muda de lugar no meio da leitura derruba o script, e o próprio Dux as muda ao arquivar.
+    #[tokio::test(start_paused = true)]
+    async fn a_falha_do_script_e_relida_antes_de_ir_para_a_tela() {
+        let saida = || ErroScript::Saida {
+            codigo: 1,
+            stderr: "FileNotFoundError".into(),
+        };
+        let casos = [
+            (vec![Some(saida()), None], 2, true),
+            (vec![Some(saida()), Some(saida()), None], 2, false),
+            (vec![Some(ErroScript::Tempo), None], 1, false),
+            (vec![Some(ErroScript::NaoEncontrado), None], 1, false),
+            (vec![Some(ErroScript::NaoAbriu("x".into())), None], 1, false),
+        ];
+        for (respostas, leituras, deu_certo) in casos {
+            let caso = format!("{respostas:?}");
+            let (_pastas, pastas) = watch::channel(vec![]);
+            let (_terminais, terminais) = watch::channel(vec![]);
+            let gatilho = Notify::new();
+            let respostas = RefCell::new(respostas.into_iter());
+            let (comecos, emitidos) = (RefCell::new(vec![]), RefCell::new(vec![]));
+            let rodar = |_| {
+                comecos.borrow_mut().push(agora());
+                std::thread::sleep(Duration::from_millis(5));
+                let erro = respostas.borrow_mut().next().unwrap();
+                async { erro.map_or_else(|| Ok(json!({"runs": []})), Err) }
+            };
+            let emitir = |v| emitidos.borrow_mut().push(v);
+            tokio::select! {
+                _ = seguir_tarefas(pastas, terminais, &gatilho, rodar, emitir) => panic!("parou"),
+                _ = sleep(SEGUNDO * 60) => {}
+            }
+            let (comecos, emitidos) = (comecos.borrow(), emitidos.borrow());
+            assert_eq!((comecos.len(), emitidos.len()), (leituras, 1), "{caso}");
+            assert_eq!(emitidos[0]["runs"].is_array(), deu_certo, "{caso}");
+            if deu_certo {
+                // A hora é a da leitura que valeu.
+                assert!(emitidos[0]["lido_em"].as_f64().unwrap() > comecos[0]);
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -466,9 +547,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn limites_ao_abrir_e_a_cada_5_min() {
         let inicio = Instant::now();
-        let (avisar, pausas) = mpsc::channel(1);
-        let gatilho = Notify::new();
-        let (usos, pendencias) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let (avisar, avisos) = mpsc::channel(1);
+        let (gatilho, reler) = (Notify::new(), Notify::new());
+        let [usos, pendencias, pausas] = [(); 3].map(|()| RefCell::new(Vec::new()));
         let anotar = |onde: &RefCell<Vec<u64>>| {
             onde.borrow_mut().push(inicio.elapsed().as_secs());
             async { Ok(json!([])) }
@@ -481,20 +562,70 @@ mod tests {
             sleep(SEGUNDO * 400).await;
         };
         tokio::select! {
-            _ = seguir_limites(pausas, &gatilho, || anotar(&usos), || anotar(&pendencias), |_| {}) => panic!("parou"),
+            _ = seguir_limites(avisos, &gatilho, &reler, || anotar(&usos), || anotar(&pendencias), || anotar(&pausas), |_| {}) => panic!("parou"),
             _ = passos => {}
         }
         // A mudança nas pausas não adia nem adianta o uso.
         assert_eq!(*usos.borrow(), [0, 300, 310, 600]);
         assert_eq!(*pendencias.borrow(), [0, 100, 300, 310, 600]);
+        assert_eq!(*pausas.borrow(), [0, 100, 300, 310, 600]);
+    }
+
+    /// O `pausas_em` muda a cada vez, e tem um teste só dele.
+    fn sem_hora(mut limites: Value) -> Value {
+        limites.as_object_mut().unwrap().remove("pausas_em");
+        limites
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pausa_chega_sem_reler_o_uso() {
+        let (_avisar, avisos) = mpsc::channel(1);
+        let (gatilho, reler) = (Notify::new(), Notify::new());
+        let lidas = [(); 3].map(|()| Cell::new(0));
+        // Cada leitura dá quantas já foram; a segunda das pausas falha.
+        let ler = |qual: usize| {
+            let n = lidas[qual].get() + 1;
+            lidas[qual].set(n);
+            async move {
+                match (qual, n) {
+                    (2, 2) => Err(ErroScript::Tempo),
+                    _ => Ok(json!({"claude": {"5 horas": n}})),
+                }
+            }
+        };
+        let vistos = RefCell::new(Vec::new());
+        let ver = |v| vistos.borrow_mut().push(sem_hora(v));
+        let passos = async {
+            sleep(SEGUNDO).await;
+            for _ in 0..2 {
+                reler.notify_one();
+                sleep(SEGUNDO).await;
+            }
+        };
+        tokio::select! {
+            _ = seguir_limites(avisos, &gatilho, &reler, || ler(0), || ler(1), || ler(2), ver) => panic!("parou"),
+            _ = passos => {}
+        }
+        assert_eq!([0, 1, 2].map(|qual| lidas[qual].get()), [1, 1, 3]);
+        let com = |pausa: u32, erro: Option<String>| {
+            let [uso, pausas] = [1, pausa].map(|n| json!({"claude": {"5 horas": n}}));
+            json!({"uso": uso, "pendentes": uso, "pausas": pausas, "erro": null, "erro_pausas": erro})
+        };
+        // A falha guarda o último valor, com o erro do lado.
+        let tempo = ErroScript::Tempo.to_string();
+        assert_eq!(
+            vistos.borrow()[2..],
+            [com(1, None), com(1, Some(tempo)), com(3, None)]
+        );
     }
 
     #[tokio::test(start_paused = true)]
     async fn erro_de_um_nao_esconde_o_outro() {
-        let (avisar, pausas) = mpsc::channel(1);
-        let gatilho = Notify::new();
-        let (usos, pendencias) = (Cell::new(0), Cell::new(0));
+        let (avisar, avisos) = mpsc::channel(1);
+        let (gatilho, reler) = (Notify::new(), Notify::new());
+        let (usos, pendencias, lidas) = (Cell::new(0), Cell::new(0), Cell::new(0));
         let vistos = RefCell::new(Vec::new());
+        let ver = |v| vistos.borrow_mut().push(sem_hora(v));
         // Cada leitura dá o próximo da lista.
         let uso = || {
             usos.set(usos.get() + 1);
@@ -519,6 +650,20 @@ mod tests {
                 }
             }
         };
+        // A última falha como o uso, e o erro dela vem à parte.
+        let pausas = || {
+            lidas.set(lidas.get() + 1);
+            let n = lidas.get();
+            async move {
+                // Sempre depois dos pendentes pedidos junto.
+                sleep(SEGUNDO / 2).await;
+                if n == 3 {
+                    Err(ErroScript::Tempo)
+                } else {
+                    Ok(json!({"n": n}))
+                }
+            }
+        };
         let passos = async {
             sleep(SEGUNDO * 2).await;
             avisar.send(()).await.unwrap();
@@ -527,7 +672,7 @@ mod tests {
             sleep(SEGUNDO * 2).await;
         };
         tokio::select! {
-            _ = seguir_limites(pausas, &gatilho, uso, pendentes, |v| vistos.borrow_mut().push(v)) => panic!("parou"),
+            _ = seguir_limites(avisos, &gatilho, &reler, uso, pendentes, pausas, ver) => panic!("parou"),
             _ = passos => {}
         }
         let (tempo, ausente) = (
@@ -535,14 +680,85 @@ mod tests {
             ErroScript::NaoEncontrado.to_string(),
         );
         let esperado = [
-            json!({"uso": null, "pendentes": [1], "erro": null}),
-            json!({"uso": null, "pendentes": [1], "erro": tempo}),
-            json!({"uso": null, "pendentes": [2], "erro": tempo}),
+            json!({"uso": null, "pendentes": [1], "pausas": null, "erro": null, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [1], "pausas": {"n": 1}, "erro": null, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [1], "pausas": {"n": 1}, "erro": tempo, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 1}, "erro": tempo, "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": tempo, "erro_pausas": null}),
             // O que já se sabia continua na tela, com o erro do lado.
-            json!({"uso": null, "pendentes": [2], "erro": format!("{tempo} {ausente}")}),
-            json!({"uso": ["uso"], "pendentes": [2], "erro": ausente}),
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": format!("{tempo} {ausente}"), "erro_pausas": null}),
+            json!({"uso": null, "pendentes": [2], "pausas": {"n": 2}, "erro": format!("{tempo} {ausente}"), "erro_pausas": tempo}),
+            json!({"uso": ["uso"], "pendentes": [2], "pausas": {"n": 2}, "erro": ausente, "erro_pausas": tempo}),
         ];
         assert_eq!(*vistos.borrow(), esperado);
+    }
+
+    /// O mesmo erro no uso e nas pendências, como a falta do Python, é dito uma vez só.
+    #[tokio::test(start_paused = true)]
+    async fn o_mesmo_erro_uma_vez_so() {
+        let (_avisar, avisos) = mpsc::channel(1);
+        let (gatilho, reler) = (Notify::new(), Notify::new());
+        let vistos = RefCell::new(Vec::new());
+        let falha = || async { Err(ErroScript::Tempo) };
+        tokio::select! {
+            _ = seguir_limites(avisos, &gatilho, &reler, falha, falha, falha, |v| vistos.borrow_mut().push(sem_hora(v))) => panic!("parou"),
+            _ = sleep(SEGUNDO) => {}
+        }
+        let tempo = ErroScript::Tempo.to_string();
+        assert_eq!(
+            vistos.borrow()[2],
+            json!({"uso": null, "pendentes": null, "pausas": null, "erro": tempo, "erro_pausas": tempo})
+        );
+    }
+
+    /// A tela só troca o que a pessoa gravou por uma leitura que começou depois: a hora é a do começo, e só a das
+    /// pausas, e só a de uma que deu certo.
+    #[tokio::test(start_paused = true)]
+    async fn as_pausas_dizem_quando_a_leitura_comecou() {
+        let (_avisar, avisos) = mpsc::channel(1);
+        let (gatilho, reler) = (Notify::new(), Notify::new());
+        let comecos = RefCell::new(Vec::new());
+        let vistos = RefCell::new(Vec::new());
+        let vazio = || async { Ok(json!([])) };
+        // O relógio do teste está parado, e a hora é a de verdade.
+        let demorar = || std::thread::sleep(Duration::from_millis(20));
+        let pausas = || {
+            demorar();
+            comecos.borrow_mut().push(agora_ms());
+            let n = comecos.borrow().len();
+            async move {
+                demorar();
+                match n {
+                    2 => Err(ErroScript::Tempo),
+                    _ => Ok(json!({"n": n})),
+                }
+            }
+        };
+        let antes = agora_ms();
+        let passos = async {
+            sleep(SEGUNDO).await;
+            for _ in 0..2 {
+                reler.notify_one();
+                sleep(SEGUNDO).await;
+            }
+        };
+        tokio::select! {
+            _ = seguir_limites(avisos, &gatilho, &reler, vazio, vazio, pausas, |v| vistos.borrow_mut().push(v)) => panic!("parou"),
+            _ = passos => {}
+        }
+        let vistos = vistos.borrow();
+        assert_eq!(vistos[0]["pausas_em"], Value::Null);
+        let em: Vec<u64> = vistos[2..]
+            .iter()
+            .map(|v| v["pausas_em"].as_u64().unwrap())
+            .collect();
+        let comecos = comecos.borrow();
+        assert!(antes <= em[0] && em[0] < comecos[0], "{em:?} {comecos:?}");
+        assert_eq!(em[1], em[0]);
+        assert!(
+            comecos[1] <= em[2] && em[2] < comecos[2],
+            "{em:?} {comecos:?}"
+        );
     }
 
     /// `pendentes` lista os arquivos de `pausas`, ao lado dele; sem argumento, roda `uso`.
@@ -554,6 +770,8 @@ from pathlib import Path
 core = Path(sys.argv[0]).parent
 if sys.argv[1:] == ['pendentes']:
     print(json.dumps(sorted(f.stem for f in (core / 'pausas').glob('*.json'))))
+elif sys.argv[1:] == ['pausas']:
+    print('{{}}')
 else:
     open(core / 'usos', 'a').write('x')
     {uso}"
@@ -570,12 +788,14 @@ else:
     ) {
         let script = herdr_uso_falso(core, uso);
         let (tx, mut vistos) = mpsc::unbounded_channel();
-        let gatilho = Notify::new();
+        let (gatilho, reler) = (Notify::new(), Notify::new());
         let seguir = seguir_limites(
             observar_pasta(core.join("pausas")),
             &gatilho,
+            &reler,
             || scripts::uso_por(&script),
             || scripts::pendentes_por(&script),
+            || scripts::pausas_por(&script),
             |v| tx.send(v).unwrap(),
         );
         tokio::select! {
@@ -639,8 +859,14 @@ else:
         fs::create_dir(core.join("pausas")).unwrap();
         fs::write(core.join("pausas/t1.json"), "{}").unwrap();
         com_falso(&core, "time.sleep(60)", async |vistos| {
-            let v = ate(vistos, FOLGA, |_| true).await;
-            assert_eq!(v, json!({"uso": null, "pendentes": ["t1"], "erro": null}));
+            let v = ate(vistos, FOLGA, |v| {
+                v["pendentes"].is_array() && v["pausas"].is_object()
+            })
+            .await;
+            assert_eq!(
+                sem_hora(v),
+                json!({"uso": null, "pendentes": ["t1"], "pausas": {}, "erro": null, "erro_pausas": null})
+            );
             fs::write(core.join("pausas/t2.json"), "{}").unwrap();
             ate(vistos, FOLGA, |v| v["pendentes"] == json!(["t1", "t2"])).await;
         })

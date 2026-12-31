@@ -14,6 +14,26 @@ Só o segurador, com agente falso, numa pasta temporária. Nada do Dux o usa ain
 
 Não conferido: a ficha dizer "solto" fora de qualquer grupo, porque o lugar onde os testes rodaram já prende tudo num; suspender o PC; outra conta do Windows de verdade.
 
+## Na 0.7.1
+
+Os limites, o arquivo de tarefas, a fila e a escolha repetida, com o app compilado, num núcleo separado, com um `claude` falso, projetos inventados e uma cópia dos scripts do Herdr:
+
+- Os dados gravados pela 0.7.0, abertos na 0.7.1: projetos, organizações, aparência, tirados e arranjo continuaram.
+- Mudar o limite de 5 horas no Dux e o da semana pelo Herdr: os dois ficaram. Com "Mudar" aberto e o mesmo número mudado pelo Herdr, o Dux recusou e mostrou o novo. Com o arquivo das pausas estragado, recusou sem gravar.
+- Quando só as pausas não podem ser lidas, Limites diz, e o uso de cada modelo continua na tela.
+- Arquivar uma tarefa de duas rodadas e desfazer: as duas pastas foram inteiras e voltaram iguais. Arquivar pelo Herdr e restaurar no Dux, e o contrário.
+- Arquivar é recusado, sem mover nada, com um papel trabalhando, com um que parou sem entregar, com um chamado no instante do clique e com um arquivo da tarefa aberto em outro programa. Com outra tarefa de mesmo nome no lugar, restaurar e desfazer são recusados, e as duas ficam intactas.
+- Um relatório aberto num bloco continuou legível depois de arquivar, e "Recarregar" disse que ele não existe mais.
+- Uma pergunta de modelo já respondida que sobrou no disco não impede de arquivar.
+- Com mais de 8 tarefas abertas: a frase diz que a rodada antiga continua na lista, quando ela aparece, e que a restaurada não cabe entre as 8.
+- Arquivar, fechar o Dux e abrir de novo: a tarefa estava em Arquivadas, e voltou inteira.
+- Descer e tirar um modelo da fila: depois de "Desfazer", o arquivo do papel ficou igual ao de antes, byte por byte.
+- Repetir a escolha em três tarefas, com uma respondida pelo Herdr antes de "Confirmar": as outras duas receberam, e a tela disse qual ficou.
+- Copiar a sigla e colar na busca do Dux.
+- A oferta de repetir e dois "Desfazer" juntos, em 1280 e 640 px, com a letra "Muito maior": pelo teclado, nos dois sentidos, nada com foco ficou coberto.
+
+Os testes automáticos do Rust passaram: 342, e mais os 2 que comparam o Dux com uma cópia dos scripts.
+
 ## Na 0.7.0
 
 Com o app compilado, num núcleo separado, com um `claude` falso e projetos inventados:
@@ -126,6 +146,9 @@ Com um líder de verdade (Claude Opus 5.6), num projeto inventado e num Herdr se
 
 ## Não conferido
 
+- Os limites, o arquivo, a fila e a escolha repetida com um leitor de tela de verdade, com agentes de verdade e com uma pasta de rede.
+- Um limite mudado no Dux segurando a tarefa seguinte de um agente de verdade.
+- A oferta de repetir e os "Desfazer" com a escala do Windows acima de 100%.
 - As organizações, as Configurações, a árvore e as siglas com um leitor de tela de verdade.
 - A 0.7.0 com a escala do Windows acima de 100%.
 - O modelo de um líder do Codex ou do Antigravity na 0.7.0.

@@ -364,6 +364,43 @@ p.nao-voltou:empty {
   position: absolute;
 }
 
+/* "Fazer o mesmo", no alto da lista: a frase, o que vai acontecer e os botões. */
+.repetir:has(> p:not(:empty)) {
+  border-bottom: var(--traco) solid var(--linha);
+  display: grid;
+  gap: var(--e1);
+  margin-bottom: var(--e2);
+  padding-bottom: var(--e2);
+}
+
+.repetir > p:empty {
+  position: absolute;
+}
+
+/* Quando a linha quebra, ainda se vê onde começa a próxima tarefa. */
+.repetir li + li {
+  margin-top: calc(var(--e1) / 2);
+}
+
+/* A tarefa respondida pode estar longe do alto: a oferta acompanha a rolagem. Aberta não, porque a lista pode ser mais alta que o bloco; nem com pouco espaço, que ela tomaria quase todo; nem com um "Desfazer" recusado, que já toma o alto. Um "Desfazer" sem recusa prende embaixo dela. */
+@container conteudo (height >= 26em) and (width >= 18em) {
+  .repetir:has(> .botoes):not(:has(> ul, ~ .desfazer [role="alert"])) {
+    background: var(--dv-group-view-background-color);
+    /* Cobre também as folgas dos lados. */
+    box-shadow: calc(-1 * var(--e3)) 0 var(--dv-group-view-background-color), var(--e3) 0 var(--dv-group-view-background-color);
+    margin-top: calc(-1 * var(--e2));
+    padding-top: var(--e2);
+    position: sticky;
+    top: calc(-1 * var(--e2));
+    z-index: 1;
+  }
+
+  /* O que tem o foco não fica atrás dela. */
+  :is(.bloco, .times > .lista):has(> .repetir > .botoes):not(:has(> .repetir > ul, > .desfazer[data-foi])) {
+    scroll-padding-top: calc(var(--altura-da-oferta, 0px) + var(--anel) + var(--anel-fora));
+  }
+}
+
 .recusa {
   background: var(--sobre);
   border-radius: var(--canto-menor);
@@ -447,6 +484,77 @@ p.nao-voltou:empty {
 
 .modelo > :nth-child(n + 3) {
   width: 100%;
+}
+
+.bloco > .menor:has(+ ul > .modelo) {
+  margin-bottom: var(--e1);
+}
+
+/* A frase de um lado e "Mudar" do outro, como o nome e o uso; os campos e o que aconteceu, embaixo. */
+.pausa {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e2);
+  justify-content: space-between;
+}
+
+/* Sem fundo, o que se vê é o texto: ele termina onde termina a linha ou, sem lugar, começa onde ela começa. */
+.pausa > button {
+  margin-inline: calc(-1 * var(--e1));
+}
+
+.pausa > :is(form, .resultado) {
+  width: 100%;
+}
+
+.pausa form p {
+  margin-block: var(--e1);
+}
+
+.pausa label {
+  color: var(--tinta);
+}
+
+/* Os dois campos começam no mesmo lugar. */
+.pausa .outra span:first-child {
+  min-width: 10.5em;
+}
+
+.pausa .numero {
+  white-space: nowrap;
+}
+
+.pausa input[type="number"] {
+  width: calc(4.5rem * var(--tamanho));
+}
+
+.pausa [aria-invalid] {
+  border-color: var(--ruim);
+}
+
+/* Junto do campo de que ele fala. */
+.pausa form .errado {
+  color: var(--ruim);
+  margin-block: 0;
+}
+
+.pausa .resultado {
+  align-items: center;
+  color: var(--tinta);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1) var(--e2);
+  margin-top: var(--e1);
+}
+
+.pausa .resultado > [role="alert"] {
+  width: 100%;
+}
+
+/* Vazia, ela só não abre espaço: uma região que nasce junto com o texto não é lida. */
+.pausa .resultado:has(> :only-child:empty) {
+  position: absolute;
 }
 
 /* Times. O nome e o resumo de um lado, os botões do outro. */

@@ -14,7 +14,7 @@ use tokio::time::timeout;
 use crate::hc::ligacao::Resposta;
 use crate::processo::comando;
 
-const LIMITE: Duration = Duration::from_secs(20);
+pub(super) const LIMITE: Duration = Duration::from_secs(20);
 /// A primeira leitura do dia leva uns 30 s, e parar no meio perde tudo: o cache só é gravado no fim.
 const LIMITE_USO: Duration = Duration::from_secs(120);
 
@@ -108,6 +108,17 @@ pub async fn uso_por(script: &Path) -> Result<Value, ErroScript> {
 /// As tarefas seguradas antes do limite do modelo.
 pub async fn pendentes_por(script: &Path) -> Result<Value, ErroScript> {
     ler_json(script, &["pendentes"], &[], LIMITE).await
+}
+
+/// A pausa de cada modelo que tem uma, já com o padrão no que a pessoa não mudou.
+pub async fn pausas_por(script: &Path) -> Result<Value, ErroScript> {
+    let lidas = ler_json(script, &["pausas"], &[], LIMITE).await?;
+    match lidas.as_object() {
+        Some(modelos) if modelos.values().all(Value::is_object) => Ok(lidas),
+        _ => Err(ErroScript::Json(
+            "as pausas vieram em outro formato.".into(),
+        )),
+    }
 }
 
 /// Quem está datando os relatórios. Uma leitura presa num disco que caiu não solta a vez.
@@ -266,7 +277,7 @@ pub(crate) fn nao_abriu(e: io::Error) -> ErroScript {
 }
 
 /// Roda o script e devolve o que ele escreveu no stdout.
-async fn rodar(
+pub(super) async fn rodar(
     script: &Path,
     args: &[&str],
     variaveis: &[(&str, &str)],
@@ -455,6 +466,20 @@ print(json.dumps(sys.argv[1:], ensure_ascii=False))";
         // Na tela, só a última linha: o resto de um erro do Python é o caminho até ele.
         let texto = erro.to_string();
         assert!(texto.ends_with("(código 1): não deu"), "{texto}");
+    }
+
+    #[tokio::test]
+    async fn pausas_de_cada_modelo() {
+        let pasta = Pasta::nova();
+        let claude = json!({"claude": {"on": true, "5 horas": 80, "semana": 80}});
+        let codigo = format!("import sys; print(r'{claude}' if sys.argv[1:] == ['pausas'] else 1)");
+        let lidas = pausas_por(&falso(&pasta, &codigo)).await.unwrap();
+        assert_eq!(lidas, claude);
+        for torto in ["[]", r#"{"claude": 80}"#, "null"] {
+            let script = falso(&pasta, &format!("print('{torto}')"));
+            let erro = pausas_por(&script).await.unwrap_err();
+            assert!(matches!(erro, ErroScript::Json(_)), "{torto}: {erro:?}");
+        }
     }
 
     #[tokio::test]

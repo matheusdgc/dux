@@ -23,6 +23,7 @@ const FRONT = ["codex-dev", "antigravity-dev", "deepseek-dev", "claude-dev"], UI
 const COM_CLAUDE = ["codex-dev", "claude-dev", "antigravity-dev", "deepseek-dev"];
 const modelo = (name: string, label: string, removed = false) => ({ name, template: `${name}-dev`, label, removed });
 const MODELOS = [modelo("codex", "Codex"), modelo("claude", "Claude"), modelo("antigravity", "Antigravity"), modelo("deepseek", "DeepSeek"), modelo("qwen", "Qwen3 Coder"), modelo("velho", "Velho", true)];
+const REMOVIDO = { existe: false, login: null };
 const uso = (codex = 100) => [usoDe("codex", "Codex", codex, VOLTA), usoDe("claude", "Claude", 20), usoDe("antigravity", "Antigravity", 10), usoDe("deepseek", "DeepSeek"), usoDe("qwen", "Qwen3 Coder")];
 
 interface Inicio {
@@ -94,10 +95,10 @@ describe("a fila aberta", () => {
     await montar();
     await abrir();
     expect(listas()).toEqual([[
-      "1º Codex sem cota, volta sex 25/12 às 11:17",
-      "2º Antigravity assume agora Subir",
-      "3º DeepSeek Usar no lugar do Codex Subir",
-      "4º Claude Usar no lugar do Codex Subir",
+      "1º Codex sem cota, volta sex 25/12 às 11:17 Descer Tirar",
+      "2º Antigravity assume agora Subir Descer Tirar",
+      "3º DeepSeek Usar no lugar do Codex Subir Descer Tirar",
+      "4º Claude Usar no lugar do Codex Subir Tirar",
     ], ["Qwen3 Coder Usar no lugar do Codex Acrescentar"]]);
     expect(fila().getByRole("heading", { name: "Outros modelos" })).toBeTruthy();
     expect(fila().getByText("Vale para todos os times, a partir da próxima tarefa.")).toBeTruthy();
@@ -120,10 +121,10 @@ describe("a fila aberta", () => {
     expect(fila().queryByText(/todos os times/)).toBeNull();
   });
 
-  test("com o 1º livre, só dá para subir e acrescentar", async () => {
+  test("com o 1º livre, só dá para mudar a ordem, tirar e acrescentar", async () => {
     await montar({ usos: uso(10) });
     await abrir();
-    expect(listas()).toEqual([["1º Codex", "2º Antigravity Subir", "3º DeepSeek Subir", "4º Claude Subir"], ["Qwen3 Coder Acrescentar"]]);
+    expect(listas()).toEqual([["1º Codex Descer Tirar", "2º Antigravity Subir Descer Tirar", "3º DeepSeek Subir Descer Tirar", "4º Claude Subir Tirar"], ["Qwen3 Coder Acrescentar"]]);
   });
 
   test("abrir confere os modelos e pede os limites de novo", async () => {
@@ -139,7 +140,7 @@ describe("a fila aberta", () => {
     const { gravadas } = await montar();
     await abrir("PO");
     expect(fila("PO").getByText("Ainda usa a ordem padrão")).toBeTruthy();
-    expect(listas("PO")[0]).toEqual(["1º DeepSeek", "2º Claude Subir", "3º Antigravity Subir"]);
+    expect(listas("PO")[0]).toEqual(["1º DeepSeek Descer Tirar", "2º Claude Subir Descer Tirar", "3º Antigravity Subir Tirar"]);
     await apertar(within(linha("Claude", "PO")).getByRole("button", { name: "Subir: Claude" }));
     expect(gravadas()).toEqual([{ pasta: LOJA, papel: "po", comum: true, de: null, para: ["claude-dev", "deepseek-dev", "antigravity-dev"] }]);
     expect(fila("PO").queryByText("Ainda usa a ordem padrão")).toBeNull();
@@ -173,7 +174,7 @@ describe("depois do clique", () => {
     await abrir();
     await apertar(usar("Claude"));
     expect(gravadas()).toEqual([{ pasta: LOJA, papel: "front", comum: true, de: FRONT, para: COM_CLAUDE }]);
-    expect(listas()[0]).toEqual(["1º Codex sem cota, volta sex 25/12 às 11:17", "2º Claude assume agora Subir", "3º Antigravity Usar no lugar do Codex Subir", "4º DeepSeek Usar no lugar do Codex Subir"]);
+    expect(listas()[0]).toEqual(["1º Codex sem cota, volta sex 25/12 às 11:17 Descer Tirar", "2º Claude assume agora Subir Descer Tirar", "3º Antigravity Usar no lugar do Codex Subir Descer Tirar", "4º DeepSeek Usar no lugar do Codex Subir Tirar"]);
     expect(resultado()).toBe("Claude assume no lugar do Codex. O Codex volta sozinho.");
     expect(document.activeElement).toBe(linha("Claude"));
   });
@@ -201,6 +202,140 @@ describe("depois do clique", () => {
     await clicar(document.activeElement as HTMLElement);
     expect(resultado()).toBe("DeepSeek subiu para 1º.");
     expect(document.activeElement).toBe(linha("DeepSeek"));
+  });
+
+  test("Descer troca com o de baixo, e o foco segue no botão até ele ser o último", async () => {
+    const { gravadas, filas } = await montar({ filas: { front: ["claude-dev", "codex-dev", "deepseek-dev"] } });
+    await abrir();
+    await apertar(botao("Descer: Claude", "Claude"));
+    expect(gravadas()[0]).toMatchObject({ de: ["claude-dev", "codex-dev", "deepseek-dev"], para: ["codex-dev", "claude-dev", "deepseek-dev"] });
+    expect(resultado()).toBe("Claude desceu para 2º.");
+    expect(document.activeElement).toBe(botao("Descer: Claude", "Claude"));
+    await clicar(document.activeElement as HTMLElement);
+    expect(resultado()).toBe("Claude desceu para 3º.");
+    expect(document.activeElement).toBe(linha("Claude"));
+    await clicar(fila().getByRole("button", { name: /^Desfazer/ }));
+    expect(filas.front).toEqual(["codex-dev", "claude-dev", "deepseek-dev"]);
+  });
+
+  test("Tirar leva o modelo, com o foco, para Outros modelos; some com um só; e Desfazer volta a fila inteira", async () => {
+    const { gravadas, filas } = await montar({ filas: { front: ["claude-dev", "codex-dev"] } });
+    await abrir();
+    await apertar(botao("Tirar: Claude", "Claude"));
+    expect(gravadas()).toEqual([{ pasta: LOJA, papel: "front", comum: true, de: ["claude-dev", "codex-dev"], para: ["codex-dev"] }]);
+    expect(resultado()).toBe("Claude saiu da fila.");
+    expect(listas()[0]).toEqual(["1º Codex sem cota, volta sex 25/12 às 11:17"]);
+    expect(linha("Claude").closest("ul")).toBeTruthy();
+    expect(document.activeElement).toBe(linha("Claude"));
+    await clicar(fila().getByRole("button", { name: /^Desfazer/ }));
+    expect(filas.front).toEqual(["claude-dev", "codex-dev"]);
+  });
+
+  test("tirar da fila do papel um que já foi removido do Herdr: sem Desfazer, com o porquê, e o foco vai ao vizinho", async () => {
+    const { gravadas } = await montar({ filas: { front: ["codex-dev", "velho-dev", "claude-dev"] }, confere: { modelos: { "velho-dev": REMOVIDO } } });
+    await abrir();
+    // Uma mudança antes: o Desfazer dela também sai.
+    await apertar(botao("Descer: Codex", "Codex"));
+    expect(soltos()).toContain("Desfazer");
+    await apertar(botao("Tirar: Velho", "Velho"));
+    expect(gravadas()[1]).toMatchObject({ para: ["codex-dev", "claude-dev"] });
+    expect(resultado()).toBe("Velho saiu da fila. Ele não existe mais no Herdr, e por isso não dá para desfazer.");
+    expect(fila().queryByRole("button", { name: /^Desfazer/ })).toBeNull();
+    expect(fila().queryByText("removido")).toBeNull();
+    expect(document.activeElement).toBe(linha("Codex"));
+    // A mudança seguinte volta a ter.
+    await apertar(botao("Tirar: Claude", "Claude"));
+    expect(resultado()).toBe("Claude saiu da fila.");
+    expect(fila().getByRole("button", { name: /^Desfazer/ })).toBeTruthy();
+  });
+
+  test("Tirar um removido com a fila já mudada em outro lugar não diz que ele saiu", async () => {
+    const { filas } = await montar({ filas: { front: ["codex-dev", "velho-dev"] }, confere: { modelos: { "velho-dev": REMOVIDO } } });
+    await abrir();
+    filas.front = ["claude-dev", "velho-dev"];
+    await apertar(botao("Tirar: Velho", "Velho"));
+    expect(resultado()).toBe("A fila de Front mudou enquanto isso. Esta é a de agora.");
+    expect(filas.front).toEqual(["claude-dev", "velho-dev"]);
+  });
+
+  test("num papel sem fila, Tirar um removido tem Desfazer, que volta a não ter fila", async () => {
+    const { filas } = await montar({ confere: { modelos: { "deepseek-dev": REMOVIDO } } });
+    await abrir("PO");
+    await apertar(within(linha("DeepSeek", "PO")).getByRole("button", { name: "Tirar: DeepSeek" }));
+    expect(filas.po).toEqual(["claude-dev", "antigravity-dev"]);
+    expect(resultado("PO")).toBe("DeepSeek saiu da fila.");
+    await clicar(fila("PO").getByRole("button", { name: /^Desfazer/ }));
+    expect(filas.po).toBeNull();
+  });
+
+  test("num papel sem fila, Tirar grava a ordem padrão sem ele, e Desfazer volta a não ter fila", async () => {
+    const { gravadas, filas } = await montar();
+    await abrir("PO");
+    await apertar(within(linha("Claude", "PO")).getByRole("button", { name: "Tirar: Claude" }));
+    expect(gravadas()[0]).toMatchObject({ de: null, para: ["deepseek-dev", "antigravity-dev"] });
+    await clicar(fila("PO").getByRole("button", { name: /^Desfazer/ }));
+    expect(gravadas()[1]).toMatchObject({ de: ["deepseek-dev", "antigravity-dev"], para: null });
+    expect(filas.po).toBeNull();
+  });
+
+  test.each([
+    ["DeepSeek", ["1º DeepSeek removido Tirar", "2º Claude assume agora Descer Tirar", "3º Antigravity Usar no lugar do DeepSeek Subir Tirar"]],
+    ["Claude", ["1º DeepSeek Tirar", "2º Claude removido Tirar", "3º Antigravity Tirar"]],
+    ["Antigravity", ["1º DeepSeek Descer Tirar", "2º Claude Subir Tirar", "3º Antigravity removido Tirar"]],
+  ])("num papel sem fila, com %s removido, Subir e Descer só aparecem se mudam a ordem de quem fica", async (nome, linhas) => {
+    await montar({ confere: { modelos: { [`${nome.toLowerCase()}-dev`]: REMOVIDO } } });
+    await abrir("PO");
+    expect(listas("PO")[0]).toEqual(linhas);
+  });
+
+  test("num papel sem fila, a frase conta o lugar sem os removidos", async () => {
+    const { gravadas } = await montar({ confere: { modelos: { "deepseek-dev": REMOVIDO } } });
+    await abrir("PO");
+    await apertar(within(linha("Antigravity", "PO")).getByRole("button", { name: "Subir: Antigravity" }));
+    expect(gravadas()[0].para).toEqual(["antigravity-dev", "claude-dev"]);
+    expect(resultado("PO")).toBe("Antigravity subiu para 1º.");
+  });
+
+  test("na fila do papel, um removido sobe e desce como os outros", async () => {
+    const { gravadas } = await montar({ filas: { front: ["codex-dev", "velho-dev", "claude-dev"] }, confere: { modelos: { "velho-dev": REMOVIDO } } });
+    await abrir();
+    await apertar(botao("Descer: Velho", "Velho"));
+    expect(gravadas()[0].para).toEqual(["codex-dev", "claude-dev", "velho-dev"]);
+    expect(resultado()).toBe("Velho desceu para 3º.");
+  });
+
+  test("num papel sem fila com um só que o Herdr abriria, esse não se tira", async () => {
+    await montar({ confere: { modelos: { "deepseek-dev": REMOVIDO, "antigravity-dev": REMOVIDO } } });
+    await abrir("PO");
+    expect(within(linha("Claude", "PO")).queryByRole("button", { name: /^Tirar/ })).toBeNull();
+    expect(within(linha("DeepSeek", "PO")).getByRole("button", { name: /^Tirar/ })).toBeTruthy();
+  });
+
+  test("Tirar de novo com a gravação em curso não tira o seguinte", async () => {
+    let gravou!: (x: boolean) => void;
+    const { gravadas, filas } = await montar({ respostas: { mudar_fila: () => new Promise((r) => { gravou = r; }) } });
+    await abrir();
+    await apertar(botao("Tirar: Codex", "Codex"));
+    await clicar(botao("Tirar: Codex", "Codex"));
+    await clicar(botao("Tirar: Antigravity", "Antigravity"));
+    expect(gravadas()).toHaveLength(1);
+    await act(async () => {
+      filas.front = FRONT.slice(1);
+      gravou(true);
+    });
+    // O foco foi com ele: um Enter repetido não cai no seguinte.
+    expect(document.activeElement).toBe(linha("Codex"));
+    expect(gravadas()).toHaveLength(1);
+  });
+
+  test.each(["Descer", "Tirar"])("%s com a fila já mudada em outro lugar: nada é gravado, e a tela mostra a de agora", async (nome) => {
+    const { filas } = await montar();
+    await abrir();
+    filas.front = ["codex-dev", "qwen-dev"];
+    await apertar(botao(`${nome}: Codex`, "Codex"));
+    expect(filas.front).toEqual(["codex-dev", "qwen-dev"]);
+    expect(resultado()).toBe("A fila de Front mudou enquanto isso. Esta é a de agora.");
+    expect(soltos()).toEqual(["Fechar"]);
   });
 
   test("dois cliques seguidos em Subir: o segundo nunca parte da fila velha", async () => {
@@ -244,7 +379,7 @@ describe("depois do clique", () => {
     await apertar(usar("DeepSeek"));
     await passar(1_000);
     const solto = (nome: RegExp) => fila().getByRole("button", { name: nome });
-    for (const b of [usar("Claude"), botao("Subir: Claude", "Claude"), botao("Acrescentar: Qwen3 Coder", "Qwen3 Coder"), solto(/^Desfazer/), solto(/^Fazer o mesmo/)]) await apontar(b, 2);
+    for (const b of [usar("Claude"), botao("Subir: Claude", "Claude"), botao("Descer: Claude", "Claude"), botao("Tirar: Claude", "Claude"), botao("Acrescentar: Qwen3 Coder", "Qwen3 Coder"), solto(/^Desfazer/), solto(/^Fazer o mesmo/)]) await apontar(b, 2);
     expect(gravadas()).toHaveLength(3);
   });
 
@@ -304,6 +439,8 @@ describe("depois do clique", () => {
 
   test.each([
     ["Subir", () => botao("Subir: Claude", "Claude"), "Claude subiu para 3º."],
+    ["Descer", () => botao("Descer: DeepSeek", "DeepSeek"), "DeepSeek desceu para 4º."],
+    ["Tirar", () => botao("Tirar: DeepSeek", "DeepSeek"), "DeepSeek saiu da fila."],
     ["Acrescentar", () => botao("Acrescentar: Qwen3 Coder", "Qwen3 Coder"), "Qwen3 Coder entrou no fim da fila."],
   ])("a frase de %s some se a fila muda em outro lugar", async (_, qual, frase) => {
     const { filas } = await montar();
@@ -515,7 +652,7 @@ describe("abrir, fechar e o foco", () => {
 
 describe("o que não deu para saber", () => {
   const LENDO_LIMITES = "Lendo os limites…", SEM_LIMITES = "Não deu para ler os limites";
-  test("se a leitura dos limites falhou, avisa com Tentar de novo, e só Subir e Acrescentar continuam", async () => {
+  test("se a leitura dos limites falhou, avisa com Tentar de novo, e o que não depende deles continua", async () => {
     const { emitir, limites, de } = await montar({ usos: null });
     await abrir();
     // A primeira leitura ainda não chegou: não é uma falha.
@@ -524,7 +661,7 @@ describe("o que não deu para saber", () => {
     await emitir("limites", { uso: null, pendentes: [], erro: "O herdr-uso não respondeu." });
     expect(fila().queryByText(LENDO_LIMITES)).toBeNull();
     expect(fila().getByRole("alert").textContent).toBe(`${SEM_LIMITES}O herdr-uso não respondeu.Tentar de novo`);
-    expect(listas()).toEqual([["1º Codex", "2º Antigravity Subir", "3º DeepSeek Subir", "4º Claude Subir"], ["Qwen3 Coder Acrescentar"]]);
+    expect(listas()).toEqual([["1º Codex Descer Tirar", "2º Antigravity Subir Descer Tirar", "3º DeepSeek Subir Descer Tirar", "4º Claude Subir Tirar"], ["Qwen3 Coder Acrescentar"]]);
     const pedidos = de("tentar_de_novo").length;
     await apertar(fila().getByRole("button", { name: `Tentar de novo: ${SEM_LIMITES}` }));
     expect(de("tentar_de_novo").slice(pedidos)).toEqual([{ qual: "limites" }]);
@@ -545,7 +682,7 @@ describe("o que não deu para saber", () => {
   test("sem os limites e com o 1º sem login, Usar no lugar aparece", async () => {
     await montar({ usos: {}, confere: { modelos: { "codex-dev": { existe: true, login: false } } } });
     await abrir();
-    expect(listas()[0][0]).toBe("1º Codex sem login");
+    expect(listas()[0][0]).toBe("1º Codex sem login Descer Tirar");
     expect(usar("Claude")).toBeTruthy();
   });
 
@@ -611,7 +748,7 @@ describe("o que não deu para saber", () => {
   test("o login por conferir está escrito, e ninguém depois dele promete assumir", async () => {
     await montar({ confere: { modelos: { "antigravity-dev": { existe: true, login: null } } } });
     await abrir();
-    expect(listas()[0][1]).toBe("2º Antigravity não deu para conferir o login Subir");
+    expect(listas()[0][1]).toBe("2º Antigravity não deu para conferir o login Subir Descer Tirar");
     expect(fila().queryByText(/assume agora/)).toBeNull();
   });
 });

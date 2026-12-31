@@ -1,7 +1,7 @@
 /** As peças que os blocos dividem. */
 import { invoke } from "@tauri-apps/api/core";
 import { Icone, type NomeDoIcone } from "./Icone";
-import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useDux } from "../estado/useDux";
 import { corDoProjeto } from "../regras/projetos";
 import type { Terminal } from "../tipos";
@@ -31,6 +31,22 @@ export function Botao({ nome, de, preso, porque, escreve, principal, quieto, ico
       {icone ? <Icone nome={icone} /> : nome}
     </button>
   );
+}
+
+/** O que acompanha a rolagem tem a altura do texto e da largura: quem rola precisa saber, em `nome`, quanto ele cobre. */
+export function useAlturaPresa(caixa: RefObject<HTMLElement | null>, nome: string) {
+  useLayoutEffect(() => {
+    const presa = caixa.current!;
+    const altura = new ResizeObserver(() => {
+      const rola = presa.parentElement!, foco = document.activeElement!;
+      rola.style.setProperty(nome, `${presa.offsetHeight}px`);
+      // Ele pode nascer em cima do botão que a pessoa acabou de clicar.
+      const dela = presa.getBoundingClientRect(), dele = foco.getBoundingClientRect();
+      if (foco !== rola && rola.contains(foco) && !presa.contains(foco) && dele.top < dela.bottom && dele.bottom > dela.top) foco.scrollIntoView({ block: "nearest" });
+    });
+    altura.observe(presa, { box: "border-box" });
+    return () => altura.disconnect();
+  }, [caixa, nome]);
 }
 
 /** O estado escrito, com a cor dele no CSS. */
@@ -181,4 +197,4 @@ export const SEM_CONEXAO = "Sem conexão com o Herdr";
 export const ULTIMO_ESTADO = "O estado dos agentes é o último que se sabia.";
 export const PERGUNTAS_VOLTAM = "As perguntas dos agentes voltam quando a conexão voltar.";
 /** O "Tentar de novo" do que o núcleo lê. */
-export const lerDeNovo = { conexao: pedir("conexao"), tarefas: pedir("tarefas"), limites: pedir("limites") };
+export const lerDeNovo = { conexao: pedir("conexao"), tarefas: pedir("tarefas"), limites: pedir("limites"), pausas: pedir("pausas") };

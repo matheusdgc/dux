@@ -1,6 +1,6 @@
 //! O que alimenta a tela: liga os laços na abertura e guarda o último valor de cada um.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, watch};
 
 use crate::comandos::Guarda;
+use crate::dados::arquivo::{self, Falha, Sabido};
 use crate::dados::estado::EstadoDux;
 use crate::dados::observador::observar_pasta;
 use crate::dados::organizacoes::{Organizacoes, apagar, desfazer, mover, registrar_nova};
@@ -16,7 +17,7 @@ use crate::dados::pedidos::{
     AProcurar, Caixa, Leituras, Lidas, Pedidos, Saida, ler_respostas, so_do_disco,
 };
 use crate::dados::projetos::{devolver, juntar, lider_dentro, norm, semear, tem_lider, tirar};
-use crate::dados::{scripts, seguir_limites, seguir_tarefas};
+use crate::dados::{agora, scripts, seguir_limites, seguir_tarefas};
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
 use crate::hc::terminais::{Novidade, Terminal, vigiar};
 use crate::lider::{self, LiderAberto, NovoLider};
@@ -48,6 +49,7 @@ pub enum Laco {
     Conexao,
     Tarefas,
     Limites,
+    Pausas,
 }
 
 /// De onde vêm as tarefas e os limites, e quem traz os líderes de volta.
@@ -72,9 +74,13 @@ pub struct Painel {
     /// Um líder novo por vez: o segundo clique já encontra o do primeiro na lista.
     abrindo: tokio::sync::Mutex<()>,
     trazendo: Trazendo,
+    /// Os lugares para onde o Dux moveu tarefas desde que abriu, por `norm`: o "Desfazer" vale mesmo que a leitura não
+    /// as traga mais.
+    movidas: Mutex<HashSet<String>>,
     conexao: Notify,
     tarefas: Notify,
     limites: Notify,
+    pausas: Notify,
 }
 
 impl Painel {
@@ -88,9 +94,11 @@ impl Painel {
             mudando: Default::default(),
             abrindo: Default::default(),
             trazendo: Default::default(),
+            movidas: Default::default(),
             conexao: Default::default(),
             tarefas: Default::default(),
             limites: Default::default(),
+            pausas: Default::default(),
         }
     }
 
@@ -109,6 +117,7 @@ impl Painel {
             Laco::Conexao => &self.conexao,
             Laco::Tarefas => &self.tarefas,
             Laco::Limites => &self.limites,
+            Laco::Pausas => &self.pausas,
         };
         laco.notify_one();
     }
@@ -318,6 +327,75 @@ impl Painel {
         lider::abrir(&self.ligacao, pode, lista, &conhecidos, core, pedido).await
     }
 
+    /// Arquiva as tarefas destas pastas, ou as restaura: todas ou nenhuma. Devolve os lugares novos, na mesma ordem.
+    /// Espera pelo disco: só por `arquivo::na_vez`.
+    pub fn mover_tarefas(&self, dirs: &[String], arquivar: bool) -> Result<Vec<String>, String> {
+        let fim = self.tentar_mover(dirs, arquivar);
+        // Mesmo com um erro: a lista da tela pode ser a de antes.
+        self.tarefas.notify_one();
+        fim
+    }
+
+    fn tentar_mover(&self, dirs: &[String], arquivar: bool) -> Result<Vec<String>, String> {
+        let atual = match arquivar {
+            true => self.sabendo_quem_trabalha()?,
+            false => self.atual(),
+        };
+        let runs = lista(&atual.tarefas["runs"]);
+        let pastas = arquivo::conhecidas(dirs, runs, &self.movidas.lock().unwrap());
+        // Sem a leitura, não estar na lista não quer dizer nada: a tela segue com a de antes.
+        let leu = atual.tarefas["runs"].is_array();
+        let pastas = pastas.map_err(|e| if leu { e } else { arquivo::SEM_TAREFAS.into() })?;
+        let fim = if arquivar {
+            pastas.iter().try_for_each(|p| self.ninguem_em(p))?;
+            arquivo::arquivar(&pastas, |p| self.ninguem_em(p))
+        } else {
+            arquivo::restaurar(&pastas)
+        };
+        self.anotar_movidas(fim)
+    }
+
+    /// O estado de agora, se dá para confiar nele.
+    fn sabendo_quem_trabalha(&self) -> Result<EstadoAtual, String> {
+        let atual = self.atual();
+        if atual.conexao["ok"] != true || !atual.terminais.is_array() {
+            return Err(arquivo::SEM_SABER.into());
+        }
+        if !atual.tarefas["runs"].is_array() {
+            return Err(arquivo::SEM_TAREFAS.into());
+        }
+        if !atual.limites["pendentes"].is_array() {
+            return Err(arquivo::SEM_PERGUNTAS.into());
+        }
+        Ok(atual)
+    }
+
+    fn ninguem_em(&self, pasta: &Path) -> Result<(), String> {
+        let atual = self.sabendo_quem_trabalha()?;
+        let sabido = Sabido {
+            runs: lista(&atual.tarefas["runs"]),
+            terminais: &self.terminais.borrow().clone(),
+            pendentes: lista(&atual.limites["pendentes"]),
+            agora: agora(),
+        };
+        let dir = pasta.to_string_lossy();
+        let e_ela = |r: &&Value| r["dir"].as_str().is_some_and(|d| norm(d) == norm(&dir));
+        // A que acabou de voltar pode ainda não estar na leitura.
+        let nome = pasta.file_name().unwrap_or_default().to_string_lossy();
+        let so_a_pasta = json!({"dir": dir, "run": nome});
+        let run = sabido.runs.iter().find(e_ela).unwrap_or(&so_a_pasta);
+        arquivo::quem_trabalha(run, &sabido).map_or(Ok(()), Err)
+    }
+
+    /// Guarda onde cada uma ficou, também as que não voltaram depois de um erro.
+    fn anotar_movidas(&self, fim: Result<Vec<PathBuf>, Falha>) -> Result<Vec<String>, String> {
+        let (Ok(foram) | Err(Falha { ficaram: foram, .. })) = &fim;
+        let foram: Vec<_> = foram.iter().map(|p| p.display().to_string()).collect();
+        let mut movidas = self.movidas.lock().unwrap();
+        movidas.extend(foram.iter().map(|p| norm(p)));
+        fim.map(|_| foram).map_err(|falha| falha.motivo)
+    }
+
     fn publicar_projetos(&self, projetos: Value, emitir: &impl Fn(&str, &Value)) {
         self.publicar("dux://projetos", projetos, |a| &mut a.projetos, emitir);
     }
@@ -441,12 +519,13 @@ impl Painel {
             }
             Novidade::Terminais(lista) => {
                 let valor = json!(lista);
+                // Antes das gravações: com a conexão de volta, a de antes da queda não vale mais.
+                self.terminais.send_replace(lista.clone());
                 incluir(&|estado| juntar(estado, &lista));
                 // A lista só chega com a conexão de pé.
                 if let Err(e) = guarda.esquecer_adiados(&lista) {
                     eprintln!("{e}");
                 }
-                self.terminais.send_replace(lista);
                 self.publicar("dux://terminais", valor, |a| &mut a.terminais, &emitir);
             }
         };
@@ -497,12 +576,18 @@ impl Painel {
             seguir_limites(
                 observar_pasta(fontes.core.join("pausas")),
                 &self.limites,
+                &self.pausas,
                 || scripts::uso_por(&fontes.herdr_uso),
                 || scripts::pendentes_por(&fontes.herdr_uso),
+                || scripts::pausas_por(&fontes.herdr_uso),
                 |v| self.publicar("dux://limites", v, |a| &mut a.limites, &emitir),
             ),
         );
     }
+}
+
+fn lista(v: &Value) -> &[Value] {
+    v.as_array().map_or(&[], Vec::as_slice)
 }
 
 #[cfg(test)]
@@ -541,6 +626,16 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         roteiro: Value,
         passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
     ) {
+        com_falsos_e(pasta, roteiro, |_, _, _| {}, passos).await;
+    }
+
+    /// Como o `com_falsos`; `ao_emitir` roda dentro de cada evento.
+    async fn com_falsos_e(
+        pasta: &Path,
+        roteiro: Value,
+        ao_emitir: impl Fn(&Painel, &str, &Value),
+        passos: impl AsyncFn(&Painel, &Guarda, &RefCell<Vec<(String, Value)>>),
+    ) {
         let script = |nome: &str, codigo: &str| {
             let caminho = pasta.join(nome);
             let codigo = format!(
@@ -551,7 +646,10 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         };
         let fontes = Fontes {
             herdr_runs: script("runs.py", RUNS),
-            herdr_uso: script("uso.py", "print('[]')"),
+            herdr_uso: script(
+                "uso.py",
+                "print('{}' if sys.argv[1:] == ['pausas'] else '[]')",
+            ),
             herdr_retomar: falso_retomar(pasta),
             core: pasta.join("core"),
         };
@@ -564,6 +662,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             // Quem ouve o evento e pergunta o estado atual já o encontra lá.
             let atual = json!(painel.atual());
             assert_eq!(&atual[&evento["dux://".len()..]], valor, "{evento}");
+            ao_emitir(&painel, evento, valor);
             vistos.borrow_mut().push((evento.to_owned(), valor.clone()));
         };
         tokio::select! {
@@ -615,7 +714,17 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             .await;
             assert!(painel.atual().tarefas["lido_em"].is_f64());
             assert_eq!(painel.atual().tarefas["ausentes"], json!([sumiu]));
-            ate("os limites", || painel.atual().limites["uso"].is_array()).await;
+            let limites = || {
+                let vistos = vistos.borrow();
+                vistos.iter().filter(|(e, _)| e == "dux://limites").count()
+            };
+            ate("os limites", || limites() == 3).await;
+            let mut lidos = painel.atual().limites;
+            assert!(lidos["pausas_em"].take().is_u64());
+            let vazios = json!({"uso": [], "pendentes": [], "pausas": {}, "pausas_em": null, "erro": null, "erro_pausas": null});
+            assert_eq!(lidos, vazios);
+            painel.tentar_de_novo(Laco::Pausas);
+            ate("a leitura só das pausas", || limites() == 4).await;
             let atual = painel.atual();
             assert_eq!(atual.conexao, json!({"ok": true, "erro": null}));
             assert_eq!(atual.terminais[0]["name"], "cto-loja");
@@ -638,6 +747,27 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             pedidos,
             [r#"doc.get {"name": "herdr-app"}"#, "events.subscribe {}"]
         );
+    }
+
+    /// Com a conexão de volta, a lista de antes da queda não pode dizer quem trabalha enquanto o disco grava.
+    #[tokio::test]
+    async fn a_lista_nova_vale_antes_das_gravacoes() {
+        let pasta = Pasta::nova();
+        let lider = json!({"address": "t1", "name": "cto-loja", "state": "live", "cwd": *pasta});
+        let mut roteiro = ligado_ha(3_600_000);
+        roteiro["respostas"]["events.subscribe"]["result"]["terminals"] = json!([lider]);
+        let vivos = RefCell::new(Vec::new());
+        let ao_emitir = |painel: &Painel, evento: &str, valor: &Value| {
+            // O projeto do líder acaba de ir para o disco.
+            if evento == "dux://projetos" && valor != &json!([]) {
+                vivos.borrow_mut().push(painel.terminais.borrow().len());
+            }
+        };
+        com_falsos_e(&pasta, roteiro, ao_emitir, async |painel, _, _| {
+            ate("a lista", || !painel.atual().terminais.is_null()).await;
+        })
+        .await;
+        assert_eq!(*vivos.borrow(), [1]);
     }
 
     #[test]
@@ -1613,9 +1743,142 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         };
     }
 
+    /// Um painel conectado, que já leu tudo, com estas tarefas.
+    fn com_tarefas(runs: Value) -> Painel {
+        let painel = Painel::novo(Nucleo::do_sistema());
+        *painel.atual.lock().unwrap() = EstadoAtual {
+            conexao: json!({"ok": true}),
+            terminais: json!([]),
+            tarefas: json!({"runs": runs}),
+            limites: json!({"pendentes": []}),
+            ..Default::default()
+        };
+        painel
+    }
+
+    /// Uma tarefa entregue na pasta, e como a leitura a dá.
+    fn entregue(pasta: &Path, nome: &str) -> (String, Value) {
+        let dir = pasta.join(".herdr").join("runs").join(nome);
+        gravar(dir.join("back.md"), "Pronto.");
+        let roles = json!([{"role": "back", "label": "Back"}]);
+        let run =
+            json!({"run": nome, "dir": dir, "folder": pasta, "project": pasta, "roles": roles});
+        (dir.to_str().unwrap().to_owned(), run)
+    }
+
+    #[test]
+    fn sem_saber_quem_trabalha_nao_arquiva() {
+        let pasta = Pasta::nova();
+        let (login, run) = entregue(&pasta, "login");
+        let dirs = [login.clone()];
+        for falta in ["conexao", "terminais", "tarefas", "limites"] {
+            let painel = com_tarefas(json!([run]));
+            {
+                let mut atual = painel.atual.lock().unwrap();
+                match falta {
+                    "conexao" => atual.conexao = json!({"ok": false, "erro": "Caiu."}),
+                    "terminais" => atual.terminais = json!(null),
+                    "tarefas" => atual.tarefas = json!({"erro": "sem Python"}),
+                    _ => atual.limites = json!({"pendentes": null}),
+                }
+            }
+            let motivo = match falta {
+                "limites" => "Não deu para ler as perguntas de modelo. Atualize o Dux Herdr.",
+                "tarefas" => "Não deu para ler as tarefas. Espere um instante e tente de novo.",
+                _ => "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.",
+            };
+            let fim = painel.mover_tarefas(&dirs, true);
+            assert_eq!(fim, Err(motivo.into()), "{falta}");
+            assert!(Path::new(&login).is_dir());
+        }
+    }
+
+    #[test]
+    fn arquivar_confere_todas_antes_de_mover_uma() {
+        let pasta = Pasta::nova();
+        let (login, run) = entregue(&pasta, "login");
+        let (login2, run2) = entregue(&pasta, "login2");
+        let painel = com_tarefas(json!([run, run2]));
+        let status = json!({"name": "login2-back-claude", "status": {"state": "working"}});
+        painel.terminais.send_replace(vec![terminal(status)]);
+        let dirs = [login, login2];
+        let fim = painel.mover_tarefas(&dirs, true);
+        assert_eq!(fim, Err("Back está trabalhando nela.".into()));
+        assert!(dirs.iter().all(|d| Path::new(d).is_dir()));
+
+        painel.terminais.send_replace(vec![]);
+        let foram = painel.mover_tarefas(&dirs, true).unwrap();
+        assert_eq!(foram.len(), 2);
+        assert!(foram.iter().all(|d| Path::new(d).is_dir()));
+        assert!(dirs.iter().all(|d| !Path::new(d).exists()));
+    }
+
+    /// Com muitas arquivadas, a leitura não traz todas. Restaurar também não depende da conexão.
+    #[test]
+    fn desfazer_vale_fora_da_lista_do_arquivo() {
+        let pasta = Pasta::nova();
+        let (login, run) = entregue(&pasta, "login");
+        let dirs = [login];
+        let painel = com_tarefas(json!([run]));
+        let foi = painel.mover_tarefas(&dirs, true).unwrap();
+        painel.publicar_tarefas(json!({"runs": []}), &|_, _| {});
+        let fora = Err("Esta tarefa não está na lista do Dux.".to_owned());
+        assert_eq!(com_tarefas(json!([])).mover_tarefas(&foi, false), fora);
+        painel.atual.lock().unwrap().conexao = json!({"ok": false});
+        assert_eq!(painel.mover_tarefas(&foi, false), Ok(dirs.to_vec()));
+
+        // Desfazer o restaurar: ela ainda não voltou à leitura, e quem trabalha nela impede assim mesmo.
+        painel.atual.lock().unwrap().conexao = json!({"ok": true});
+        gravar(Path::new(&dirs[0]).join("qa.task.md"), "Teste.");
+        let motivo = "Um papel acabou de ser chamado. Espere um minuto.";
+        assert_eq!(painel.mover_tarefas(&dirs, true), Err(motivo.into()));
+        fs::remove_file(Path::new(&dirs[0]).join("qa.task.md")).unwrap();
+        assert_eq!(painel.mover_tarefas(&dirs, true), Ok(foi));
+    }
+
+    /// A tela segue com as tarefas de antes, e "não está na lista" seria falso.
+    #[test]
+    fn restaurar_depois_de_uma_leitura_que_falhou_diz_isso() {
+        let pasta = Pasta::nova();
+        let (login, run) = entregue(&pasta, "_arquivo/login");
+        let painel = com_tarefas(json!([run]));
+        painel.publicar_tarefas(json!({"erro": "Falhou."}), &|_, _| {});
+        let motivo = "Não deu para ler as tarefas. Espere um instante e tente de novo.";
+        assert_eq!(
+            painel.mover_tarefas(std::slice::from_ref(&login), false),
+            Err(motivo.into())
+        );
+        assert!(Path::new(&login).is_dir());
+    }
+
+    #[test]
+    fn a_que_nao_voltou_ao_lugar_continua_conhecida() {
+        let pasta = Pasta::nova();
+        let (login, _) = entregue(&pasta, "_arquivo/login");
+        let painel = com_tarefas(json!([]));
+        let falha = Falha {
+            motivo: "Não voltou.".into(),
+            ficaram: vec![PathBuf::from(&login)],
+        };
+        assert_eq!(painel.anotar_movidas(Err(falha)), Err("Não voltou.".into()));
+        assert!(painel.mover_tarefas(&[login], false).is_ok());
+    }
+
+    /// Mesmo recusada: a lista da tela pode ser a de antes.
+    #[tokio::test]
+    async fn mover_uma_tarefa_do_arquivo_acorda_a_leitura() {
+        let painel = com_tarefas(json!([]));
+        for arquivar in [true, false] {
+            let fim = painel.mover_tarefas(&["C:/loja/.herdr/runs/login".into()], arquivar);
+            assert!(fim.is_err());
+            let acordou = timeout(Duration::from_secs(5), painel.tarefas.notified()).await;
+            assert!(acordou.is_ok());
+        }
+    }
+
     #[test]
     fn nomes_dos_lacos() {
-        for nome in ["conexao", "tarefas", "limites"] {
+        for nome in ["conexao", "tarefas", "limites", "pausas"] {
             assert!(
                 serde_json::from_value::<Laco>(json!(nome)).is_ok(),
                 "{nome}"

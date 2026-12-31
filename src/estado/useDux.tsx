@@ -2,7 +2,8 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider } from "../regras/espera";
+import { esperando, idDoPedido, lideresVivos, pastaDe, perguntasDosPedidos, type ItemEspera, type Lider, type UltimaEscolha } from "../regras/espera";
+import { comPausas } from "../regras/limites";
 import { naTela, orgDoItem, orgDoLider, pastaNaTela } from "../regras/organizacoes";
 import { fimDaTela, isCto, isSide, lastQuestion, onDialog, rememberAgents, rememberRoles, roleName } from "../regras/painel";
 import { cartoesDePedido, type CartaoPedido } from "../regras/pedidos";
@@ -10,7 +11,7 @@ import { retornos } from "../regras/retornos";
 import { comOutras, estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
 import { deAntes, mesmaVolta, semAgente } from "../regras/volta";
-import type { Conexao, Copia, Limites, NovoDestino, Organizacoes, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
+import type { Conexao, Copia, Limites, NovoDestino, Organizacoes, PausaDoModelo, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
 /** Um agente que não começou nesse tempo depois de abrir parou num aviso. */
@@ -58,8 +59,17 @@ export interface Resposta {
   /** Os botões que escrevem ficam desligados até o pedido mudar. */
   preso: boolean;
   texto: string;
+  /** Chegou, com certeza. `preso` sem isto: pode ter chegado. */
+  enviado?: boolean;
   /** Ainda não se sabe no que deu. */
   aCaminho?: boolean;
+}
+
+/** A mesma escolha a caminho das outras tarefas ou, com `resultado`, no que deu. */
+export interface Repeticao {
+  de: UltimaEscolha;
+  itens: ItemEspera[];
+  resultado?: string;
 }
 
 /**
@@ -119,6 +129,12 @@ export interface Dux extends Dados, AcoesDosPedidos {
   respostas: Record<string, Resposta>;
   /** Só a partir de um clique. Não faz nada se o pedido está preso. `mandar` diz como ele fica depois. */
   escrever(item: ItemEspera, mandar: () => Promise<Resposta>): Promise<void>;
+  /** A que se pode repetir nas outras tarefas; `null` sem nenhuma, ou depois de a pessoa responder. Fica aqui para valer em Esperando você e em Times. */
+  ultimaEscolha: UltimaEscolha | null;
+  lembrarEscolha(u: UltimaEscolha | null): void;
+  /** Aqui também: o bloco que a mandou pode fechar antes de se saber no que deu. */
+  repeticao: Repeticao | null;
+  setRepeticao(r: Repeticao): void;
   /** Traz o agente de um líder que não voltou. Só a partir de um clique. Uma vez por vez, e nunca rejeita: ver `naoVoltou`. */
   retomarLider(t: Terminal): Promise<void>;
   /** Os endereços dos que `retomarLider` está trazendo. */
@@ -144,6 +160,11 @@ export interface Dux extends Dados, AcoesDosPedidos {
   /** A `chave` da linha escolhida em Times. Só muda com `escolher`; a linha pode já não existir. */
   escolhida: string | null;
   escolher(chave: string): void;
+  /**
+   * Um campo da pausa de um modelo. Só a partir de um clique, uma por vez. `de`: o que a tela mostrava. `false`: o Herdr
+   * mudou antes, e nada foi gravado. A rejeição é um texto para a tela. O que gravou já está em `limites` na resposta.
+   */
+  mudarPausa<C extends keyof PausaDoModelo>(modelo: string, campo: C, de: PausaDoModelo[C], para: PausaDoModelo[C]): Promise<boolean>;
   /** Os cartões que a pessoa abriu (`true`) ou fechou na Central, por `chave`. Vale enquanto o Dux está aberto. */
   abertos: Record<string, boolean>;
   abrirCartao(chave: string, aberto: boolean): void;
@@ -158,6 +179,7 @@ const eTarefa = (r: Run | null) => typeof r?.run === "string" && Array.isArray(r
   && (!r.resumo || typeof r.resumo.texto === "string") && (!r.pedidos || Array.isArray(r.pedidos))
   && (!r.refazendo || (Array.isArray(r.refazendo.quem) && Array.isArray(r.refazendo.por)));
 const ePendente = (p: Pendente | null) => typeof p?.terminal === "string" && Array.isArray(p.cadeia);
+const ePausa = (p: PausaDoModelo | null) => typeof p?.on === "boolean" && typeof p["5 horas"] === "number" && typeof p.semana === "number";
 const todos = <X,>(mapa: Record<string, X> | null, serve: (x: X | null) => boolean) => !!mapa && typeof mapa === "object" && Object.values(mapa).every(serve);
 const eCopia = (c: Copia | null) => typeof c?.texto === "string" && typeof c.em === "number";
 const ePedido = (p: PedidoDaCentral | null) => typeof p?.id === "string" && typeof p.visto === "number"
@@ -167,8 +189,8 @@ const ePedido = (p: PedidoDaCentral | null) => typeof p?.id === "string" && type
 const estranho = <X,>(lista: X[] | null | undefined, serve: (x: X | null) => boolean) => !!lista && !(Array.isArray(lista) && lista.every(serve));
 const naoEntende = (script: string) => `O ${script} devolveu dados que o Dux não entende.`;
 
-/** Assina os eventos e só depois pergunta o que já se sabia. Devolve como desfazer tudo. */
-function ligar(mudou: (dados: Dados) => void): () => void {
+/** Assina os eventos e só depois pergunta o que já se sabia. `parar` desfaz tudo. */
+function ligar(mudou: (dados: Dados) => void): { parar(): void; mudarPausa: Dux["mudarPausa"] } {
   let ligado = true;
   let dados = NADA;
   function publicar(parte: Partial<Dados> = {}) {
@@ -208,6 +230,25 @@ function ligar(mudou: (dados: Dados) => void): () => void {
     perguntas.seguir(terminais);
   }
 
+  /** Por modelo e campo, o que a pessoa gravou e quando: uma leitura que começou antes não traz de volta o que havia. */
+  const gravadas = new Map<string, { de: unknown; para: unknown; em: number }>();
+  const asPausas = ({ pausas: lidas, pausas_em }: Limites) => lidas && Object.fromEntries(Object.entries(lidas).filter(([, p]) => ePausa(p))
+    .map(([modelo, p]) => [modelo, Object.fromEntries(Object.entries(p).map(([campo, valor]) => {
+      const g = gravadas.get(`${modelo} ${campo}`);
+      return [campo, g && valor === g.de && (pausas_em ?? 0) < g.em ? g.para : valor];
+    }))])) as Record<string, PausaDoModelo>;
+  const publicarLimites = (limites: Limites) => publicar({ limites: { ...limites, uso: comPausas(limites.uso, limites.pausas) } });
+  const mudarPausa: Dux["mudarPausa"] = async (modelo, campo, de, para) => {
+    const chave = `${modelo} ${campo}`;
+    // Se esta não gravou, ou ninguém sabe, vale o que for lido.
+    const gravou = await invoke<boolean>("mudar_pausa", { modelo, campo: campo === "5 horas" ? "5h" : campo, de, para }).finally(() => gravadas.delete(chave));
+    if (!gravou) return false;
+    gravadas.set(chave, { de, para, em: Date.now() });
+    const { limites } = dados, pausa = limites?.pausas?.[modelo];
+    if (limites && pausa) publicarLimites({ ...limites, pausas: { ...limites.pausas, [modelo]: { ...pausa, [campo]: para } } });
+    return true;
+  };
+
   const receber: Record<string, (valor: never) => void> = {
     conexao(conexao: Conexao) {
       publicar({ conexao });
@@ -229,8 +270,11 @@ function ligar(mudou: (dados: Dados) => void): () => void {
       publicar({ terminais });
     },
     limites(limites: Limites) {
-      if (!estranho(limites.pendentes, ePendente)) return publicar({ limites });
-      publicar({ limites: { uso: limites.uso, pendentes: dados.limites?.pendentes ?? null, erro: naoEntende("herdr-uso") } });
+      const pausas = asPausas(limites);
+      if (estranho(limites.pendentes, ePendente)) {
+        return publicarLimites({ ...limites, pendentes: dados.limites?.pendentes ?? null, pausas: pausas ?? dados.limites?.pausas, erro: naoEntende("herdr-uso") });
+      }
+      publicarLimites({ ...limites, pausas });
     },
     tirados: (tirados: Record<string, number>) => publicar({ tirados }),
     projetos: (conhecidos: string[]) => publicar({ conhecidos }),
@@ -275,13 +319,14 @@ function ligar(mudou: (dados: Dados) => void): () => void {
   document.addEventListener("visibilitychange", reagendar);
   comecar().catch((e) => publicar({ erro: String(e) }));
 
-  return () => {
+  const parar = () => {
     ligado = false;
     document.removeEventListener("visibilitychange", reagendar);
     desligar.forEach((parar) => parar());
     telas.parar();
     perguntas.parar();
   };
+  return { parar, mudarPausa };
 }
 
 const daEquipe = (t: Terminal) => isCto(t) || !!roleName(t.name);
@@ -327,6 +372,13 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [lidas, setLidas] = useState<Record<string, number>>({});
   const [naoAdiou, setNaoAdiou] = useState<string>();
   const [naoTrocou, setNaoTrocou] = useState<string>();
+  const [ultimaEscolha, setUltimaEscolha] = useState<UltimaEscolha | null>(null);
+  const [repeticao, setRepeticao] = useState<Repeticao | null>(null);
+  const lembrarEscolha = useCallback((u: UltimaEscolha | null) => {
+    setUltimaEscolha(u);
+    // O resultado sai com a próxima escolha; o que está a caminho, não.
+    if (u) setRepeticao((r) => (r?.resultado ? null : r));
+  }, []);
   const [respostas, setRespostas] = useState<Record<string, Resposta>>({});
   // As mesmas, mas na hora, sem esperar o React: um segundo clique poderia responder ao pedido seguinte.
   const jaRespostas = useRef(respostas);
@@ -336,8 +388,9 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const guardarVoltas = useCallback((novas: Record<string, true | string>) => setVoltas(jaVoltas.current = novas), []);
   const guardar = useCallback((novas: Record<string, Resposta>) => setRespostas(jaRespostas.current = novas), []);
 
+  const nucleo = useRef<ReturnType<typeof ligar>>(null);
   useEffect(() => {
-    const desligar = ligar((novos) => {
+    const ligacao = nucleo.current = ligar((novos) => {
       setDados(novos);
       guardar(soOsQueExistem(jaRespostas.current, novos));
       setAgora(Date.now());
@@ -345,7 +398,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     const relogio = setInterval(() => setAgora(Date.now()), RELOGIO);
     return () => {
       clearInterval(relogio);
-      desligar();
+      ligacao.parar();
     };
   }, [guardar]);
 
@@ -391,6 +444,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
     setNaoTrocou(avisar ? String(e) : undefined);
     throw e;
   }), []);
+  const mudarPausa = useCallback<Dux["mudarPausa"]>((...mudanca) => nucleo.current!.mudarPausa(...mudanca), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
 
   const comAgente = useRef(new Set<string>());
@@ -453,6 +507,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       naoAdiou,
       respostas,
       escrever,
+      ultimaEscolha,
+      lembrarEscolha,
+      repeticao,
+      setRepeticao,
       retomarLider,
       retomando,
       naoVoltou: Object.fromEntries(all.flatMap((t) => {
@@ -476,9 +534,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       escolher,
       abertos,
       abrirCartao,
+      mudarPausa,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, escolherOrganizacao, naoTrocou]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, lembrarEscolha, repeticao, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, mudarPausa, escolherOrganizacao, naoTrocou]);
 
   // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
   useEffect(() => {

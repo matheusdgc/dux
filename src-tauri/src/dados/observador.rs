@@ -108,6 +108,7 @@ mod tests {
     use tokio::time::{sleep, timeout};
 
     use super::*;
+    use crate::dados::arquivo::{arquivar, restaurar};
     use crate::dados::teste::Pasta;
 
     const RAPIDA: Duration = Duration::from_millis(100);
@@ -256,5 +257,21 @@ mod tests {
         assert!(avisou(&mut rx).await);
         mudar(&padaria);
         assert!(avisou(&mut rx).await, "a mesma pasta de volta");
+    }
+
+    #[tokio::test]
+    async fn mover_para_o_arquivo_avisa_e_nao_prende() {
+        let loja = Pasta::nova();
+        criar_runs(&loja);
+        mudar(&loja);
+        let mut rx = observar(vec![loja.to_path_buf()]);
+        let r1 = [loja.join(".herdr/runs/r1")];
+        let guardada = arquivar(&r1, |_| Ok(())).unwrap();
+        assert!(avisou(&mut rx).await, "arquivar");
+        assert_eq!(restaurar(&guardada).unwrap(), r1);
+        assert!(avisou(&mut rx).await, "restaurar");
+        // A mesma pasta segue vigiada.
+        mudar(&loja);
+        assert!(avisou(&mut rx).await, "depois de voltar");
     }
 }
