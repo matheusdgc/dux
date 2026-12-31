@@ -20,7 +20,8 @@ fn numero(variavel: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Lê até um Enter, registrando cada pedaço na hora. No modo `susto`, um texto sem Enter faz surgir uma pergunta.
+/// Lê até um Enter, registrando cada pedaço na hora. No modo `susto`, um texto sem Enter faz surgir uma
+/// pergunta, e um 2 a responde.
 fn ler_mensagem() -> io::Result<Vec<u8>> {
     let mut registro = match env::var_os("AGENTE_REGISTRO") {
         Some(a) => Some(fs::File::options().create(true).append(true).open(a)?),
@@ -41,7 +42,9 @@ fn ler_mensagem() -> io::Result<Vec<u8>> {
             return Ok(mensagem);
         }
         if env::var("AGENTE_FALSO").is_ok_and(|m| m == "susto") {
-            mostrar("\x1b]7501;state=blocked\x1b\\");
+            let respondeu = pedaco[..n] == *b"2";
+            let estado = if respondeu { "idle" } else { "blocked" };
+            mostrar(&format!("\x1b]7501;state={estado}\x1b\\"));
         }
     }
 }

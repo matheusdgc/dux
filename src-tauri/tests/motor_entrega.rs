@@ -210,6 +210,66 @@ fn pergunta_no_meio_nao_recebe_o_enter() {
 }
 
 #[test]
+fn sem_aviso_nao_recebe() {
+    let b = BancaMotor::nova();
+    let a = &b.agente("mudo").address;
+    b.ate_mostrar(a, "PRONTO");
+    // Pode haver uma pergunta de confiança na tela, e o Enter a aceitaria.
+    let (kind, mensagem) = recusa(&b.hc(&["send", a, "recado"]).output().unwrap());
+    assert_eq!(kind, "not_ready");
+    assert!(mensagem.contains("hc read d1"), "{mensagem}");
+    nada_alem_de(&b, "");
+}
+
+#[test]
+fn enter_sem_turno_segura() {
+    let b = BancaMotor::nova();
+    let a = &agente(&b, "mandado").address;
+    // Só completou o nome, ou abriu um menu: a caixa continua com o texto dela.
+    b.digitar(a, "@src/ma\r");
+    let antes = Instant::now();
+    let r = entregar(&b, a, "recado", json!({"rascunho_ms": 5000}));
+    assert_eq!(r["sent"], true, "{r}");
+    assert!(antes.elapsed() >= Duration::from_millis(4900));
+    ate_ler(&b, "@src/ma\rrecado\r");
+}
+
+#[test]
+fn menu_ou_barra_nao_recebem_o_enter() {
+    for tecla in ["\x1b[B", "olá\\"] {
+        let b = BancaMotor::nova();
+        let a = &agente(&b, "colagem").address;
+        b.digitar(a, tecla);
+        let antes = ate("a tecla", || Some(lido(&b)).filter(|l| !l.is_empty()));
+        let r = entregar(&b, a, "recado", json!({"rascunho_ms": 800}));
+        assert_eq!(r["error"]["kind"], "blocked", "{r}");
+        nada_alem_de(&b, &antes);
+    }
+}
+
+#[test]
+fn barra_no_fim_nao_engole_o_enter() {
+    let b = BancaMotor::nova();
+    let a = &agente(&b, "colagem").address;
+    assert_eq!(entregar(&b, a, "C:\\x\\", json!({}))["sent"], true);
+    ate_ler(&b, &colado("C:\\x\\ "));
+}
+
+#[test]
+fn de_novo_depois_da_pergunta_e_so_o_enter() {
+    let b = BancaMotor::nova();
+    let a = &agente(&b, "susto").address;
+    let r = entregar(&b, a, "recado", json!({"pausa_ms": 3000}));
+    assert_eq!(r["error"]["kind"], "uncertain", "{r}");
+    b.digitar(a, "2");
+    ate_estado(&b, a, "idle");
+    // O primeiro veio do `hc run`, sem a marca; o segundo, de um `hc send`.
+    let r = entregar(&b, a, " recado\n", json!({"de": "d9 lider"}));
+    assert_eq!(r["sent"], true, "{r}");
+    nada_alem_de(&b, "recado2\r");
+}
+
+#[test]
 fn teclas() {
     let b = BancaMotor::nova();
     let a = &agente(&b, "mandado").address;
@@ -364,7 +424,7 @@ fn espera_o_turno_do_recado() {
         json!({"reason": "not_started", "sent": true, "status": "idle", "terminal": "d1", "turn": 0})
     );
     // O turno que já corria não é o deste recado, nem quando acaba.
-    outra.digitar(a, "state=working\r");
+    do_xterm(&outra, a, "state=working\r");
     ate_estado(&outra, a, "working");
     assert_eq!(mandar("1")["reason"], "not_started");
     let depois = |avisos: &str| {
@@ -374,7 +434,7 @@ fn espera_o_turno_do_recado() {
             ate("o recado", || {
                 lido(&outra)[antes..].ends_with("oi\r").then_some(())
             });
-            outra.digitar(a, avisos);
+            do_xterm(&outra, a, avisos);
             espera.join().unwrap()
         })
     };
@@ -567,7 +627,7 @@ fn modelo_deixa_a_pergunta_para_a_pessoa() {
         "papel",
         &format!("---\ncommand: {}\n---\n", programa(&b)),
     );
-    let mut hc = b.hc(&["run", "--prazo-de-teste", "2500", "papel", "tarefa"]);
+    let mut hc = b.hc(&["run", "--prazo-de-teste", "10000", "papel", "tarefa"]);
     let r = resposta(&hc.env("AGENTE_FALSO", "confianca").output().unwrap());
     assert_eq!(
         r["first_message"],

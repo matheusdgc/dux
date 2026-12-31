@@ -10,7 +10,7 @@ const RASCUNHO: Duration = Duration::from_secs(60);
 /// Quanto a pessoa fica sem digitar antes de alguém responder no lugar dela.
 pub const SEM_TECLA: Duration = Duration::from_secs(3);
 /// Quanto o agente tem para abrir o turno do último Enter. Sem isto, o turno de um recado seria contado como do outro.
-const RESPIRO: Duration = Duration::from_secs(1);
+const RESPIRO: Duration = Duration::from_secs(3);
 /// O app desiste de um recado em 90 s e de uma tecla em 20: a resposta chega antes.
 const LIMITE_DO_RECADO: Duration = Duration::from_secs(85);
 const LIMITE_DA_TECLA: Duration = Duration::from_secs(15);
@@ -62,6 +62,11 @@ impl Recado {
         PAUSA
     }
 
+    /// O mesmo recado, mandado de novo: a marca de quem manda e os espaços nas pontas podem mudar.
+    fn chave(&self) -> String {
+        limpar(&self.texto).trim().to_owned()
+    }
+
     /// O que o agente vai ler. Nada se não sobrou texto.
     fn montar(&self) -> Option<String> {
         let texto = limpar(&self.texto);
@@ -69,7 +74,9 @@ impl Recado {
             return None;
         }
         let Some(de) = &self.de else {
-            return Some(texto);
+            // Uma barra no fim faria do Enter uma quebra de linha.
+            let barra = if texto.ends_with('\\') { " " } else { "" };
+            return Some(texto + barra);
         };
         let serve = |c: &char| c.is_ascii_alphanumeric() || " -_".contains(*c);
         let de: String = de.chars().filter(serve).collect();
@@ -125,17 +132,32 @@ impl Colagem {
 /// O que se sabe da caixa de texto do agente pelas teclas que passaram por aqui.
 #[derive(Default)]
 pub struct Caixa {
-    /// Há texto sem Enter.
+    /// Há, ou pode haver, algo sem Enter: um texto, uma linha do histórico ou um menu.
     rascunho: bool,
+    /// A última tecla foi texto. Só então um Enter no lugar da pessoa envia o que ela escreveu.
+    texto: bool,
+    /// O texto acaba numa barra, que faz do Enter uma quebra de linha.
+    barra: bool,
+    /// Quantas letras há, se cada uma foi vista entrar.
+    letras: Option<usize>,
     /// A última tecla da pessoa, e se foi para responder a uma pergunta: essa não deixa texto na caixa.
     pub tecla: Option<Instant>,
     na_pergunta: bool,
-    /// O último Enter, de quem for, e o turno de então.
-    enter: Option<(Instant, u64)>,
+    enter: Option<Enter>,
     /// A pessoa cola um texto, e um Enter dentro dele é só uma quebra de linha.
     colando: bool,
-    /// As últimas letras: as marcas de colagem podem vir cortadas.
-    fim: String,
+    /// Uma tecla que chega em várias letras, e pode vir cortada.
+    aberta: String,
+    /// O recado que ficou na caixa sem o Enter.
+    sobra: Option<String>,
+}
+
+/// O último Enter, e o turno de então.
+#[derive(Clone, Copy)]
+struct Enter {
+    hora: Instant,
+    turno: u64,
+    da_pessoa: bool,
 }
 
 impl Caixa {
@@ -145,28 +167,135 @@ impl Caixa {
         if na_pergunta {
             return;
         }
+        if !self.rascunho && self.enter.is_none_or(|e| turno > e.turno) {
+            self.letras = Some(0);
+        }
+        let enter = Enter {
+            hora,
+            turno,
+            da_pessoa: true,
+        };
         for c in texto.chars() {
-            // Depois de um ESC ou de uma barra, os agentes leem o Enter como quebra de linha.
-            if c == '\r' && !self.colando && !self.fim.ends_with(['\x1b', '\\']) {
-                self.enviou(hora, turno);
+            if c == '\x1b' {
+                if !self.aberta.is_empty() {
+                    self.outra();
+                }
+                self.aberta = c.into();
+            } else if self.aberta.is_empty() {
+                self.letra(c, enter);
+            } else if self.aberta.len() > 1 && c.is_control() {
+                // A sequência não era uma.
+                self.aberta.clear();
+                self.talvez_menu();
+                self.letra(c, enter);
             } else {
-                self.rascunho = true;
+                self.aberta.push(c);
+                let acabou = match self.aberta.as_bytes() {
+                    [_, b'[' | b'O'] => false,
+                    [_, b'[', .., fim] => (b'@'..=b'~').contains(fim),
+                    _ => true,
+                };
+                if acabou {
+                    let tecla = std::mem::take(&mut self.aberta);
+                    self.sequencia(&tecla);
+                }
             }
-            self.fim.push(c);
-            if self.fim.ends_with("\x1b[200~") {
-                self.colando = true;
-            } else if self.fim.ends_with("\x1b[201~") {
-                self.colando = false;
-            }
-            if self.fim.chars().count() > 6 {
-                self.fim.remove(0);
-            }
+        }
+        // Sozinho no fim, é a tecla Esc. O Alt+Enter chega junto.
+        if self.aberta == "\x1b" {
+            self.aberta.clear();
+            self.outra();
         }
     }
 
-    fn enviou(&mut self, hora: Instant, turno: u64) {
+    fn letra(&mut self, c: char, enter: Enter) {
+        match c {
+            _ if self.colando => self.escreveu(c),
+            '\r' if self.barra => self.escreveu('\n'),
+            '\r' => self.enviou(enter),
+            // Ctrl+C.
+            '\x03' => self.esvaziou(),
+            '\x7f' => {
+                let sobram = self.letras.map(|n| n.saturating_sub(1));
+                self.outra();
+                self.letras = sobram;
+                if sobram == Some(0) {
+                    self.esvaziou();
+                }
+            }
+            // Ctrl com A, B, D, E, F, H, K, L, O, T, U e W: só andam, apagam ou mudam o que se vê.
+            '\x01'
+            | '\x02'
+            | '\x04'..='\x06'
+            | '\x08'
+            | '\x0b'
+            | '\x0c'
+            | '\x0f'
+            | '\x14'
+            | '\x15'
+            | '\x17' => self.outra(),
+            c if c.is_control() && c != '\n' => self.talvez_menu(),
+            c => self.escreveu(c),
+        }
+    }
+
+    fn sequencia(&mut self, tecla: &str) {
+        match tecla {
+            "\x1b[201~" => self.colando = false,
+            _ if self.colando => self.escreveu(' '),
+            "\x1b[200~" => {
+                self.escreveu(' ');
+                self.colando = true;
+            }
+            "\x1b\r" => self.escreveu('\n'),
+            // A janela ganhou ou perdeu o foco, e o mouse.
+            "\x1b[I" | "\x1b[O" => {}
+            t if t.starts_with("\x1b[<") => {}
+            // Shift+Tab, Delete, e o Alt que anda ou apaga por palavra.
+            "\x1b[Z" | "\x1b[3~" | "\x1bb" | "\x1bf" | "\x1bd" | "\x1b\x7f" => self.outra(),
+            // Direita, esquerda, End e Home.
+            t if t.len() > 2 && t.ends_with(['C', 'D', 'F', 'H']) => self.outra(),
+            _ => self.talvez_menu(),
+        }
+    }
+
+    fn escreveu(&mut self, c: char) {
+        self.rascunho = true;
+        self.texto = true;
+        self.barra = c == '\\';
+        self.letras = self.letras.map(|n| n + 1);
+        self.sobra = None;
+    }
+
+    /// Uma tecla que não deixa texto. O cursor pode ter andado.
+    fn outra(&mut self) {
+        self.texto = false;
+        self.barra = false;
+        self.letras = None;
+        self.sobra = None;
+    }
+
+    /// Cima, baixo, Tab e o que não se conhece podem trazer um texto ou andar num menu.
+    fn talvez_menu(&mut self) {
+        self.outra();
+        self.rascunho = true;
+    }
+
+    fn esvaziou(&mut self) {
+        self.outra();
         self.rascunho = false;
-        self.enter = Some((hora, turno));
+        self.letras = Some(0);
+    }
+
+    fn enviou(&mut self, enter: Enter) {
+        self.outra();
+        self.rascunho = false;
+        self.enter = Some(enter);
+    }
+
+    /// Um Enter do motor aqui poderia aprovar a opção de um menu, ou não enviar nada.
+    fn presa(&self) -> bool {
+        self.rascunho && (!self.texto || self.barra || self.colando)
     }
 }
 
@@ -200,6 +329,15 @@ impl Agora {
             let motivo = "O agente está esperando a resposta de uma pergunta. Nada foi digitado.";
             return Some(erro("blocked", motivo));
         }
+        // `ultimo`, e não o estado: o OpenCode o limpa antes de cada aviso.
+        if self.ultimo.is_none() {
+            let motivo = format!(
+                "Este terminal ainda não avisou o estado dele, e pode haver uma pergunta na tela. Nada foi digitado. \
+                 Confira com hc read {}.",
+                self.ficha.address
+            );
+            return Some(erro("not_ready", &motivo));
+        }
         if r.se.is_some() && r.se != self.ficha.status {
             let motivo = "O agente mudou de estado. Nada foi digitado.";
             return Some(erro("status_mismatch", motivo));
@@ -214,19 +352,35 @@ impl Agora {
         if r.pronto_ms.is_some() {
             livre = self.pronta(None).filter(|_| self.pronto())?;
         }
+        // Um Enter que não abriu turno.
+        let parado = c
+            .enter
+            .filter(|e| !self.turno_aberto && self.ficha.turn <= e.turno);
         if let Some(tecla) = c.tecla {
-            if c.rascunho {
+            // O Enter da pessoa pode só ter completado um nome ou aberto um menu: a caixa ainda é dela.
+            if c.rascunho && !self.sobrou(r) || parado.is_some_and(|e| e.da_pessoa) {
                 livre = livre.max(tecla + r.rascunho());
             } else if c.na_pergunta {
                 livre = livre.max(tecla + SEM_TECLA);
             }
         }
-        if let Some((enter, turno)) = c.enter {
-            // Quem não diz o estado não tem turno para esperar.
-            let abriu = self.turno_aberto || self.ficha.turn > turno || self.ficha.status.is_none();
-            livre = livre.max(enter + if abriu { PAUSA } else { RESPIRO });
+        if let Some(e) = c.enter {
+            livre = livre.max(e.hora + if parado.is_some() { RESPIRO } else { PAUSA });
         }
         Some(livre)
+    }
+
+    fn enter_do_motor(&mut self) {
+        self.caixa.enviou(Enter {
+            hora: Instant::now(),
+            turno: self.ficha.turn,
+            da_pessoa: false,
+        });
+    }
+
+    /// Este recado já está na caixa, e só falta o Enter.
+    fn sobrou(&self, r: &Recado) -> bool {
+        self.caixa.sobra.as_ref() == Some(&r.chave())
     }
 
     /// O prazo acabou sem nada digitado.
@@ -303,6 +457,10 @@ impl Terminal {
                     drop(self.mudou.wait_timeout(agora, acorda - hora).unwrap());
                     continue;
                 }
+                if agora.caixa.presa() {
+                    let motivo = "Há um menu ou um texto aberto neste terminal. Nada foi digitado.";
+                    return erro("blocked", motivo);
+                }
             }
             let _vez = self.escrita.lock().unwrap();
             // Tudo de novo, já com a vez de escrever: a pessoa pode ter digitado, e o agente, perguntado. A trava do
@@ -311,13 +469,16 @@ impl Terminal {
             let marcas = {
                 let mut agora = self.agora.lock().unwrap();
                 let livre = agora.livre(r).is_some_and(|l| l <= Instant::now());
-                if !livre || agora.recusar(r).is_some() || !ligado {
+                if !livre || agora.recusar(r).is_some() || agora.caixa.presa() || !ligado {
                     continue;
+                }
+                if agora.sobrou(r) {
+                    drop(agora);
+                    return self.enviar(r);
                 }
                 if agora.caixa.rascunho {
                     // Esquecido há um minuto. Vai sozinho, para não virar uma mensagem só com o recado.
-                    let turno = agora.ficha.turn;
-                    agora.caixa.enviou(Instant::now(), turno);
+                    agora.enter_do_motor();
                     drop(agora);
                     let _ = self.console.escrever(b"\r");
                     continue;
@@ -334,12 +495,12 @@ impl Terminal {
                 return terminou();
             }
             thread::sleep(r.pausa());
-            return self.enviar();
+            return self.enviar(r);
         }
     }
 
     /// O Enter de um recado já na caixa. Com a `escrita` na mão.
-    fn enviar(&self) -> Value {
+    fn enviar(&self, r: &Recado) -> Value {
         let (turno, estado) = {
             let mut agora = self.agora.lock().unwrap();
             if agora.saiu {
@@ -347,15 +508,16 @@ impl Terminal {
             }
             if agora.pergunta().is_some() {
                 // O texto ficou na caixa: o próximo recado não pode se juntar a ele.
-                agora.caixa.rascunho = true;
+                agora.caixa.talvez_menu();
+                agora.caixa.texto = true;
+                agora.caixa.sobra = Some(r.chave());
                 agora.caixa.tecla = Some(Instant::now());
                 let motivo = "O agente fez uma pergunta no meio da entrega. O texto pode ter ficado na tela, sem ser \
                               enviado. Confira antes de mandar de novo.";
                 return erro("uncertain", motivo);
             }
-            let turno = agora.ficha.turn;
-            agora.caixa.enviou(Instant::now(), turno);
-            (turno, agora.ficha.status.clone())
+            agora.enter_do_motor();
+            (agora.ficha.turn, agora.ficha.status.clone())
         };
         match self.console.escrever(b"\r") {
             Ok(()) => json!({"sent": true, "status": estado, "turn": turno}),
@@ -419,25 +581,60 @@ mod tests {
 
     #[test]
     fn enter_que_nao_envia() {
-        for (teclas, rascunho) in [
-            (&["olá"][..], true),
-            (&["olá\r"], false),
-            (&["olá", "\r"], false),
-            (&["um\rdois"], true),
+        let vazia = (false, false);
+        let texto = (true, false);
+        // Há algo na caixa, e um Enter do motor poderia responder a um menu.
+        let presa = (true, true);
+        let mut erradas = Vec::new();
+        for (teclas, esperada) in [
+            (&["olá"][..], texto),
+            (&["olá\r"], vazia),
+            (&["olá", "\r"], vazia),
+            (&["um\rdois"], texto),
             // A marca pode chegar cortada, e o Enter dentro dela é só uma linha.
-            (&["\x1b[20", "0~um\r", "dois\r"], true),
-            (&["\x1b[200~um\rdois\x1b[2", "01~", "\r"], false),
-            // Alt+Enter, e a barra antes do Enter.
-            (&["um\x1b\r"], true),
-            (&["um\\", "\r"], true),
-            (&["um\\\r", "\r"], false),
+            (&["\x1b[20", "0~um\r", "dois\r"], presa),
+            (&["\x1b[200~um\rdois\x1b[2", "01~"], texto),
+            (&["\x1b[200~um\rdois\x1b[2", "01~", "\r"], vazia),
+            // Alt+Enter chega junto; Esc e depois Enter, não.
+            (&["um\x1b\r"], texto),
+            (&["um\x1b", "\r"], vazia),
+            // Com a barra, o Enter é só uma linha.
+            (&["um\\"], presa),
+            (&["um\\", "\r"], texto),
+            (&["um\\\r", "\r"], vazia),
+            // Teclas que não deixam texto.
+            (&["\x1b"], vazia),
+            (&["\x1b[Z", "\x1b[C", "\x1bOD", "\x1b[1;5C"], vazia),
+            (&["\x1b[I", "\x1b[<0;10;5M", "\x1b[<0;10;5m"], vazia),
+            (&["olá", "\x1b[O"], texto),
+            (&["olá", "\x1b"], presa),
+            (&["olá", "\x1b[D"], presa),
+            (&["olá", "\x03"], vazia),
+            // O histórico, ou um menu que o agente não avisou.
+            (&["\x1b[A"], presa),
+            (&["\x1bOB"], presa),
+            (&["\t"], presa),
+            (&["\x1b[B", "\x1b[C"], presa),
+            (&["\x1b[B", "x"], texto),
+            (&["\x1b[B", "\r"], vazia),
+            (&["\x1b[B", "\x03"], vazia),
+            // O texto que veio do histórico continua lá.
+            (&["\x1b[A", "\x1b"], presa),
+            // Só se sabe que esvaziou quando se viu cada letra entrar.
+            (&["ab", "\x7f"], presa),
+            (&["ab", "\x7f", "\x7f"], vazia),
+            (&["ab", "\x1b[D", "\x7f", "\x7f"], presa),
+            (&["@a\r", "b", "\x7f"], presa),
         ] {
             let mut c = Caixa::default();
             for t in teclas {
                 c.digitou(t, Instant::now(), 0, false);
             }
-            assert_eq!(c.rascunho, rascunho, "{teclas:?}");
+            if (c.rascunho, c.presa()) != esperada {
+                erradas.push((teclas, c.rascunho, c.presa()));
+            }
         }
+        assert!(erradas.is_empty(), "{erradas:#?}");
         let mut c = Caixa::default();
         c.digitou("1", Instant::now(), 0, true);
         assert!(!c.rascunho, "respondeu a uma pergunta");
