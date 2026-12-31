@@ -342,7 +342,10 @@ impl Painel {
             false => self.atual(),
         };
         let runs = lista(&atual.tarefas["runs"]);
-        let pastas = arquivo::conhecidas(dirs, runs, &self.movidas.lock().unwrap())?;
+        let pastas = arquivo::conhecidas(dirs, runs, &self.movidas.lock().unwrap());
+        // Sem a leitura, não estar na lista não quer dizer nada: a tela segue com a de antes.
+        let leu = atual.tarefas["runs"].is_array();
+        let pastas = pastas.map_err(|e| if leu { e } else { arquivo::SEM_TAREFAS.into() })?;
         let fim = if arquivar {
             pastas.iter().try_for_each(|p| self.ninguem_em(p))?;
             arquivo::arquivar(&pastas, |p| self.ninguem_em(p))
@@ -355,9 +358,11 @@ impl Painel {
     /// O estado de agora, se dá para confiar nele.
     fn sabendo_quem_trabalha(&self) -> Result<EstadoAtual, String> {
         let atual = self.atual();
-        let leu = atual.tarefas["runs"].is_array() && atual.terminais.is_array();
-        if atual.conexao["ok"] != true || !leu {
+        if atual.conexao["ok"] != true || !atual.terminais.is_array() {
             return Err(arquivo::SEM_SABER.into());
+        }
+        if !atual.tarefas["runs"].is_array() {
+            return Err(arquivo::SEM_TAREFAS.into());
         }
         if !atual.limites["pendentes"].is_array() {
             return Err(arquivo::SEM_PERGUNTAS.into());
@@ -1779,6 +1784,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             }
             let motivo = match falta {
                 "limites" => "Não deu para ler as perguntas de modelo. Atualize o Dux Herdr.",
+                "tarefas" => "Não deu para ler as tarefas. Espere um instante e tente de novo.",
                 _ => "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.",
             };
             let fim = painel.mover_tarefas(&dirs, true);
@@ -1828,6 +1834,21 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         assert_eq!(painel.mover_tarefas(&dirs, true), Err(motivo.into()));
         fs::remove_file(Path::new(&dirs[0]).join("qa.task.md")).unwrap();
         assert_eq!(painel.mover_tarefas(&dirs, true), Ok(foi));
+    }
+
+    /// A tela segue com as tarefas de antes, e "não está na lista" seria falso.
+    #[test]
+    fn restaurar_depois_de_uma_leitura_que_falhou_diz_isso() {
+        let pasta = Pasta::nova();
+        let (login, run) = entregue(&pasta, "_arquivo/login");
+        let painel = com_tarefas(json!([run]));
+        painel.publicar_tarefas(json!({"erro": "Falhou."}), &|_, _| {});
+        let motivo = "Não deu para ler as tarefas. Espere um instante e tente de novo.";
+        assert_eq!(
+            painel.mover_tarefas(std::slice::from_ref(&login), false),
+            Err(motivo.into())
+        );
+        assert!(Path::new(&login).is_dir());
     }
 
     #[test]

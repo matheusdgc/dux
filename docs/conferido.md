@@ -20,9 +20,7 @@ Os limites, o arquivo de tarefas, a fila e a escolha repetida, com o app compila
 - Copiar a sigla e colar na busca do Dux.
 - A oferta de repetir e dois "Desfazer" juntos, em 1280 e 640 px, com a letra "Muito maior": pelo teclado, nos dois sentidos, nada com foco ficou coberto.
 
-Sobrou um defeito: se a leitura das tarefas falha uma vez, "Arquivar" recusa dizendo que não há conexão com o Herdr. Está em [limitacoes.md](limitacoes.md).
-
-Os testes automáticos do Rust passaram: 340, e mais os 2 que comparam o Dux com uma cópia dos scripts.
+Os testes automáticos do Rust passaram: 342, e mais os 2 que comparam o Dux com uma cópia dos scripts.
 
 ## Na 0.7.0
 

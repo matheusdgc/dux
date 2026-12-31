@@ -13,10 +13,12 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 
 use super::fila;
+use super::papeis::com_maiuscula;
 use super::projetos::{dentro, norm};
 use crate::hc::terminais::Terminal;
 
 pub const SEM_SABER: &str = "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela.";
+pub const SEM_TAREFAS: &str = "Não deu para ler as tarefas. Espere um instante e tente de novo.";
 pub const SEM_PERGUNTAS: &str = "Não deu para ler as perguntas de modelo. Atualize o Dux Herdr.";
 const FORA: &str = "Esta tarefa não está na lista do Dux.";
 const MUDOU: &str = "A tarefa mudou de lugar. Confira a lista.";
@@ -73,6 +75,13 @@ pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
     let dir = Path::new(run["dir"].as_str().unwrap_or_default());
     let gravado = |nome: &str| fs::metadata(dir.join(nome)).and_then(|m| m.modified()).ok();
     let ha = |segundos: f64| UNIX_EPOCH + Duration::from_secs_f64((s.agora - segundos).max(0.0));
+    // O papel que esta tarefa ainda não mostra na leitura pode estar em outra.
+    let nome_do = |papel: &str| {
+        let lidos = s.runs.iter().filter_map(|r| r["roles"].as_array());
+        let mut lidos = lidos.flatten().filter(|x| x["role"] == papel);
+        let rotulo = lidos.find_map(|x| x["label"].as_str());
+        rotulo.map_or_else(|| com_maiuscula(papel), str::to_owned)
+    };
     // De cada papel, o nome na tela e quando ele foi chamado.
     let mut papeis: BTreeMap<String, (String, Option<SystemTime>)> = BTreeMap::new();
     // Os do disco também: um papel pode ter sido chamado depois da última leitura.
@@ -82,7 +91,7 @@ pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
                 let nome = arquivo.file_name().to_string_lossy().into_owned();
                 if let Some(papel) = nome.strip_suffix(".task.md") {
                     let chamado = gravado(&nome).unwrap_or(ha(0.0));
-                    papeis.insert(papel.to_owned(), (papel.to_owned(), Some(chamado)));
+                    papeis.insert(papel.to_owned(), (nome_do(papel), Some(chamado)));
                 }
             }
         }
@@ -92,8 +101,8 @@ pub fn quem_trabalha(run: &Value, s: &Sabido) -> Option<String> {
     }
     for papel in run["roles"].as_array().into_iter().flatten() {
         if let Some(role) = papel["role"].as_str() {
-            let rotulo = papel["label"].as_str().unwrap_or(role);
-            papeis.entry(role.to_owned()).or_default().0 = rotulo.to_owned();
+            let rotulo = papel["label"].as_str().map(str::to_owned);
+            papeis.entry(role.to_owned()).or_default().0 = rotulo.unwrap_or_else(|| nome_do(role));
         }
     }
     // Como o `fresh` do `herdr-runs`: a entrega mais velha que a tarefa é da rodada anterior.
@@ -623,17 +632,26 @@ mod tests {
     fn o_papel_do_disco_tambem_conta() {
         let raiz = Pasta::nova();
         let login = tarefa(&raiz, "login");
-        let sabido = Sabido {
-            runs: &[],
-            terminais: &[terminal(
-                json!({"name": "login-back-claude", "status": {"state": "working"}}),
-            )],
-            pendentes: &[],
-            agora: agora(),
-        };
         let so_a_pasta = json!({"run": "login", "dir": login});
-        let motivo = quem_trabalha(&so_a_pasta, &sabido);
-        assert_eq!(motivo.as_deref(), Some("back está trabalhando nela."));
+        let quem = |papel: &str, runs: &[Value]| {
+            let nome = format!("login-{papel}-claude");
+            let trabalha = json!({"name": nome, "status": {"state": "working"}});
+            let sabido = Sabido {
+                runs,
+                terminais: &[terminal(trabalha)],
+                pendentes: &[],
+                agora: agora(),
+            };
+            quem_trabalha(&so_a_pasta, &sabido)
+        };
+        let motivo = |nome: &str| Some(format!("{nome} está trabalhando nela."));
+        assert_eq!(quem("back", &[]), motivo("Back"));
+        // O nome é o que a leitura deu a este papel em outra tarefa.
+        gravar(login.join("qa.task.md"), "Teste.");
+        let outra =
+            [json!({"run": "pix", "roles": [{"role": "back"}, {"role": "qa", "label": "QA"}]})];
+        assert_eq!(quem("qa", &outra), motivo("QA"));
+        assert_eq!(quem("back", &outra), motivo("Back"));
     }
 
     #[test]

@@ -1,4 +1,6 @@
 import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
+// @ts-expect-error o projeto não tem os tipos do Node
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { tresBlocos } from "../../tests/arranjo";
 import { duasOrganizacoes, papel, pendente, run, terminal } from "../../tests/exemplos";
@@ -349,6 +351,15 @@ describe("a oferta não cobre o botão em foco", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  test("com um \"Desfazer\" de tarefa, ela prende em cima e ele embaixo dela", () => {
+    const doBloco = readFileSync("src/blocos/bloco.css", "utf8"), dosTimes = readFileSync("src/blocos/times.css", "utf8");
+    // Só uma recusa, que pode ser longa, deixa a oferta solta.
+    expect(doBloco).toContain('.repetir:has(> .botoes):not(:has(> ul, ~ .desfazer [role="alert"])) {');
+    expect(dosTimes).toMatch(/@container conteudo \(height >= 26em\) and \(width >= 18em\) \{\s*\.times > \.lista:has\(> \.repetir > \.botoes\):not\(:has\(> \.repetir > ul, > \.desfazer \[role="alert"\]\)\) \{\s*--embaixo-da-oferta: var\(--altura-da-oferta, 0px\);/);
+    expect(dosTimes).toContain("top: calc(var(--embaixo-da-oferta, 0px) - var(--e2));");
+    expect(dosTimes).toContain("scroll-padding-top: calc(var(--embaixo-da-oferta, 0px) + var(--altura-do-desfazer, 0px) + var(--anel) + var(--anel-fora));");
   });
 
   test("a altura dela vai para quem rola", async () => {

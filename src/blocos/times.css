@@ -44,12 +44,19 @@
   margin: calc(-1 * var(--e2)) 0 var(--e2);
   padding: var(--e2) var(--e2) 0 var(--e3);
   position: sticky;
-  top: calc(-1 * var(--e2));
+  top: calc(var(--embaixo-da-oferta, 0px) - var(--e2));
   z-index: 1;
 }
 
 .times > .lista:has(> .desfazer[data-foi]) {
-  scroll-padding-top: calc(var(--altura-do-desfazer, 0px) + var(--anel) + var(--anel-fora));
+  scroll-padding-top: calc(var(--embaixo-da-oferta, 0px) + var(--altura-do-desfazer, 0px) + var(--anel) + var(--anel-fora));
+}
+
+/* Quando a oferta de repetir também prende: a mesma condição de bloco.css. */
+@container conteudo (height >= 26em) and (width >= 18em) {
+  .times > .lista:has(> .repetir > .botoes):not(:has(> .repetir > ul, > .desfazer [role="alert"])) {
+    --embaixo-da-oferta: var(--altura-da-oferta, 0px);
+  }
 }
 
 .bloco.times .time + .time {

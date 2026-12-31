@@ -389,7 +389,7 @@ fn sem_aspas(valor: &str) -> &str {
 }
 
 /// Como o `capitalize` do Python, que dá o nome no `herdr-runs`.
-fn com_maiuscula(nome: &str) -> String {
+pub(super) fn com_maiuscula(nome: &str) -> String {
     let mut letras = nome.chars();
     let primeira = letras.next().into_iter().flat_map(char::to_uppercase);
     primeira.collect::<String>() + &letras.as_str().to_lowercase()

@@ -382,9 +382,9 @@ p.nao-voltou:empty {
   margin-top: calc(var(--e1) / 2);
 }
 
-/* A tarefa respondida pode estar longe do alto: a oferta acompanha a rolagem. Aberta não, porque a lista pode ser mais alta que o bloco; nem com pouco espaço, que ela tomaria quase todo; nem com o "Desfazer" de um projeto, que prende no mesmo lugar. */
+/* A tarefa respondida pode estar longe do alto: a oferta acompanha a rolagem. Aberta não, porque a lista pode ser mais alta que o bloco; nem com pouco espaço, que ela tomaria quase todo; nem com um "Desfazer" recusado, que já toma o alto. Um "Desfazer" sem recusa prende embaixo dela. */
 @container conteudo (height >= 26em) and (width >= 18em) {
-  .repetir:has(> .botoes):not(:has(> ul, ~ .desfazer[data-foi])) {
+  .repetir:has(> .botoes):not(:has(> ul, ~ .desfazer [role="alert"])) {
     background: var(--dv-group-view-background-color);
     /* Cobre também as folgas dos lados. */
     box-shadow: calc(-1 * var(--e3)) 0 var(--dv-group-view-background-color), var(--e3) 0 var(--dv-group-view-background-color);

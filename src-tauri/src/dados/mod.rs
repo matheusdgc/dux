@@ -21,13 +21,15 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{MissedTickBehavior, interval, sleep};
 
 use crate::hc::terminais::Terminal;
 use observador::observar;
 use scripts::ErroScript;
 
 const RELER_LIMITES: Duration = Duration::from_secs(5 * 60);
+/// Entre a leitura das tarefas que falhou e a segunda tentativa.
+const UM_INSTANTE: Duration = Duration::from_millis(300);
 
 /// Em segundos, com a fração: o `mtime` das tarefas também a tem.
 pub fn agora() -> f64 {
@@ -94,10 +96,17 @@ pub async fn seguir_tarefas<Fut>(
     };
     let leituras = async {
         loop {
-            let pastas = atuais.borrow().clone();
-            // Antes de rodar: o que for entregue daí em diante pode não estar no resultado.
-            let lido_em = agora();
-            let lido = rodar(pastas).await;
+            let ler = async || {
+                let pastas = atuais.borrow().clone();
+                // Antes de rodar: o que for entregue daí em diante pode não estar no resultado.
+                (agora(), rodar(pastas).await)
+            };
+            let (mut lido_em, mut lido) = ler().await;
+            // O `herdr-runs` quebra se uma pasta muda de lugar no meio da leitura, como ao arquivar.
+            if matches!(lido, Err(ErroScript::Saida { .. })) {
+                sleep(UM_INSTANTE).await;
+                (lido_em, lido) = ler().await;
+            }
             emitir(ou_erro(lido.map(|mut tarefas| {
                 tarefas["lido_em"] = json!(lido_em);
                 tarefas
@@ -316,7 +325,7 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
-    use tokio::time::{Instant, sleep, timeout};
+    use tokio::time::{Instant, timeout};
 
     use super::observador::observar_pasta;
     use super::teste::{Pasta, gravar, terminal};
@@ -394,6 +403,48 @@ mod tests {
         // Uma falha não traz hora: vale a da leitura que está na tela.
         assert!(emitidos[1]["erro"].is_string());
         assert_eq!(emitidos[1].get("lido_em"), None);
+    }
+
+    /// Uma pasta que muda de lugar no meio da leitura derruba o script, e o próprio Dux as muda ao arquivar.
+    #[tokio::test(start_paused = true)]
+    async fn a_falha_do_script_e_relida_antes_de_ir_para_a_tela() {
+        let saida = || ErroScript::Saida {
+            codigo: 1,
+            stderr: "FileNotFoundError".into(),
+        };
+        let casos = [
+            (vec![Some(saida()), None], 2, true),
+            (vec![Some(saida()), Some(saida()), None], 2, false),
+            (vec![Some(ErroScript::Tempo), None], 1, false),
+            (vec![Some(ErroScript::NaoEncontrado), None], 1, false),
+            (vec![Some(ErroScript::NaoAbriu("x".into())), None], 1, false),
+        ];
+        for (respostas, leituras, deu_certo) in casos {
+            let caso = format!("{respostas:?}");
+            let (_pastas, pastas) = watch::channel(vec![]);
+            let (_terminais, terminais) = watch::channel(vec![]);
+            let gatilho = Notify::new();
+            let respostas = RefCell::new(respostas.into_iter());
+            let (comecos, emitidos) = (RefCell::new(vec![]), RefCell::new(vec![]));
+            let rodar = |_| {
+                comecos.borrow_mut().push(agora());
+                std::thread::sleep(Duration::from_millis(5));
+                let erro = respostas.borrow_mut().next().unwrap();
+                async { erro.map_or_else(|| Ok(json!({"runs": []})), Err) }
+            };
+            let emitir = |v| emitidos.borrow_mut().push(v);
+            tokio::select! {
+                _ = seguir_tarefas(pastas, terminais, &gatilho, rodar, emitir) => panic!("parou"),
+                _ = sleep(SEGUNDO * 60) => {}
+            }
+            let (comecos, emitidos) = (comecos.borrow(), emitidos.borrow());
+            assert_eq!((comecos.len(), emitidos.len()), (leituras, 1), "{caso}");
+            assert_eq!(emitidos[0]["runs"].is_array(), deu_certo, "{caso}");
+            if deu_certo {
+                // A hora é a da leitura que valeu.
+                assert!(emitidos[0]["lido_em"].as_f64().unwrap() > comecos[0]);
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]
