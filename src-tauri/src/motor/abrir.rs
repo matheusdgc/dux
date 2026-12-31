@@ -5,9 +5,9 @@ use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::comando::{Recusa, ligar, pedir_por, vivo};
+use super::comando::{Recusa, ligar, ou_recusa, pedir_por, vivo};
 use super::ficha::{self, Ficha};
 use super::segurador::{self, Pedido};
 use super::sistema;
@@ -23,6 +23,15 @@ pub struct Opcoes {
     pub sem_pai: bool,
     /// Tem pai, mas continua quando ele termina.
     pub sobrevive: bool,
+    pub template: Option<String>,
+}
+
+/// O terminal de onde o `hc` foi chamado. O de outro motor não conta. O programa já roda enquanto a ficha ainda diz
+/// que ele está abrindo.
+pub fn daqui() -> Option<Ficha> {
+    let address = env::var("HC_TERMINAL_ID").ok()?;
+    let mut fichas = ficha::ler_todas().into_iter();
+    fichas.find(|f| f.address == address).filter(vivo)
 }
 
 pub fn abrir(o: Opcoes, programa: &[String]) -> Result<Ficha, Recusa> {
@@ -38,13 +47,7 @@ pub fn abrir(o: Opcoes, programa: &[String]) -> Result<Ficha, Recusa> {
             let falta = "A pasta de trabalho não existe.";
             ("invalid_params".to_owned(), falta.to_owned())
         })?;
-    // O terminal de onde o `hc` foi chamado. O de outro motor não conta. O programa já roda enquanto a ficha ainda diz
-    // que ele está abrindo.
-    let daqui = env::var("HC_TERMINAL_ID")
-        .ok()
-        .and_then(|a| ficha::ler_todas().into_iter().find(|f| f.address == a))
-        .filter(vivo)
-        .map(|f| f.address);
+    let daqui = daqui().map(|f| f.address);
     let mut ambiente = segurador::ambiente_daqui();
     ambiente.push((ABRIR.into(), roteiro(programa)));
     let pedido = Pedido {
@@ -52,6 +55,7 @@ pub fn abrir(o: Opcoes, programa: &[String]) -> Result<Ficha, Recusa> {
         labels: o.labels.into_iter().collect(),
         parent: daqui.clone().filter(|_| !o.sem_pai),
         sobrevive: o.sobrevive,
+        template: o.template,
         ambiente,
         ..Pedido::novo(
             format!(r#""{}" -c "eval \"${ABRIR}\"""#, sh.display()),
@@ -71,17 +75,10 @@ pub fn abrir(o: Opcoes, programa: &[String]) -> Result<Ficha, Recusa> {
             let perdida = "A resposta se perdeu, e o agente pode ter aberto. Confira com hc ls antes de tentar de novo.";
             ("internal".to_owned(), perdida.to_owned())
         })?;
-        return ficha_ou_recusa(r);
+        return serde_json::from_value(ou_recusa(r)?)
+            .map_err(|e| ("internal".to_owned(), e.to_string()));
     }
     segurador::abrir(pedido).map_err(|e| segurador::recusa(&e))
-}
-
-fn ficha_ou_recusa(r: Value) -> Result<Ficha, Recusa> {
-    if let Some(e) = r.get("error") {
-        let campo = |c: &str| e[c].as_str().unwrap_or_default().to_owned();
-        return Err((campo("kind"), campo("message")));
-    }
-    serde_json::from_value(r).map_err(|e| ("internal".to_owned(), e.to_string()))
 }
 
 /// Pela linha de comando, o `sh` do Git corta calado um argumento depois de 8 mil letras. Por uma variável, não.

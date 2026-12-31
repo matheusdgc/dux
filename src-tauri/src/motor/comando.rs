@@ -3,12 +3,13 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::thread;
+use std::sync::mpsc::channel;
 use std::time::Duration;
+use std::{env, fs, thread};
 
 use serde_json::{Value, json};
 
-use super::abrir::{Opcoes, abrir};
+use super::abrir::{Opcoes, abrir, daqui};
 use super::ficha::{self, Estado, Ficha};
 use super::guardado::Guardado;
 use super::quadro::{Decodificador, Quadro, Tipo, codificar};
@@ -20,6 +21,10 @@ pub type Recusa = (String, String);
 
 /// Quanto esperar por uma vaga no canal de um segurador ocupado.
 const PRAZO: Duration = Duration::from_secs(10);
+/// O segurador responde a um recado em até 85 s. Depois disto, não responde mais.
+const PRAZO_DO_RECADO: Duration = Duration::from_secs(95);
+/// Quanto um agente aberto por um modelo tem para ficar pronto.
+const PRAZO_DE_ABRIR: Duration = Duration::from_secs(60);
 /// shortcut: olha as fichas de tempos em tempos, trocar por um aviso do Windows se passar de umas centenas delas.
 const RONDA_DOS_EVENTOS: Duration = Duration::from_millis(300);
 
@@ -35,6 +40,9 @@ fn interno(e: io::Error) -> Recusa {
 pub fn rodar(verbo: &str, args: &[String]) -> Result<(Value, i32), Recusa> {
     if verbo == "run" {
         return run(args).map(|v| (v, 0));
+    }
+    if verbo == "send" {
+        return enviar(args).map(|v| (v, 0));
     }
     // Nos outros verbos os scripts põem as opções em qualquer lugar.
     let (mut todos, mut prazo, mut linhas, mut alvos) = (false, 180, 0, Vec::new());
@@ -72,7 +80,7 @@ pub fn rodar(verbo: &str, args: &[String]) -> Result<(Value, i32), Recusa> {
             std::process::exit(0)
         }
         ("get", [alvo]) => mostrar(&achar(alvo)?)?,
-        ("wait", [alvo]) => return esperar(&achar(alvo)?, prazo),
+        ("wait", [alvo]) => return esperar(&achar(alvo)?, prazo, None),
         ("kill", [alvo]) => encerrar(&achar(alvo)?)?,
         ("rm", [alvo]) => tirar(&achar(alvo)?)?,
         ("label", [alvo, pares @ ..]) if !pares.is_empty() => rotular(alvo, pares)?,
@@ -84,7 +92,7 @@ pub fn rodar(verbo: &str, args: &[String]) -> Result<(Value, i32), Recusa> {
     Ok((v, 0))
 }
 
-/// Volta assim que o terminal abre, com ou sem `--bg`.
+/// Volta assim que o terminal abre, com ou sem `--bg`; com um modelo, assim que a primeira mensagem chega ou não.
 /// shortcut: `--no-notify` e `--keep` só são aceitos, o aviso ao pai e a limpeza chegam na 0.8.
 fn run(args: &[String]) -> Result<Value, Recusa> {
     let mut o = Opcoes {
@@ -93,7 +101,10 @@ fn run(args: &[String]) -> Result<Value, Recusa> {
         labels: Vec::new(),
         sem_pai: false,
         sobrevive: false,
+        template: None,
     };
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    let mut prazo = PRAZO_DE_ABRIR;
     let mut i = 0;
     while let Some(a) = args.get(i).filter(|a| a.starts_with('-')) {
         i += 1;
@@ -113,6 +124,11 @@ fn run(args: &[String]) -> Result<Value, Recusa> {
                     _ => o.labels.push(par(valor)?),
                 }
             }
+            #[cfg(debug_assertions)]
+            "--prazo-de-teste" => {
+                prazo = de_teste(args.get(i));
+                i += 1;
+            }
             // Nunca vira programa: quem chamou queria outra coisa.
             _ => return recusa("invalid_params", "Opção desconhecida."),
         }
@@ -121,10 +137,145 @@ fn run(args: &[String]) -> Result<Value, Recusa> {
     if programa.is_empty() {
         return recusa("invalid_params", "Falta o programa.");
     }
+    let modelo = modelo(&programa[0])?;
+    if modelo.is_some() && programa.len() > 2 {
+        return recusa("invalid_params", "A tarefa é um argumento só.");
+    }
     ficha::arrumar(segurador::agora_ms());
-    let f = abrir(o, programa)?;
+    let Some((command, instrucoes)) = modelo else {
+        let f = abrir(o, programa)?;
+        avisar_se_preso(&f);
+        return Ok(aberto(&f));
+    };
+    o.template = Some(programa[0].clone());
+    let f = abrir(o, &["sh".into(), "-c".into(), command])?;
     avisar_se_preso(&f);
-    Ok(json!({"address": f.address, "name": f.name, "state": f.state, "cwd": f.cwd}))
+    let tarefa = programa.get(1).map_or("", |t| t.trim());
+    let partes = [instrucoes.trim(), tarefa];
+    let partes: Vec<_> = partes.into_iter().filter(|p| !p.is_empty()).collect();
+    let mut r = aberto(&f);
+    if partes.is_empty() {
+        r["first_message"] = Value::Null;
+        return Ok(r);
+    }
+    let pedido = json!({
+        "op": "entregar",
+        "texto": partes.join("\n\n"),
+        "pronto_ms": prazo.as_millis() as u64,
+    });
+    // O terminal fica aberto em todos os casos.
+    r["first_message"] = match entregar(&f.address, pedido, prazo + PRAZO) {
+        Ok(_) => json!({"sent": true}),
+        Err((kind, _)) if kind == "blocked" => json!({"sent": false, "reason": kind}),
+        Err((kind, m)) => return Err((kind, format!("O terminal {} abriu. {m}", f.address))),
+    };
+    Ok(r)
+}
+
+fn aberto(f: &Ficha) -> Value {
+    json!({"address": f.address, "name": f.name, "state": f.state, "cwd": f.cwd})
+}
+
+#[cfg(debug_assertions)]
+fn de_teste(ms: Option<&String>) -> Duration {
+    Duration::from_millis(ms.and_then(|ms| ms.parse().ok()).expect("milissegundos"))
+}
+
+/// O comando e as instruções de `templates/<nome>.md`. Nada: não há modelo com este nome, e ele é um programa.
+fn modelo(nome: &str) -> Result<Option<(String, String)>, Recusa> {
+    let letra = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
+    let pasta = env::var_os("HERDR_CORE_DIR").map(Into::into).or_else(|| {
+        let dados = env::var_os("APPDATA")?;
+        Some(std::path::Path::new(&dados).join("herdr-core"))
+    });
+    let Some(pasta) = pasta.filter(|_| nome.chars().all(letra)) else {
+        return Ok(None);
+    };
+    let texto = match fs::read_to_string(pasta.join("templates").join(format!("{nome}.md"))) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        t => t.map_err(interno)?.replace("\r\n", "\n"),
+    };
+    let texto = texto.trim_start_matches('\u{feff}');
+    let partes = texto.strip_prefix("---\n").and_then(|t| {
+        // As instruções podem faltar, e a última linha também pode ser a do `---`.
+        t.split_once("\n---\n")
+            .or_else(|| Some((t.strip_suffix("\n---")?, "")))
+    });
+    let command = partes.and_then(|(cabeca, _)| {
+        let mut linhas = cabeca.lines();
+        linhas.find_map(|l| Some(l.strip_prefix("command:")?.trim()))
+    });
+    match (partes, command) {
+        (Some((_, instrucoes)), Some(command)) if !command.is_empty() => {
+            Ok(Some((command.to_owned(), instrucoes.to_owned())))
+        }
+        _ => recusa("invalid_params", "Este modelo não diz qual comando abrir."),
+    }
+}
+
+/// As opções vêm antes do alvo. O que vem depois é o texto, como estiver.
+fn enviar(args: &[String]) -> Result<Value, Recusa> {
+    let (mut espera, mut prazo) = (false, 180);
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    let mut limite = PRAZO_DO_RECADO;
+    let mut resto = args.iter();
+    let alvo = loop {
+        match resto.next().map(String::as_str) {
+            Some("--json") => {}
+            Some("--wait") => espera = true,
+            Some("--timeout") => match resto.next().and_then(|s| s.parse().ok()) {
+                Some(s) => prazo = s,
+                None => return recusa("invalid_params", "O prazo é um número de segundos."),
+            },
+            #[cfg(debug_assertions)]
+            Some("--prazo-de-teste") => limite = de_teste(resto.next()),
+            Some(o) if o.starts_with("--") => {
+                return recusa("invalid_params", "Opção desconhecida.");
+            }
+            alvo => break alvo,
+        }
+    };
+    let (Some(alvo), [texto]) = (alvo, resto.as_slice()) else {
+        return recusa("invalid_params", "Falta ou sobra algo neste comando.");
+    };
+    let f = achar(alvo)?;
+    let de = daqui().map(|d| format!("{} {}", d.address, d.name.unwrap_or_default()));
+    let pedido = json!({"op": "entregar", "texto": texto, "de": de.as_deref().map(str::trim)});
+    let mut r = entregar(&f.address, pedido, limite)?;
+    r["terminal"] = json!(f.address);
+    if !espera {
+        return Ok(r);
+    }
+    let turno = r["turn"].as_u64().unwrap_or(0);
+    // O recado já foi: daqui em diante um erro não pode parecer que não.
+    let Ok((mut v, _)) = esperar(&f, prazo, Some(turno)) else {
+        r["reason"] = json!("unknown");
+        return Ok(r);
+    };
+    if v["reason"] == "timeout" && v["turn"].as_u64() <= Some(turno) {
+        v["reason"] = json!("not_started");
+    }
+    v["sent"] = json!(true);
+    Ok(v)
+}
+
+/// Um recado, uma vez só. Fora de `uncertain`, um erro é a certeza de que o agente não o recebeu.
+fn entregar(address: &str, pedido: Value, limite: Duration) -> Result<Value, Recusa> {
+    let canal = match ligar(address) {
+        Err(e) if acabou(&e) => return recusa("finished", "Este agente já terminou."),
+        Err(_) => return recusa("cancelled", "O terminal está ocupado. Nada foi entregue."),
+        Ok(c) => c,
+    };
+    let (avisar, chegou) = channel();
+    // À parte: a leitura do canal não tem prazo. Ao desistir, este processo sai, e o segurador vê.
+    thread::spawn(move || avisar.send(pedir_por(canal, &pedido).map(|(r, _)| r)));
+    let Ok(Ok(r)) = chegou.recv_timeout(limite) else {
+        let mensagem = format!(
+            "Não deu para saber se a mensagem chegou. Confira com hc read {address} antes de mandar de novo."
+        );
+        return recusa("uncertain", &mensagem);
+    };
+    ou_recusa(r)
 }
 
 pub fn avisar_se_preso(f: &Ficha) {
@@ -166,6 +317,15 @@ fn acabou(e: &io::Error) -> bool {
 
 pub fn pedir(address: &str, pedido: &Value) -> io::Result<Value> {
     pedir_por(ligar(address)?, pedido).map(|(resposta, _)| resposta)
+}
+
+/// A resposta do segurador, ou o erro que veio nela.
+pub fn ou_recusa(r: Value) -> Result<Value, Recusa> {
+    let Some(e) = r.get("error") else {
+        return Ok(r);
+    };
+    let campo = |c: &str| e[c].as_str().unwrap_or_default().to_owned();
+    Err((campo("kind"), campo("message")))
 }
 
 pub fn ligar(address: &str) -> io::Result<File> {
@@ -288,8 +448,9 @@ fn listar(todos: bool) -> Value {
 }
 
 /// Prazo vencido não é erro: o agente segue trabalhando. Quem terminou devolve o código do programa.
-fn esperar(f: &Ficha, prazo: u64) -> Result<(Value, i32), Recusa> {
-    let pedido = json!({"op": "esperar", "prazo_ms": prazo.saturating_mul(1000)});
+fn esperar(f: &Ficha, prazo: u64, depois: Option<u64>) -> Result<(Value, i32), Recusa> {
+    let prazo_ms = prazo.saturating_mul(1000);
+    let pedido = json!({"op": "esperar", "prazo_ms": prazo_ms, "depois_do_turno": depois});
     let v = match pedir(&f.address, &pedido) {
         Err(e) if acabou(&e) => json!(achar(&f.address)?),
         r => r.map_err(interno)?,

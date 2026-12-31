@@ -81,6 +81,8 @@
 - Se o tamanho do terminal muda enquanto o agente escreve, o Windows às vezes não entrega algumas linhas, e elas não aparecem nem na tela nem em `hc read`. Quando não dá para ter certeza de que um trecho é o mesmo, o Dux o mostra duas vezes, em vez de arriscar perdê-lo.
 - Um agente que cai, ou é encerrado à força junto com o programa que segura o terminal dele, não deixa o fim da tela guardado.
 - Na última coluna do terminal, um símbolo como ⚠️ aparece estreito em `hc read`.
+- Um texto que você deixou sem enviar segura as mensagens dos outros agentes por 60 segundos sem tecla. Depois disso ele é enviado sozinho, e a mensagem vai em seguida. Vale também para um menu do agente que ficou aberto: o Enter escolhe a opção marcada.
+- Se um agente faz uma pergunta no instante em que uma mensagem chega, o texto dela pode ficar na caixa dele, sem ser enviado. Quem mandou recebe o aviso para conferir.
 
 ## Nos limites
 

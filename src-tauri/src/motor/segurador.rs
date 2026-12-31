@@ -1,6 +1,6 @@
 //! O segurador: um processo por terminal. Roda o agente, guarda a saída e atende o canal até o agente terminar.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -19,6 +19,10 @@ use super::guardado::Guardado;
 use super::quadro::{Decodificador, Quadro, Tipo, codificar};
 use super::sistema::{self, Canal, Console};
 use super::tela;
+
+#[path = "entrega.rs"]
+mod entrega;
+use entrega::{Caixa, Colagem, Quem, Recado, SEM_TECLA};
 
 /// Muda quando um lado deixa de entender o outro.
 const PROTOCOLO: u32 = 1;
@@ -64,6 +68,9 @@ pub struct Pedido {
     pub rows: u16,
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
+    /// O modelo de onde ele veio.
+    #[serde(default)]
+    pub template: Option<String>,
     #[serde(default)]
     pub parent: Option<String>,
     /// Continua quando o pai termina.
@@ -86,6 +93,7 @@ impl Pedido {
             cols: colunas(),
             rows: fileiras(),
             labels: BTreeMap::new(),
+            template: None,
             parent: None,
             sobrevive: false,
             ambiente: Vec::new(),
@@ -200,7 +208,9 @@ struct Terminal {
     guardado: Mutex<Guardado>,
     /// Só por instantes: quem lê a saída do agente passa por aqui a cada pedaço.
     agora: Mutex<Agora>,
-    /// O estado mudou, o disco alcançou a ficha ou ninguém mais espera.
+    /// Quem digita. Um recado fica com ela do texto ao Enter. Vem antes de `agora`.
+    escrita: Mutex<()>,
+    /// O estado mudou, o disco alcançou a ficha, a fila andou ou ninguém mais espera.
     mudou: Condvar,
     /// O nome tem um canal só para ele, que ninguém atende: o Windows recusa um segundo dono.
     nome: Mutex<Option<Canal>>,
@@ -220,8 +230,16 @@ struct Agora {
     ultima_saida: Instant,
     /// Do que falou há mais tempo ao mais recente.
     ajudantes: Vec<Aviso>,
-    /// Quantos pedidos `esperar` ainda não foram respondidos.
+    /// Quantos pedidos demorados ainda não foram respondidos.
     esperando: usize,
+    /// O programa saiu, mesmo que a ficha ainda não diga.
+    saiu: bool,
+    /// O agente pediu as marcas em volta de um texto colado.
+    colagem: bool,
+    caixa: Caixa,
+    /// Os recados que esperam, na ordem de chegada, e o último número dado.
+    fila: VecDeque<u64>,
+    senha: u64,
 }
 
 impl Agora {
@@ -236,6 +254,11 @@ impl Agora {
             ultima_saida: hora,
             ajudantes: Vec::new(),
             esperando: 0,
+            saiu: false,
+            colagem: false,
+            caixa: Caixa::default(),
+            fila: VecDeque::new(),
+            senha: 0,
         }
     }
 
@@ -292,7 +315,11 @@ impl Agora {
             return Some(self.desde);
         }
         match self.ficha.status.as_deref()? {
-            "blocked" => Some(self.desde),
+            // Quem acabou de responder já resolveu este pedido, e o agente ainda não disse. Se continua, é outro.
+            "blocked" => Some(match self.caixa.tecla {
+                Some(tecla) if tecla > self.desde => tecla + SEM_TECLA,
+                _ => self.desde,
+            }),
             "working" => None,
             _ if depois.is_some_and(|turno| self.ficha.turn <= turno) => None,
             _ => Some((self.ultima_saida + QUIETA).min(self.desde + TETO_DA_QUIETA)),
@@ -345,7 +372,7 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
         status_kind: None,
         status_ms: None,
         turn: 0,
-        template: None,
+        template: p.template,
         parent: p.parent,
         cwd: p.cwd,
         labels: p.labels,
@@ -382,6 +409,7 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
         console,
         guardado: Mutex::new(Guardado::novo(f.cols, f.rows)),
         agora: Mutex::new(Agora::novo(f)),
+        escrita: Mutex::new(()),
         mudou: Condvar::new(),
         nome: Mutex::new(nome),
     });
@@ -408,6 +436,8 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
     let t = terminal.clone();
     thread::spawn(move || {
         let codigo = t.console.esperar();
+        t.agora.lock().unwrap().saiu = true;
+        t.mudou.notify_all();
         // O que o agente escreveu por último ainda está a caminho.
         thread::sleep(Duration::from_millis(100));
         // Fechar enquanto um programa nasce esconde o aviso dele. Nascer leva um instante.
@@ -478,6 +508,13 @@ enum Op {
     Saida,
     Digitar {
         texto: String,
+        #[serde(default)]
+        quem: Quem,
+    },
+    Entregar(Recado),
+    /// Responde à pergunta que está na tela.
+    Teclas {
+        teclas: Vec<String>,
     },
     Tamanho {
         cols: u16,
@@ -507,11 +544,14 @@ impl Terminal {
     fn guardar_tudo(&self, mut saida: impl Read, perguntou: &SyncSender<()>) {
         let mut pedaco = vec![0; 16 * 1024];
         let mut avisos = Avisos::default();
+        let mut colagem = Colagem::default();
         while let Ok(n @ 1..) = saida.read(&mut pedaco) {
             // Antes do aviso: quem o vê já encontra guardado o que veio com ele.
             self.guardado.lock().unwrap().guardar(&pedaco[..n]);
             let achados = avisos.ler(&pedaco[..n]);
+            colagem.ler(&pedaco[..n]);
             let mut agora = self.agora.lock().unwrap();
+            agora.colagem = colagem.ligada;
             agora.ultima_saida = Instant::now();
             for achado in achados {
                 match achado {
@@ -578,10 +618,14 @@ impl Terminal {
         }
     }
 
-    /// Responde quando a espera acaba. O erro é de quem pediu e já saiu.
-    fn esperar(&self, depois: Option<u64>, prazo_ms: u64, quem: &mut File) -> io::Result<()> {
+    /// Um pedido que demora: o fim do terminal espera por esta resposta. O erro é de quem pediu e já saiu.
+    fn demorar(
+        &self,
+        quem: &mut File,
+        pensar: impl FnOnce(&File) -> io::Result<Value>,
+    ) -> io::Result<()> {
         self.agora.lock().unwrap().esperando += 1;
-        let resposta = self.ate_parar(depois, prazo_ms, quem);
+        let resposta = pensar(quem);
         let mandou = resposta.and_then(|r| mandar(quem, 0, r.to_string().into_bytes()));
         let mut agora = self.agora.lock().unwrap();
         agora.esperando -= 1;
@@ -642,16 +686,21 @@ impl Terminal {
             Ok(Op::Oi) => json!({"protocolo": PROTOCOLO, "versao": ficha::versao()}),
             Ok(Op::Ficha) => self.agora.lock().unwrap().contar()?,
             Ok(Op::Saida) => return self.mandar_saida(quem),
-            Ok(Op::Digitar { texto }) => match self.console.escrever(texto.as_bytes()) {
-                Ok(()) => json!({}),
-                Err(_) => erro("finished", "Este agente já terminou."),
-            },
+            Ok(Op::Digitar { texto, quem }) => self.digitar(&texto, quem),
+            Ok(Op::Entregar(recado)) => {
+                return self.demorar(quem, |quem| Ok(self.entregar(&recado, quem)));
+            }
+            Ok(Op::Teclas { teclas }) => {
+                return self.demorar(quem, |quem| Ok(self.teclar(&teclas, quem)));
+            }
             Ok(Op::Tamanho { cols, rows }) => self.mudar_tamanho(cols, rows),
             Ok(Op::Encerrar) => json!({}),
             Ok(Op::Esperar {
                 depois_do_turno,
                 prazo_ms,
-            }) => return self.esperar(depois_do_turno, prazo_ms, quem),
+            }) => {
+                return self.demorar(quem, |quem| self.ate_parar(depois_do_turno, prazo_ms, quem));
+            }
             Ok(Op::Abrir { pedido }) => match abrir(pedido) {
                 Ok(f) => json!(f),
                 Err(e) => {
@@ -856,6 +905,11 @@ mod tests {
         avisar(&mut a, "state=blocked");
         a.ultima_saida = a.desde + ms(5000);
         assert_eq!(a.pronta(Some(9)), Some(a.desde));
+        // Respondida, só vale se o agente não disser mais nada; e uma tecla de antes não a responde.
+        a.caixa.tecla = Some(a.desde + ms(10));
+        assert_eq!(a.pronta(None), Some(a.desde + ms(10) + SEM_TECLA));
+        a.caixa.tecla = Some(a.desde - ms(10));
+        assert_eq!(a.pronta(None), Some(a.desde));
         avisar(&mut a, "state=clear");
         assert_eq!(a.pronta(None), None);
         a.ficha.state = Estado::Finished;
