@@ -403,6 +403,12 @@ export interface Pedidos {
   rascunho: { texto: string; para: string[] };
 }
 
+/** O que o `ler_memoria` devolve. */
+export type Memoria =
+  | { estado: "sem_programa" | "sem_resposta" }
+  | { estado: "funcionando"; versao: string | null; /** As anotações que ainda não entraram. */ esperando: number | null }
+  | { estado: "parada"; motivo: string };
+
 /** Um grupo de projetos; a "pessoal" é a de quem não foi posto em nenhuma. */
 export interface Organizacao {
   id: string;

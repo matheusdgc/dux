@@ -34,6 +34,17 @@ export function Botao({ nome, de, preso, porque, escreve, principal, quieto, ico
   );
 }
 
+/** Copiar com um clique, e o que dizer ao lado logo depois. `copiou`: "Copiado" ou "Copiada". */
+export function useCopia(texto: string, copiou: string) {
+  const [copia, setCopia] = useState<string>();
+  useEffect(() => {
+    if (!copia) return;
+    const relogio = setTimeout(() => setCopia(undefined), 1500);
+    return () => clearTimeout(relogio);
+  }, [copia]);
+  return { copia, copiar: () => navigator.clipboard.writeText(texto).then(() => setCopia(copiou), () => setCopia("Não copiou")) };
+}
+
 /** O que acompanha a rolagem tem a altura do texto e da largura: quem rola precisa saber, em `nome`, quanto ele cobre. */
 export function useAlturaPresa(caixa: RefObject<HTMLElement | null>, nome: string) {
   useLayoutEffect(() => {

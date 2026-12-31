@@ -147,15 +147,16 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 
 ## Configurações
 
-Tudo que se ajusta no Dux: Aparência, Organizações, Projetos, Motor e Atualização.
+Tudo que se ajusta no Dux: Aparência, Organizações, Projetos, Motor, Memória dos agentes e Atualização.
 
-- As seções à esquerda, numa coluna de 9,5 rem, e todas à direita, numa rolagem só, separadas por linha fina. Escolher uma leva até ela na hora, sem animação, com o foco no título. A que está à vista tem a marca de um item do menu e `aria-current`.
+- As seções à esquerda, numa coluna de 10,5 rem, e todas à direita, numa rolagem só, separadas por linha fina. Escolher uma leva até ela na hora, sem animação, com o foco no título. A que está à vista tem a marca de um item do menu e `aria-current`.
 - Com menos de 35 rem no bloco, as seções ficam em cima, em linha, e quebram; nunca rolam de lado. Com menos de 26 em de altura, o título do bloco sai.
 - O título de uma seção é 16 / 600. O nome de um ajuste é texto comum, e a frase que o explica vem embaixo das opções, em 13 e `--tinta-2`.
 - O caminho de um projeto fica embaixo do nome, que só quebra no meio se for maior que a linha.
 - Uma linha por organização e por projeto, com os botões quietos à direita; sem lugar, eles descem juntos para baixo do nome. Mudar, criar e apagar uma organização abre ali mesmo.
 - Um botão preso diz por quê ao lado dele. "Mover para" com o líder aberto só aparece aqui; em Times ele some.
 - **Motor:** "em teste" à direita do título, em 13 e `--tinta-2`. Uma caixa só, com o que ela muda e quantos agentes estão abertos embaixo do nome dela. A marca é o que o núcleo diz, nunca o clique: enquanto muda, a caixa fica presa e diz por quê, e a recusa aparece embaixo, com o foco onde estava.
+- **Memória dos agentes:** o que o ai-memory faz, em 13 e `--tinta-2`, e embaixo o estado dele, em frases comuns e sem cor, também quando não responde. A recomendação só aparece se ele não está no computador: por que, e dois passos numerados, cada um com "Copiar" ao lado do nome e o comando embaixo, na letra de código, que quebra a linha e nunca é cortado. "Copiado" ou "Não copiou" aparece ao lado do botão por um instante. "Ver o projeto" e "Conferir de novo" ficam no fim, em todos os estados. Só confere ao abrir e com o clique: enquanto isso, o estado de antes fica, e "Conferindo…" aparece ao lado do botão preso, sem mover os botões.
 - O aviso com "Desfazer" fica preso no alto da seção Projetos enquanto ela rola.
 - Abre com 60% da largura, para a lista das seções caber ao lado.
 

@@ -13,11 +13,12 @@ import { Atualizacao } from "./Atualizacao";
 import { aoAbrirUm, Botao, LetraDoProjeto, SEM_CONEXAO, SEM_MOTOR } from "./comum";
 import "./configuracoes.css";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
+import { Memoria } from "./Memoria";
 import { Motor } from "./Motor";
 import { Mover, nomeDaPasta, Tirar, useMudarProjetos } from "./MudarProjetos";
 import { Apagar, Mudar, NomeDaOrganizacao, Nova, soOPrimeiro, useUmaPorVez } from "./Organizacao";
 
-const SECOES = { aparencia: "Aparência", organizacoes: "Organizações", projetos: "Projetos", motor: "Motor", atualizacao: "Atualização" };
+const SECOES = { aparencia: "Aparência", organizacoes: "Organizações", projetos: "Projetos", motor: "Motor", memoria: "Memória dos agentes", atualizacao: "Atualização" };
 export type Secao = keyof typeof SECOES;
 
 /** `foco`: o de `useFocoQueFica`, que pode levar o foco ao título. `aoLado`: o que se diz ao lado do título, sem ser o nome da seção. */
@@ -190,6 +191,7 @@ export function Configuracoes() {
           <Organizacoes />
           <Projetos />
           <Parte secao="motor" aoLado="em teste"><Motor /></Parte>
+          <Parte secao="memoria"><Memoria /></Parte>
           <Parte secao="atualizacao"><Atualizacao /></Parte>
         </div>
       </div>

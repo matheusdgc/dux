@@ -1,7 +1,7 @@
 /* As seções de um lado e, do outro, todas numa rolagem só. Só linhas finas e espaço separam. */
 .bloco.configuracoes {
   display: grid;
-  grid-template: "topo topo" auto "secoes corpo" minmax(0, 1fr) / calc(9.5rem * var(--tamanho)) minmax(0, 1fr);
+  grid-template: "topo topo" auto "secoes corpo" minmax(0, 1fr) / calc(10.5rem * var(--tamanho)) minmax(0, 1fr);
   overflow: hidden;
   padding: 0;
 }
@@ -213,6 +213,39 @@
 
 .configuracoes .nova > button + .menor {
   margin-top: var(--e1);
+}
+
+.configuracoes .memoria > * {
+  margin-bottom: var(--e1);
+}
+
+.configuracoes .memoria > :last-child {
+  margin-bottom: 0;
+}
+
+.configuracoes .memoria > :is(p, [role="status"]) {
+  max-width: 70ch;
+}
+
+.configuracoes .memoria > ol {
+  list-style: decimal;
+  padding-inline-start: var(--e3);
+}
+
+/* O comando fica mais perto do passo dele que do seguinte. */
+.configuracoes .memoria .linha {
+  padding-bottom: calc(var(--e1) / 2);
+}
+
+.configuracoes .memoria code {
+  display: block;
+  font-family: var(--letra-codigo);
+  font-size: var(--t-detalhe);
+}
+
+.configuracoes .memoria > .botoes {
+  align-items: center;
+  margin-top: var(--e2);
 }
 
 /* O projeto movido pode estar longe do alto: o Desfazer acompanha a rolagem, e o que tem o foco não fica atrás dele. */

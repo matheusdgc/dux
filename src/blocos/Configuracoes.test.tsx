@@ -12,6 +12,7 @@ import { INICIAL } from "../regras/aparencia";
 import { norm } from "../regras/painel";
 import type { Organizacoes } from "../tipos";
 import { Arranjo } from "./Arranjo";
+import { irParaSecao } from "./Configuracoes";
 
 const AGORA = new Date(2026, 11, 22, 10).getTime(), SEG = AGORA / 1000;
 let rolouAte: Element[];
@@ -45,8 +46,8 @@ const devolver = async ({ pasta }: { pasta: string }) => {
   await emit("dux://projetos", projetos);
   await emit("dux://tirados", tirados);
 };
-interface Inicio { organizacoes?: Organizacoes; pastas?: string[]; fora?: string[]; [comando: string]: unknown }
-async function montar({ organizacoes = duasOrganizacoes(), pastas = [LOJA, PADARIA, JARDIM], fora = [], estado = {}, ...respostas }: Inicio = {}) {
+interface Inicio { organizacoes?: Organizacoes; pastas?: string[]; fora?: string[]; fechada?: boolean; [comando: string]: unknown }
+async function montar({ organizacoes = duasOrganizacoes(), pastas = [LOJA, PADARIA, JARDIM], fora = [], estado = {}, fechada, ...respostas }: Inicio = {}) {
   orgs = organizacoes;
   projetos = pastas;
   escritos = fora;
@@ -59,9 +60,10 @@ async function montar({ organizacoes = duasOrganizacoes(), pastas = [LOJA, PADAR
   await act(async () => {
     render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
   });
-  await clicar(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Configurações" }));
+  if (!fechada) await abrir();
   return nucleo;
 }
+const abrir = () => clicar(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Configurações" }));
 const painel = () => screen.getByRole("tabpanel", { name: "Configurações" });
 const bloco = () => within(painel());
 const secao = (nome: string) => within(bloco().getByRole("region", { name: nome }));
@@ -73,7 +75,7 @@ const linha = (nome: string, de: string, lista?: string) => linhas(nome, lista).
 const botao = (em: HTMLElement, nome: RegExp) => within(em).getByRole("button", { name: nome });
 
 describe("as seções", () => {
-  const SECOES = ["Aparência", "Organizações", "Projetos", "Motor", "Atualização"];
+  const SECOES = ["Aparência", "Organizações", "Projetos", "Motor", "Memória dos agentes", "Atualização"];
   const nav = () => within(bloco().getByRole("navigation", { name: "Seções" }));
   const atual = () => nav().getAllByRole("button").filter((b) => b.getAttribute("aria-current")).map((b) => b.textContent);
 
@@ -95,6 +97,15 @@ describe("as seções", () => {
     }
   });
 
+  test("dá para ir direto à memória, que só é conferida com Configurações aberta", async () => {
+    const nucleo = await montar({ fechada: true });
+    expect(nucleo.de("ler_memoria")).toHaveLength(0);
+    await abrir();
+    expect(nucleo.de("ler_memoria")).toHaveLength(1);
+    act(() => irParaSecao("memoria"));
+    expect(document.activeElement).toBe(bloco().getByRole("heading", { name: "Memória dos agentes" }));
+  });
+
   test("rolando, a que está à vista fica marcada", async () => {
     await montar();
     expect(atual()).toEqual(["Aparência"]);
@@ -104,7 +115,7 @@ describe("as seções", () => {
       vi.spyOn(corpo, "getBoundingClientRect").mockReturnValue({ top: 100 } as DOMRect);
       fireEvent.scroll(corpo);
     };
-    for (const [ate, nome] of [[400, "Aparência"], [500, "Organizações"], [1100, "Projetos"], [1500, "Motor"], [2000, "Atualização"], [0, "Aparência"]] as const) {
+    for (const [ate, nome] of [[400, "Aparência"], [500, "Organizações"], [1100, "Projetos"], [1500, "Motor"], [2000, "Memória dos agentes"], [2500, "Atualização"], [0, "Aparência"]] as const) {
       rolar(ate);
       expect(atual()).toEqual([nome]);
     }

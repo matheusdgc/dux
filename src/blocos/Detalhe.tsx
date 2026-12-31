@@ -1,5 +1,5 @@
 /** A linha escolhida em Times, inteira: quem espera e a resposta, o que voltou, o plano, os papéis e o campo para falar com o líder. */
-import { useEffect, useState, type Ref } from "react";
+import type { Ref } from "react";
 import { useDux } from "../estado/useDux";
 import { ha } from "../regras/datas";
 import { nomeDaLinha, situacaoDaLinha, type Linha } from "../regras/lista";
@@ -11,7 +11,7 @@ import { dicaDoRun, nomeDoRun, type CartaoTime, type Time } from "../regras/time
 import { motivoSemAgente, responde } from "../regras/volta";
 import type { Run } from "../tipos";
 import { Arquivar, type Arquivo } from "./Arquivo";
-import { Amparo, Aviso, Botao, Estado, Novo, semResposta, TrazerLider } from "./comum";
+import { Amparo, Aviso, Botao, Estado, Novo, semResposta, TrazerLider, useCopia } from "./comum";
 import { anotar, Campo, useEscrita } from "./EscreverPedido";
 import { Pedido } from "./EsperandoVoce";
 import { TarefaAberta } from "./TarefaAberta";
@@ -22,14 +22,8 @@ const detalhes = (hora: string | false, { rodada }: SituacaoTarefa, liderFechado
 
 /** O nome de uma tarefa no título. Se é a sigla, clicar copia, para colar num pedido ao líder. */
 function NomeDaTarefa({ run }: { run: Run }) {
-  const [copia, setCopia] = useState<"Copiada" | "Não copiou">();
-  useEffect(() => {
-    if (!copia) return;
-    const relogio = setTimeout(() => setCopia(undefined), 1500);
-    return () => clearTimeout(relogio);
-  }, [copia]);
+  const { copia, copiar } = useCopia(run.sigla ?? "", "Copiada");
   if (!run.sigla) return nomeDoRun(run);
-  const copiar = () => navigator.clipboard.writeText(run.sigla!).then(() => setCopia("Copiada"), () => setCopia("Não copiou"));
   return (
     <>
       <button type="button" className="sigla" title={`${dicaDoRun(run)}\nClique para copiar a sigla`} onClick={copiar}>{run.sigla}</button>
