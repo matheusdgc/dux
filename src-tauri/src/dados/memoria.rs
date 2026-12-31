@@ -129,9 +129,10 @@ pub async fn ler(programa: Option<&Path>, limite: Duration) -> Memoria {
     };
     if !saida.status.success() {
         let erro = sem_cores(&String::from_utf8_lossy(&saida.stderr));
+        let comecos = ["Error:", "Erro:", "error:"];
         let motivo = erro
             .lines()
-            .find_map(|l| l.strip_prefix("Error:").or(l.strip_prefix("Erro:")));
+            .find_map(|l| comecos.iter().find_map(|c| l.strip_prefix(c)));
         let motivo = motivo.map(str::trim).filter(|m| !m.is_empty());
         let codigo = saida.status.code().unwrap_or(-1);
         return Memoria::Parada {
@@ -327,6 +328,8 @@ mod tests {
             "Error: connection refused\r\n\r\nCaused by:\r\n    os error 10061\r\n",
             "\u{1b}[1;31mError:\u{1b}[0m connection refused\nError: outro\n",
             "Erro: connection refused\nError: outro\n",
+            // Uma versão que não conhece o `--json`.
+            "error: connection refused\r\n\r\nUsage: ai-memory status\r\n",
         ] {
             let memoria = lida("", &format!("{registro}{erro}"), 1).await;
             assert_eq!(memoria, parada("connection refused"));
