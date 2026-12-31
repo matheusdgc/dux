@@ -433,7 +433,7 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
     thread::spawn(move || {
         let resposta = como_teclas(ENTENDO);
         for () in perguntas {
-            let _ = t.console.escrever(resposta.as_bytes());
+            let _ = t.console.escrever(&resposta);
         }
     });
     let t = terminal.clone();

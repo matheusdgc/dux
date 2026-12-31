@@ -440,7 +440,7 @@ impl Terminal {
                 e.da_pessoa = false;
             }
         }
-        let deu = self.console.escrever(texto.as_bytes());
+        let deu = self.console.escrever(texto);
         // O Enter dela pode soltar um recado.
         self.mudou.notify_all();
         deu.map_or_else(|_| terminou(), |()| json!({}))
@@ -517,7 +517,7 @@ impl Terminal {
                     // Esquecido há um minuto. Vai sozinho, para não virar uma mensagem só com o recado.
                     agora.enter_do_motor();
                     drop(agora);
-                    let _ = self.console.escrever(b"\r");
+                    let _ = self.console.escrever("\r");
                     continue;
                 }
                 agora.colagem
@@ -528,7 +528,7 @@ impl Terminal {
                 // Fora de uma colagem, um Tab completaria uma palavra.
                 texto.replace('\t', "    ")
             };
-            if self.console.escrever(colado.as_bytes()).is_err() {
+            if self.console.escrever(&colado).is_err() {
                 return terminou();
             }
             thread::sleep(r.pausa());
@@ -556,7 +556,7 @@ impl Terminal {
             agora.enter_do_motor();
             (agora.ficha.turn, agora.ficha.status.clone())
         };
-        match self.console.escrever(b"\r") {
+        match self.console.escrever("\r") {
             Ok(()) => json!({"sent": true, "status": estado, "turn": turno}),
             Err(_) => terminou(),
         }
@@ -598,7 +598,7 @@ impl Terminal {
                 // Conta como tecla: a próxima resposta espera o agente dizer se já é outra pergunta.
                 agora.caixa.digitou("", hora, 0, true);
                 drop(agora);
-                let deu = self.console.escrever(teclas.concat().as_bytes());
+                let deu = self.console.escrever(&teclas.concat());
                 return deu.map_or_else(|_| terminou(), |()| json!({}));
             }
             drop(vez);

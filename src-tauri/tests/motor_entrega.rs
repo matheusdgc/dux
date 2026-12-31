@@ -441,6 +441,50 @@ fn texto_de_controle() {
     nada_alem_de(&b, &tudo);
 }
 
+/// Manda textos cujo fim cai perto de 4096 e de 8192 bytes, e diz o tamanho dos que não chegaram iguais.
+fn tamanhos_errados(b: &BancaMotor, mandar: impl Fn(&str) -> String) -> Vec<(usize, String)> {
+    let mut errados = Vec::new();
+    for n in (4080..=4100).chain(8176..=8196) {
+        let fim = "ção 🚀";
+        let antes = lido(b).len();
+        let esperado = mandar(&format!("{}{fim}", "a".repeat(n - fim.len())));
+        let chegou = ate("o Enter", || {
+            lido(b)
+                .get(antes..)
+                .filter(|t| t.ends_with('\r'))
+                .map(String::from)
+        });
+        if chegou != esperado {
+            errados.push((n, chegou.trim_start_matches("\x1b[200~").replace("aa", "")));
+        }
+    }
+    errados
+}
+
+#[test]
+fn recado_de_qualquer_tamanho_chega_igual() {
+    let b = BancaMotor::nova();
+    let a = &agente(&b, "colagem").address;
+    let errados = tamanhos_errados(&b, |texto| {
+        assert_eq!(entregar(&b, a, texto, json!({}))["sent"], true);
+        colado(texto)
+    });
+    assert_eq!(errados, []);
+}
+
+#[test]
+fn colagem_de_qualquer_tamanho_chega_igual() {
+    let b = BancaMotor::nova();
+    let a = &agente(&b, "colagem").address;
+    let errados = tamanhos_errados(&b, |texto| {
+        // Depois da colagem, uma seta com Ctrl e uma resposta do xterm.
+        let tudo = format!("\x1b[200~{texto}\x1b[201~\x1b[1;5A\x1b[?1;2c\r");
+        b.digitar(a, &tudo);
+        tudo
+    });
+    assert_eq!(errados, []);
+}
+
 #[test]
 fn de_dentro_vai_com_o_nome() {
     let b = BancaMotor::nova();

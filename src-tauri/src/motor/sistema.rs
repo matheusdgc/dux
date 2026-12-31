@@ -2,7 +2,7 @@
 
 use std::ffi::{OsStr, c_void};
 use std::fs::{File, OpenOptions};
-use std::io::{self, PipeReader, PipeWriter, Write};
+use std::io::{self, PipeReader, Write};
 use std::mem;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
 use windows_sys::Win32::Foundation::*;
@@ -44,6 +44,34 @@ fn conferir(deu: BOOL) -> io::Result<()> {
 
 // ---- Terminal
 
+/// O máximo de cada mensagem para o Windows. Ele lê até 4096 bytes por vez, e nas versões antigas 256: uma mensagem que
+/// não coubesse na leitura fecharia o terminal.
+const POR_LEITURA: usize = 256;
+
+/// Onde cortar um texto grande sem partir uma letra nem uma sequência ESC: antes da última que começa no pedaço.
+pub fn corte(texto: &str, limite: usize) -> usize {
+    let fim = texto.floor_char_boundary(limite);
+    if fim == texto.len() {
+        return fim;
+    }
+    texto[..fim].rfind('\x1b').filter(|&i| i > 0).unwrap_or(fim)
+}
+
+/// O cano do que se digita. O Windows desiste de uma sequência ESC que não termina na mesma leitura, e o agente recebe
+/// só o resto dela. Num cano comum ele lê o que houver; neste, cada leitura é uma escrita, nem menos nem mais.
+fn cano_de_mensagens() -> io::Result<(OwnedHandle, File)> {
+    let hora = SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
+    let nome = format!(
+        r"\\.\pipe\dux-teclas-{}-{}",
+        std::process::id(),
+        hora.as_nanos()
+    );
+    let modo = PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE;
+    // Pequeno como o comum: num maior, o Enter de um recado alcançaria o texto que ainda espera.
+    let le = ponta(&largo(&nome)?, FILE_FLAG_FIRST_PIPE_INSTANCE, modo, 4096)?;
+    Ok((le, OpenOptions::new().write(true).open(nome)?))
+}
+
 struct Pseudo(HPCON);
 
 impl Drop for Pseudo {
@@ -56,7 +84,7 @@ impl Drop for Pseudo {
 pub struct Console {
     /// Vazio depois de `fechar`: mudar o tamanho de um terminal fechado leria memória solta.
     pseudo: Mutex<Option<Pseudo>>,
-    entrada: Mutex<PipeWriter>,
+    entrada: Mutex<File>,
     agente: OwnedHandle,
     /// O agente e tudo o que ele abriu. Só serve para `recolher` saber quem são.
     grupo: OwnedHandle,
@@ -72,7 +100,7 @@ impl Console {
         rows: u16,
     ) -> io::Result<(Console, PipeReader)> {
         let bloco = bloco_do_ambiente(ambiente)?;
-        let (entra, entrada) = io::pipe()?;
+        let (entra, entrada) = cano_de_mensagens()?;
         let (saida, sai) = io::pipe()?;
         let mut hpc = 0;
         // SAFETY: os dois canos estão abertos, e `hpc` recebe o resultado.
@@ -106,8 +134,14 @@ impl Console {
     }
 
     /// Inteiro, sem se misturar com o de outro.
-    pub fn escrever(&self, bytes: &[u8]) -> io::Result<()> {
-        self.entrada.lock().unwrap().write_all(bytes)
+    pub fn escrever(&self, mut texto: &str) -> io::Result<()> {
+        let mut entrada = self.entrada.lock().unwrap();
+        while !texto.is_empty() {
+            let (parte, resto) = texto.split_at(corte(texto, POR_LEITURA));
+            entrada.write_all(parte.as_bytes())?;
+            texto = resto;
+        }
+        Ok(())
     }
 
     pub fn redimensionar(&self, cols: u16, rows: u16) -> io::Result<()> {
@@ -558,7 +592,7 @@ pub struct Canal {
 impl Canal {
     pub fn criar(nome: &str) -> io::Result<Canal> {
         let nome = largo(nome)?;
-        let espera = ponta(&nome, FILE_FLAG_FIRST_PIPE_INSTANCE)?;
+        let espera = ponta(&nome, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE, 65536)?;
         Ok(Canal { nome, espera })
     }
 
@@ -575,7 +609,7 @@ impl Canal {
             }
         }
         // A próxima ponta nasce antes de soltar esta: o nome nunca fica sem dono.
-        let proxima = ponta(&self.nome, 0)?;
+        let proxima = ponta(&self.nome, 0, PIPE_TYPE_BYTE, 65536)?;
         Ok(mem::replace(&mut self.espera, proxima).into())
     }
 
@@ -634,7 +668,12 @@ impl Canal {
 
 /// Só o usuário atual entra. Sem lista, o padrão do Windows deixa Todos lerem. A última parte recusa programas de
 /// baixa confiança do mesmo usuário, como um navegador.
-fn ponta(nome: &[u16], marca: FILE_FLAGS_AND_ATTRIBUTES) -> io::Result<OwnedHandle> {
+fn ponta(
+    nome: &[u16],
+    marca: FILE_FLAGS_AND_ATTRIBUTES,
+    modo: NAMED_PIPE_MODE,
+    espaco: u32,
+) -> io::Result<OwnedHandle> {
     let eu = Usuario::atual()?.texto()?;
     let regra = largo(format!("O:{eu}D:P(A;;GA;;;{eu})S:(ML;;NWNR;;;ME)"))?;
     let mut descritor = null_mut();
@@ -658,10 +697,10 @@ fn ponta(nome: &[u16], marca: FILE_FLAGS_AND_ATTRIBUTES) -> io::Result<OwnedHand
         let h = CreateNamedPipeW(
             nome.as_ptr(),
             PIPE_ACCESS_DUPLEX | marca,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            modo | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_UNLIMITED_INSTANCES,
-            65536,
-            65536,
+            espaco,
+            espaco,
             0,
             &seguranca,
         );
@@ -996,6 +1035,15 @@ mod tests {
         fn drop(&mut self) {
             assert!(TRAVA.try_lock().is_ok(), "fechou com a trava presa");
         }
+    }
+
+    #[test]
+    fn corta_entre_letras_e_sequencias() {
+        assert_eq!(corte("olá", 9), 4);
+        assert_eq!(corte("olá", 3), 2);
+        assert_eq!(corte("um\x1b[201~", 5), 2);
+        assert_eq!(corte("\x1b[200~um", 7), 7);
+        assert_eq!(corte("\x1b[A\x1b[B\x1b[C", 8), 6);
     }
 
     #[test]

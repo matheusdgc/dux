@@ -19,7 +19,7 @@ use super::ficha::{self, Estado, Ficha};
 use super::guardado::{Guardado, letras_inteiras};
 use super::quadro::{MAX_DADOS, Quadro, Tipo, codificar};
 use super::segurador::PROTOCOLO;
-use super::sistema::Canal;
+use super::sistema::{Canal, corte};
 use super::tela;
 
 const RECURSOS: [&str; 4] = ["framed", "attach", "events", "automatic_input"];
@@ -616,7 +616,7 @@ fn digitador(mut mao: File) -> Mao {
                 let texto = String::from_utf8_lossy(&dados);
                 let mut resto = &*texto;
                 while !resto.is_empty() {
-                    let (parte, depois) = resto.split_at(resto.floor_char_boundary(COLADO));
+                    let (parte, depois) = resto.split_at(corte(resto, COLADO));
                     pedidos.push(json!({"op": "digitar", "texto": parte, "quem": quem}));
                     resto = depois;
                 }

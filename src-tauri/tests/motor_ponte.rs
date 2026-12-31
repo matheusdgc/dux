@@ -359,10 +359,14 @@ async fn ver_e_digitar() {
         let f = b.ficha(&f.address);
         ((f.cols, f.rows) == (91, 21)).then_some(())
     });
-    let digitado = "olá, ação 🚀\x1b[200~uma\nduas ç\x1b[201~\r";
-    // Um byte por vez: uma letra nunca chega inteira.
-    for b in digitado.bytes() {
-        sessoes.digitar(s, vec![b]).await.unwrap();
+    let partes = ["olá, ação 🚀", "\x1b[200~", "uma\nduas ç", "\x1b[201~\r"];
+    let digitado = partes.concat();
+    for p in partes {
+        // Um byte por vez: uma letra nunca chega inteira. As marcas, sim: a tela manda cada colagem de uma vez.
+        let passo = if p.starts_with('\x1b') { p.len() } else { 1 };
+        for b in p.as_bytes().chunks(passo) {
+            sessoes.digitar(s, b.to_vec()).await.unwrap();
+        }
     }
     let lido = || fs::read_to_string(b.registro()).unwrap();
     ate("o que se digitou", || lido().ends_with('\r').then_some(()));
