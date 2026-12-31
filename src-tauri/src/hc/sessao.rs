@@ -82,6 +82,7 @@ impl From<ErroHc> for Fim {
                 "not_found" | "machine_unknown" => Motivo::Sumiu,
                 "finished" => Motivo::Terminou,
                 "unavailable" => Motivo::Perdido,
+                "lagged" => Motivo::Atrasou,
                 _ => Motivo::Falhou,
             },
             _ => Motivo::Falhou,

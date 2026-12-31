@@ -2,8 +2,8 @@
 #![cfg(windows)]
 
 use std::ffi::OsStr;
-use std::fs;
-use std::io::{Read, Write};
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
@@ -208,13 +208,26 @@ impl Vigia {
         }
     }
 
+    /// A próxima novidade. Uma lista que já esteve em `lost` nunca volta a dizer `live`.
+    async fn proxima(&mut self) {
+        let novidade = timeout(PRAZO, self.novidades.recv()).await;
+        match novidade.expect("nada mudou").expect("vigiar parou") {
+            Novidade::Terminais(lista) => {
+                for velho in self.lista.iter().filter(|t| t.state != "live") {
+                    let novo = lista.iter().find(|t| t.address == velho.address);
+                    let state = novo.map_or(&*velho.state, |t| &t.state);
+                    assert_ne!(state, "live", "{} voltou", velho.address);
+                }
+                self.lista = lista;
+            }
+            Novidade::Conexao(c) => assert!(c.ok, "{:?}", c.erro),
+        }
+    }
+
     async fn ate_lista(&mut self, o_que: &str, certa: impl Fn(&[Terminal]) -> bool) {
         let esperar = async {
             while !certa(&self.lista) {
-                match self.novidades.recv().await.expect("vigiar parou") {
-                    Novidade::Terminais(lista) => self.lista = lista,
-                    Novidade::Conexao(c) => assert!(c.ok, "{:?}", c.erro),
-                }
+                self.proxima().await;
             }
         };
         let deu = timeout(PRAZO, esperar).await.is_ok();
@@ -383,6 +396,96 @@ async fn ver_e_digitar() {
     assert_eq!(fim.motivo, Motivo::Terminou);
 }
 
+/// Os números das linhas da `rajada` que a pessoa vê num terminal deste tamanho, com o histórico dele.
+fn no_xterm(bytes: &[u8], cols: u16, rows: u16) -> Vec<u32> {
+    let lado = |n: u16| n.try_into().unwrap();
+    let mut p = vt100::Parser::new(lado(rows), lado(cols), 5000);
+    p.process(bytes);
+    let tela = p.screen_mut();
+    let mut texto = String::new();
+    let historico = tela.scrollback_len();
+    for i in 0..historico {
+        tela.set_scrollback(historico - i);
+        texto += &(tela.rows(0, cols).next().unwrap() + "\n");
+    }
+    tela.set_scrollback(0);
+    texto += &tela.contents();
+    numeros_em(texto.as_bytes())
+}
+
+/// Ativar no meio da saída não perde nem repete uma linha, com a tela crescendo ou encolhendo.
+#[tokio::test(flavor = "multi_thread")]
+async fn ativar_no_meio_da_rajada() {
+    let b = BancaMotor::nova();
+    let (nucleo, sessoes) = (nucleo(&b), Arc::<Sessoes>::default());
+    let variaveis = [
+        ("AGENTE_FALSO", "rajada"),
+        ("AGENTE_LINHAS", "400"),
+        ("AGENTE_PAUSA_MS", "2"),
+    ];
+    let mut erros = Vec::new();
+    for vez in 0..4 {
+        let (cols, rows) = [(110, 60), (110, 12)][vez % 2];
+        let f = b.abrir(&b.linha_do_agente(), &variaveis);
+        let mut bloco = Bloco::abrir(&sessoes, &nucleo, &f).await;
+        bloco
+            .ate_mostrar(&format!("linha {:06}", 100 + 7 * vez))
+            .await;
+        sessoes.ativar(bloco.id, cols, rows).await.unwrap();
+        while !bloco.avisos.contains(&json!({"tipo": "ativa"})) {
+            bloco.ler().await;
+        }
+        bloco.bytes.clear();
+        bloco.ate_mostrar("PRONTO").await;
+        let numeros = no_xterm(&bloco.bytes, cols, rows);
+        if numeros != (0..400).collect::<Vec<_>>() {
+            let pulos: Vec<_> = numeros.windows(2).filter(|n| n[1] != n[0] + 1).collect();
+            erros.push(format!(
+                "{cols}x{rows}: {} linhas, {pulos:?}",
+                numeros.len()
+            ));
+        }
+    }
+    assert!(erros.is_empty(), "{erros:#?}");
+}
+
+/// O programa que pediu o foco sabe dele, e quem não pediu não recebe nada.
+#[tokio::test(flavor = "multi_thread")]
+async fn foco() {
+    let b = BancaMotor::nova();
+    let f = mandado(&b);
+    let (nucleo, sessoes) = (nucleo(&b), Arc::<Sessoes>::default());
+    let bloco = Bloco::abrir(&sessoes, &nucleo, &f).await;
+    let s = bloco.id;
+    assert!(sessoes.focar(s, true).await.is_err());
+    sessoes.ativar(s, 120, 40).await.unwrap();
+    let lido = || fs::read_to_string(b.registro()).unwrap_or_default();
+    sessoes.focar(s, false).await.unwrap();
+    sessoes.focar(s, true).await.unwrap();
+    let pedir = b.pasta.join("foco.txt");
+    fs::write(&pedir, "\x1b[?1004hCOM FOCO").unwrap();
+    let ordem = format!("mostrar {}\r", pedir.display());
+    sessoes.digitar(s, ordem.clone().into()).await.unwrap();
+    b.ate_mostrar(&f.address, "COM FOCO");
+    let antes = lido();
+    assert!(antes.starts_with(&ordem), "{antes:?}");
+    // O Enter dela só solta uma mensagem quando o agente começa a trabalhar.
+    let trabalhar = b"state=working\r".to_vec();
+    sessoes.digitar(s, trabalhar).await.unwrap();
+    ate("trabalhar", || {
+        (b.ficha(&f.address).status.as_deref() == Some("working")).then_some(())
+    });
+    sessoes.focar(s, false).await.unwrap();
+    sessoes.focar(s, true).await.unwrap();
+    ate("o foco", || lido().ends_with("\x1b[O\x1b[I").then_some(()));
+    // Não é um rascunho da pessoa: uma mensagem não espera por ele.
+    let ligacao = Ligacao::nova(Nucleo::do_motor(b.hc_exe()));
+    let antes = Instant::now();
+    let envio = ligacao.mandar(&f.address, Some(f.created_ms), "state=done");
+    assert_eq!(envio.await.motivo, None);
+    assert!(antes.elapsed() < Duration::from_secs(20));
+}
+
 /// O que sobra na tela depois de ativar: o Windows redesenha tudo no tamanho novo, e nada pode aparecer duas vezes.
 #[tokio::test(flavor = "multi_thread")]
 async fn ativar_nao_repete() {
@@ -399,22 +502,7 @@ async fn ativar_nao_repete() {
     bloco.ate_mostrar("PRONTO").await;
     sessoes.digitar(bloco.id, b"x\r".to_vec()).await.unwrap();
     bloco.ate_mostrar("RECEBI 2").await;
-    let mut p = vt100::Parser::new(12.try_into().unwrap(), 110.try_into().unwrap(), 1000);
-    p.process(&bloco.bytes);
-    let tela = p.screen_mut();
-    let mut texto = String::new();
-    let historico = tela.scrollback_len();
-    for i in 0..historico {
-        tela.set_scrollback(historico - i);
-        texto += &(tela.rows(0, 110).next().unwrap() + "\n");
-    }
-    tela.set_scrollback(0);
-    texto += &tela.contents();
-    let numeros: Vec<u32> = texto
-        .split("linha ")
-        .skip(1)
-        .map(|p| p[..6].parse().unwrap())
-        .collect();
+    let numeros = no_xterm(&bloco.bytes, 110, 12);
     assert_eq!(numeros, (0..300).collect::<Vec<_>>());
 }
 
@@ -646,6 +734,162 @@ impl Drop for FichaFalsa {
     }
 }
 
+/// Um segurador escrito à mão, que atende cada pedido como o teste mandar. Falso: ele fecha aquele canal, e continua lá.
+fn segurador_falso(
+    b: &BancaMotor,
+    address: &str,
+    atender: impl Fn(&Value, &mut File) -> bool + Send + Sync + 'static,
+) {
+    let mut dono = Canal::criar(&b.canal(address)).unwrap();
+    let atender = Arc::new(atender);
+    std::thread::spawn(move || {
+        while let Ok(mut quem) = dono.aceitar() {
+            let atender = atender.clone();
+            std::thread::spawn(move || {
+                let mut decodificador = Decodificador::default();
+                let mut pedaco = [0; 4096];
+                while let Ok(n @ 1..) = quem.read(&mut pedaco) {
+                    for q in decodificador.alimentar(&pedaco[..n]).unwrap() {
+                        let pedido = serde_json::from_slice(&q.dados).unwrap();
+                        if !atender(&pedido, &mut quem) {
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Um quadro do segurador escrito à mão. Quem pediu pode já ter saído.
+fn contar(quem: &mut File, canal: u32, dados: impl Into<Vec<u8>>) {
+    let (tipo, dados) = (Tipo::Data, dados.into());
+    let _ = quem.write_all(&codificar(&Quadro { canal, tipo, dados }));
+}
+
+/// Cortado pelo segurador, o terminal continua vivo: a tela abre de novo, em vez de dizer que ele caiu.
+#[tokio::test(flavor = "multi_thread")]
+async fn cortado_nao_e_caido() {
+    let b = BancaMotor::nova();
+    let modelo = mandado(&b);
+    let (nucleo, sessoes) = (nucleo(&b), Arc::<Sessoes>::default());
+    for (address, caso) in [
+        ("d901", "na copia"),
+        ("d902", "ficha ilegivel"),
+        ("d903", "terminou"),
+    ] {
+        let falsa = FichaFalsa::nova(&b, &modelo, address);
+        let caminho = falsa.0.clone();
+        let mut f = modelo.clone();
+        f.address = address.to_owned();
+        let ficha = f.clone();
+        segurador_falso(&b, address, move |pedido, quem| {
+            if pedido["op"] == "oi" {
+                contar(quem, 0, r#"{"protocolo":1}"#);
+                return true;
+            }
+            let cabeca = json!({"ficha": ficha, "cols": 120, "rows": 40, "tamanhos": [], "descartados": 0,
+                "partida": 0, "bytes": 6});
+            contar(quem, 0, cabeca.to_string());
+            if caso == "na copia" {
+                contar(quem, 1, "PRO");
+                return false;
+            }
+            contar(quem, 1, "PRONTO");
+            // Quem pergunta como acabou encontra a ficha pela metade.
+            fs::write(&caminho, "{").unwrap();
+            if caso == "terminou" {
+                let (mut fim, caminho) = (ficha.clone(), caminho.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(50));
+                    (fim.state, fim.exit_code) = (Estado::Finished, Some(0));
+                    fs::write(caminho, serde_json::to_vec(&fim).unwrap()).unwrap();
+                });
+            }
+            false
+        });
+        match Bloco::tentar(&sessoes, &nucleo, &f).await {
+            Err(fim) => assert_eq!((caso, fim.motivo), ("na copia", Motivo::Atrasou)),
+            Ok(mut bloco) => {
+                let esperado = if caso == "terminou" { caso } else { "atrasou" };
+                assert_eq!(bloco.ate_o_fim().await, esperado, "{caso}");
+            }
+        }
+    }
+}
+
+/// Outro muda o tamanho enquanto a tela ainda está sendo copiada: ela já vem no último.
+#[tokio::test(flavor = "multi_thread")]
+async fn tamanho_no_meio_da_copia() {
+    let b = BancaMotor::nova();
+    let mut f = mandado(&b);
+    f.address = "d904".into();
+    let _falsa = FichaFalsa::nova(&b, &f, "d904");
+    let ficha = f.clone();
+    segurador_falso(&b, "d904", move |pedido, quem| {
+        if pedido["op"] == "oi" {
+            contar(quem, 0, r#"{"protocolo":1}"#);
+            return true;
+        }
+        let linhas = |de: u32, ate: u32| -> String {
+            let linhas: Vec<_> = (de..ate).map(|n| format!("linha {n:06}")).collect();
+            linhas.join("\r\n")
+        };
+        let tela = linhas(0, 40);
+        let cabeca = json!({"ficha": ficha, "cols": 120, "rows": 40, "tamanhos": [[tela.len(), 110, 30]],
+            "descartados": 0, "partida": 0, "bytes": tela.len()});
+        contar(quem, 0, cabeca.to_string());
+        contar(quem, 1, tela);
+        contar(quem, 0, r#"{"tamanho":[100,20]}"#);
+        // O Windows redesenha uma vez só, no último.
+        contar(quem, 1, format!("\x1b[H{}\x1b[?25h", linhas(20, 40)));
+        contar(quem, 1, "\r\nPRONTO");
+        true
+    });
+    let (nucleo, sessoes) = (nucleo(&b), Arc::<Sessoes>::default());
+    let mut bloco = Bloco::abrir(&sessoes, &nucleo, &f).await;
+    bloco.ate_mostrar("PRONTO").await;
+    let tamanho = json!({"tipo": "tamanho", "cols": 100, "rows": 20});
+    assert_eq!(bloco.avisos, [tamanho]);
+    let numeros = no_xterm(&bloco.bytes, 100, 20);
+    assert_eq!(numeros, (0..40).collect::<Vec<_>>());
+    // O segurador escrito à mão nunca termina: quem larga é a tela.
+    sessoes.fechar_todas().await;
+}
+
+/// Quem já caiu nunca aparece como vivo, nem por um instante: a ficha dele no disco ainda diz que sim.
+#[tokio::test(flavor = "multi_thread")]
+async fn um_caido_nunca_volta() {
+    let b = BancaMotor::nova();
+    let modelo = mandado(&b);
+    let mut v = Vigia::nova(b.hc_exe());
+    v.ate_ser("o vivo", &modelo, |t| t.state == "live").await;
+    let mut falsas = Vec::new();
+    for n in 910..925 {
+        let address = format!("d{n}");
+        falsas.push(FichaFalsa::nova(&b, &modelo, &address));
+        let caiu = |t: &Terminal| t.address == address;
+        while !v.lista.iter().any(caiu) {
+            v.proxima().await;
+        }
+        let deste = v.lista.iter().find(|t| caiu(t)).unwrap();
+        assert_eq!(deste.state, "lost", "{address}");
+        // Como `hc arrumar`, que anota nela quando caiu.
+        let mut f = modelo.clone();
+        (f.address, f.finished_ms) = (address.clone(), Some(n));
+        fs::write(&falsas.last().unwrap().0, serde_json::to_vec(&f).unwrap()).unwrap();
+    }
+    // Um que muda por último: até aqui, a lista já viu todos os outros.
+    b.digitar(&modelo.address, "state=working\r");
+    while !v
+        .lista
+        .iter()
+        .any(|t| t.status.as_deref() == Some("working"))
+    {
+        v.proxima().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn versao_anterior() {
     let b = BancaMotor::nova();
@@ -665,20 +909,9 @@ async fn versao_anterior() {
 
     // Um segurador de amanhã.
     let _falsa = FichaFalsa::nova(&b, &f, "d900");
-    let mut dono = Canal::criar(&b.canal("d900")).unwrap();
-    std::thread::spawn(move || {
-        while let Ok(mut quem) = dono.aceitar() {
-            std::thread::spawn(move || {
-                let mut pedaco = [0; 4096];
-                while let Ok(1..) = quem.read(&mut pedaco) {
-                    let _ = quem.write_all(&codificar(&Quadro {
-                        canal: 0,
-                        tipo: Tipo::Data,
-                        dados: br#"{"protocolo":2,"versao":"9.9.9"}"#.to_vec(),
-                    }));
-                }
-            });
-        }
+    segurador_falso(&b, "d900", |_, quem| {
+        contar(quem, 0, r#"{"protocolo":2,"versao":"9.9.9"}"#);
+        true
     });
 
     let mut v = Vigia::nova(nova.clone());
@@ -970,8 +1203,22 @@ async fn cair_com_a_tela_aberta() {
     let (nucleo, sessoes) = (nucleo(&b), Arc::<Sessoes>::default());
     let mut bloco = Bloco::abrir(&sessoes, &nucleo, &f).await;
     sessoes.ativar(bloco.id, 120, 40).await.unwrap();
+    let canal = b.canal(&f.address);
+    let antes = Instant::now();
     matar(f.processo);
+    let sumir = tokio::task::spawn_blocking(move || {
+        ate("o canal sumir", || (!Canal::existe(&canal)).then_some(()));
+        antes.elapsed()
+    });
     assert_eq!(bloco.ate_o_fim().await, "perdido");
+    let (soube, sumiu) = (antes.elapsed(), sumir.await.unwrap());
+    let tempos = format!("depois de matar: o canal sumiu em {sumiu:?}, a tela soube em {soube:?}");
+    // Folgado: num PC ocupado, o Windows leva segundos para acabar com ele. Um caso lento que passa também aparece, e por
+    // isso não vai por `println!`, que o teste esconde.
+    if soube > Duration::from_secs(2) {
+        writeln!(io::stderr(), "cair_com_a_tela_aberta: {tempos}").unwrap();
+    }
+    assert!(soube < Duration::from_secs(10), "{tempos}");
     let fim = Bloco::tentar(&sessoes, &nucleo, &f).await.err().unwrap();
     assert_eq!(fim.motivo, Motivo::Perdido, "{}", fim.mensagem);
 }

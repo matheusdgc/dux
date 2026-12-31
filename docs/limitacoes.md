@@ -82,6 +82,7 @@
 - Um programa aberto por um agente que pede ao Windows para sair do grupo de processos dele (`CREATE_BREAKAWAY_FROM_JOB`) recebe "Acesso negado".
 - Se o programa que segura um terminal for encerrado à força bem quando o agente abre outro programa, esse outro pode ficar parado e prender a pasta dele até você encerrá-lo no Gerenciador de Tarefas.
 - Se o tamanho do terminal muda enquanto o agente escreve, o Windows às vezes não entrega algumas linhas, e elas não aparecem nem na tela nem em `hc read`. Quando não dá para ter certeza de que um trecho é o mesmo, o Dux o mostra duas vezes, em vez de arriscar perdê-lo.
+- Num programa que só entende o mouse no formato antigo (sem SGR), um clique depois da coluna 95 chega errado: o próprio terminal do Windows troca o número da coluna por outro símbolo.
 - Um agente que cai, ou é encerrado à força junto com o programa que segura o terminal dele, não deixa o fim da tela guardado.
 - O fim da tela de um agente que terminou some depois de um dia. Com o Dux fechado, o texto sai na próxima vez que ele abrir.
 - Na última coluna do terminal, um símbolo como ⚠️ aparece estreito em `hc read`.

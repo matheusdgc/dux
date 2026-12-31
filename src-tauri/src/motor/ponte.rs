@@ -260,12 +260,11 @@ impl Ponte {
         match (tipo, <[u8; 4]>::try_from(&dados[..])) {
             (Tipo::Credit, Ok(bytes)) => fluxo.creditar(u32::from_le_bytes(bytes) as usize),
             (Tipo::Close, _) => fluxo.cortar(b""),
-            (Tipo::Data | Tipo::AutomaticInput | Tipo::Resize, _) => {
+            (Tipo::Data | Tipo::AutomaticInput | Tipo::Resize | Tipo::Focus, _) => {
                 if let Some(mao) = &*fluxo.mao.lock().unwrap() {
                     let _ = mao.send((tipo, dados));
                 }
             }
-            // O foco o xterm já manda como resposta automática, se o programa o pediu.
             _ => {}
         }
         self.soltar(&fluxo);
@@ -348,7 +347,7 @@ impl Ponte {
         }
         let mut g = Guardado::recebido(&cabeca, &bytes).map_err(interno)?;
         drop(bytes);
-        // Refeita antes de o Windows redesenhar, ela viria no tamanho velho, e o redesenho a repetiria.
+        // Refeita antes de o Windows redesenhar, ela viria no tamanho velho, e o redesenho apagaria parte dela.
         let limite = Instant::now() + ESPERA_DO_REDESENHO;
         let mut depois = None;
         while depois.is_none() && !g.redesenhado() {
@@ -410,7 +409,7 @@ impl Ponte {
                 None => break,
             }
         }
-        // As pontas saem antes da pergunta: enquanto uma está aberta, o canal de quem caiu parece existir.
+        // Antes da pergunta, que pode levar meio segundo: até lá ninguém mais lê nem digita por aqui.
         drop(t.quadros);
         fluxo.mao.lock().unwrap().take();
         if !fluxo.acabou() {
@@ -558,25 +557,33 @@ fn encerrar(p: &Value) -> Result<Value, Recusa> {
 fn fim_de(address: &str) -> Recusa {
     let (kind, mensagem) = match como_acabou(address) {
         Some(fim) if fim["reason"] == "exited" => ("finished", "Este agente já terminou."),
-        _ => ("unavailable", "O terminal deste agente caiu."),
+        Some(_) => ("unavailable", "O terminal deste agente caiu."),
+        None => (
+            "lagged",
+            "O agente escreveu mais depressa do que a tela leu.",
+        ),
     };
     (kind.to_owned(), mensagem.to_owned())
 }
 
 /// O que houve com um terminal cujo canal fechou. Nada: ele continua lá, e quem fechou foi o segurador.
 fn como_acabou(address: &str) -> Option<Value> {
-    // O canal some um instante depois de fechar.
+    let lost = json!({"reason": "lost"});
+    // O canal some um instante depois de fechar, e uma ficha que agora não se lê pode logo dizer como foi.
     let limite = Instant::now() + Duration::from_millis(500);
     loop {
+        // Antes de ler: num PC ocupado, a última leitura ainda vem depois do prazo.
+        let ultima = Instant::now() > limite;
         match ficha::conferida(address) {
             Some(f) if f.state == Estado::Finished => {
                 return Some(json!({"reason": "exited", "exit_code": f.exit_code}));
             }
-            Some(f) if comando::vivo(&f) => {}
-            _ => return Some(json!({"reason": "lost"})),
+            Some(f) if f.state == Estado::Lost => return Some(lost),
+            _ => {}
         }
-        if Instant::now() > limite {
-            return None;
+        if ultima {
+            let la = ficha::canal(&ficha::raiz(), address).is_ok_and(|c| Canal::existe(&c));
+            return (!la).then_some(lost);
         }
         thread::sleep(Duration::from_millis(20));
     }
@@ -590,6 +597,11 @@ fn digitador(mut mao: File) -> Mao {
         let mut meia = Vec::new();
         for (tipo, mut dados) in rx {
             let mut pedidos = Vec::new();
+            if tipo == Tipo::Focus {
+                // O Windows só o entrega ao programa que o pediu.
+                let foco = if dados == [1] { b"\x1b[I" } else { b"\x1b[O" };
+                dados = foco.to_vec();
+            }
             if let (Tipo::Resize, &[c0, c1, r0, r1]) = (tipo, &dados[..]) {
                 let (cols, rows) = (u16::from_le_bytes([c0, c1]), u16::from_le_bytes([r0, r1]));
                 pedidos.push(json!({"op": "tamanho", "cols": cols, "rows": rows}));
@@ -654,8 +666,9 @@ impl Vista {
     fn por(&mut self, r: Value) {
         let address = r["address"].as_str().unwrap_or_default().to_owned();
         let antes = self.registros.get(&address);
-        // A ficha no disco pode ainda não dizer que terminou.
-        let voltou = antes.is_some_and(|a| a["state"] == "finished") && r["state"] != "finished";
+        // A ficha no disco pode ainda não dizer que terminou, e nunca diz que caiu.
+        let fim = |r: &Value| ["lost", "finished"].iter().position(|s| r["state"] == *s);
+        let voltou = antes.is_some_and(|a| fim(&r) < fim(a));
         if antes != Some(&r) && !voltou {
             self.registros.insert(address, r);
             self.versao += 1;
@@ -684,7 +697,14 @@ impl Lista {
         let mudou = |a: &String, m| self.dentro.lock().unwrap().marcas.get(a) != Some(m);
         let mudadas = marcas.iter().filter(|(a, m)| mudou(a, m));
         let lidas: Vec<_> = mudadas
-            .filter_map(|(a, m)| Some((a, *m, ficha::ler(a)?)))
+            .filter_map(|(a, m)| {
+                let mut f = ficha::ler(a)?;
+                // Quem caiu ainda diz `live` no disco. Um `starting` não entra na lista, e fica para quem o ouve.
+                if f.state == Estado::Live {
+                    f = ficha::conferida(a)?;
+                }
+                Some((a, *m, f))
+            })
             .collect();
         let mut v = self.dentro.lock().unwrap();
         for (address, marca, f) in lidas {
@@ -782,4 +802,25 @@ fn da_ficha(f: &Ficha) -> Value {
     let mut v = json!(f);
     v["records"] = json!({});
     registro(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quem_acabou_nao_volta() {
+        let mut v = Vista::default();
+        let mut por = |state: &str| {
+            v.por(json!({"address": "d1", "state": state}));
+            v.registros["d1"]["state"].clone()
+        };
+        assert_eq!(por("live"), "live");
+        assert_eq!(por("lost"), "lost");
+        assert_eq!(por("live"), "lost");
+        // Caiu ao gravar o fim, e a ficha ainda chegou ao disco.
+        assert_eq!(por("finished"), "finished");
+        assert_eq!(por("lost"), "finished");
+        assert_eq!(por("live"), "finished");
+    }
 }
