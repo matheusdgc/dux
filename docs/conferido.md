@@ -2,6 +2,21 @@
 
 22 a 31/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
 
+## Na 0.7.2
+
+A memória dos agentes, no Dux instalado, numa cópia com outro nome e dados separados, com um ai-memory de mentira:
+
+- Os quatro estados: funcionando, com e sem fila; sem resposta, aos 20 segundos; parado, com o motivo; e sem o programa, com os dois comandos.
+- Instalar o ai-memory com o Dux aberto e clicar em "Conferir de novo": a seção passou a "Funcionando", e os comandos saíram.
+- Com o ai-memory travado, fechar o Dux, matar o processo dele e instalar uma versão por cima: nenhum processo sobrou. Fechar só Configurações: ele acabou aos 20 segundos.
+- Doze idas e voltas à aba com doze cliques: nunca dois processos ao mesmo tempo. Com a aba escondida, nenhum.
+- A linha em Novo líder: "Conhecer", "Agora não" e abrir um líder depois de vê-la valem como resposta, e ela não volta depois de fechar e abrir o Dux. Quando ela chega, nenhum botão anda, em 13 tamanhos de janela.
+- Da 0.7.1 para a 0.7.2 com cinco terminais no motor, e de volta: os mesmos processos, aparência e projetos. Na volta, só a resposta à recomendação se perde.
+- De 320 a 1920 px, claro e escuro, com a letra Normal e a "Muito maior": nada cortado.
+- Um ai-memory de verdade, versão 3.4.4, respondeu à mesma pergunta que o Dux faz, em 0,2 e 2 segundos, com a versão e a fila.
+
+Não conferido: a janela minimizada de verdade, que ao voltar deve conferir de novo; o botão de atualizar no meio de uma conferida; um leitor de telas de verdade.
+
 ## O motor do Dux, na 0.7.1
 
 Com agentes falsos, em pastas temporárias. Nada disto usou um agente de verdade.
