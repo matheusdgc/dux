@@ -3,6 +3,7 @@
 pub mod arquivo;
 pub mod estado;
 pub mod fila;
+pub mod memoria;
 pub mod modelos;
 pub mod observador;
 pub mod organizacoes;

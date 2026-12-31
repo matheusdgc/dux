@@ -19,6 +19,7 @@ use tokio::time::sleep;
 use crate::dados::arquivo;
 use crate::dados::estado::{EstadoDux, carregar_estado, salvar, textos};
 use crate::dados::fila::{self, Mudanca};
+use crate::dados::memoria::{self, Memoria};
 use crate::dados::modelos::{self, Conferidos};
 use crate::dados::organizacoes::{self, Organizacoes};
 use crate::dados::papeis::{self, PapeisLidos, TimePedido};
@@ -762,6 +763,26 @@ pub async fn conferir_modelos(templates: Vec<String>) -> Conferidos {
     modelos::conferir(templates, core, var, modelos::opencode()).await
 }
 
+/// Se o ai-memory está no computador. Só procura: não diz se ele funciona.
+#[tauri::command]
+pub async fn tem_memoria() -> bool {
+    memoria::programa().is_some()
+}
+
+/// Como está o ai-memory. Leva até 20 s, mais a espera pela conferida anterior: só há uma por vez.
+#[tauri::command]
+pub async fn ler_memoria() -> Memoria {
+    static VEZ: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _vez = VEZ.lock().await;
+    memoria::ler(memoria::programa().as_deref(), scripts::LIMITE).await
+}
+
+/// A pessoa respondeu à recomendação do ai-memory. Mesmo com um erro ao gravar, vale até o Dux fechar.
+#[tauri::command]
+pub async fn responder_memoria(guarda: State<'_, Guarda>) -> Result<(), String> {
+    guarda.alterar(|e| e.memoria_respondida = true)
+}
+
 /// Muda um campo da pausa de um modelo, neste computador: a tela só chama a partir de um clique. `campo` é `on`,
 /// `5h` ou `semana`, e `de` é o que ela mostrava: se não é mais assim, nada é gravado, e a resposta é `false`.
 #[tauri::command]
@@ -1020,6 +1041,21 @@ mod tests {
         guarda.gravar_pendente().unwrap();
         assert_eq!(carregar(&caminho).unwrap().arranjo, Some(json!(1)));
     }
+
+    /// A recomendação do ai-memory não volta nesta sessão, nem com um F5.
+    #[test]
+    fn a_resposta_da_memoria_vale_mesmo_sem_gravar() {
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        fs::create_dir(&caminho).unwrap();
+        let guarda = Guarda::abrir(caminho);
+        let na_tela =
+            || serde_json::to_value(guarda.inicial()).unwrap()["memoria_respondida"].clone();
+        assert_eq!(na_tela(), false);
+        assert!(guarda.alterar(|e| e.memoria_respondida = true).is_err());
+        assert_eq!(na_tela(), true);
+    }
+
     /// Uma pasta com `projeto/.herdr/runs/r1/qa.md`, e o caminho dela.
     fn com_relatorio(pasta: &Path, projeto: &str) -> PathBuf {
         let run = pasta.join(projeto).join(".herdr").join("runs").join("r1");

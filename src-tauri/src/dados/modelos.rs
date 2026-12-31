@@ -126,7 +126,7 @@ async fn com_login(programas: Vec<Command>) -> Option<HashSet<String>> {
 }
 
 /// Sem as sequências `ESC [ ... letra`.
-fn sem_cores(texto: &str) -> String {
+pub(super) fn sem_cores(texto: &str) -> String {
     let mut partes = texto.split("\u{1b}[");
     let comeco = partes.next().unwrap_or_default().to_owned();
     partes.fold(comeco, |junto, parte| {

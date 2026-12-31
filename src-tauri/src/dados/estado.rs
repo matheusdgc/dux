@@ -35,6 +35,9 @@ pub struct EstadoDux {
     /// Os líderes novos abrem no motor do Dux.
     #[serde(deserialize_with = "ler_ligado")]
     pub motor_dux: bool,
+    /// A recomendação do ai-memory já foi respondida, e não volta.
+    #[serde(deserialize_with = "ler_ligado")]
+    pub memoria_respondida: bool,
     /// O arquivo estava danificado e virou `.ruim`: isto começou do padrão. Não vai para o disco.
     #[serde(skip)]
     pub recomecou: bool,
@@ -176,6 +179,7 @@ mod tests {
                 na_tela: Some("empresa".into()),
             },
             motor_dux: true,
+            memoria_respondida: true,
             recomecou: false,
         }
     }
@@ -384,6 +388,25 @@ mod tests {
             fs::write(&caminho, antigo.to_string()).unwrap();
             assert_eq!(carregar(&caminho).unwrap(), desligado, "{estranho}");
         }
+    }
+
+    #[test]
+    fn um_estado_da_0_7_1_abre_igual_e_sem_a_memoria_respondida() {
+        assert!(!EstadoDux::default().memoria_respondida);
+        let pasta = Pasta::nova();
+        let caminho = pasta.join("estado.json");
+        let sem_resposta = EstadoDux {
+            memoria_respondida: false,
+            ..exemplo()
+        };
+        let mut antigo = json!(exemplo());
+        let campos = antigo.as_object_mut().unwrap();
+        campos.remove("memoria_respondida");
+        fs::write(&caminho, antigo.to_string()).unwrap();
+        assert_eq!(carregar(&caminho).unwrap(), sem_resposta);
+        antigo["memoria_respondida"] = json!("sim");
+        fs::write(&caminho, antigo.to_string()).unwrap();
+        assert_eq!(carregar(&caminho).unwrap(), sem_resposta);
     }
 
     #[test]
