@@ -148,6 +148,8 @@ Isto só vale com a opção **Abrir líderes novos no motor do Dux** ligada, em 
 - Uma pergunta com opções do Antigravity pode aparecer sem os botões. Responda no terminal.
 - Permissões, logins e avisos de confiança se respondem no terminal, de propósito.
 - Ao mudar o tamanho de um terminal, o fim de uma linha longa, cortada pelo alto da tela, pode aparecer duas vezes. Se o tamanho mudar com um programa de tela cheia aberto, a tela inteira de antes dele pode se repetir quando ele fechar. Nada some, e fechar e abrir o bloco tira a repetição.
+- Só vendo um terminal do Herdr que outra janela alarga, linhas longas podem se repetir. E se ele muda de tamanho com o agente escrevendo sem parar, 1 linha em milhares pode sumir do bloco. `hc read` tem todas. Já era assim na 0.7.0.
+- Estreitar um terminal com o histórico rolado para cima pode levar a vista para um ponto mais antigo, se as linhas são longas. Role até onde estava.
 - No terminal, Ctrl+clique só abre os links que o programa marca como link. Um endereço escrito como texto comum não abre.
 - O Dux liga o Herdr core parado sozinho uma vez só, ao abrir. Depois disso, só o "Tentar de novo" liga.
 - Abrir o Dux de novo enquanto ele ainda está fechando pode não abrir nada. Abra outra vez.
