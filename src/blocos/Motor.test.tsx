@@ -43,7 +43,8 @@ test("conta os agentes abertos nele, líderes e papéis, e nada com nenhum", asy
   expect(conta()).toBeUndefined();
   await nucleo.emitir("terminais", [dele("d1")]);
   expect(conta()).toBe("1 agente aberto no motor do Dux.");
-  await nucleo.emitir("terminais", [dele("d1"), dele("d3", { state: "starting", template: null, parent: "d1" })]);
+  // O vigia que os scripts do time abrem não é um agente.
+  await nucleo.emitir("terminais", [dele("d1"), dele("d3", { state: "starting", template: null, parent: "d1" }), dele("d4", { name: "herdr-watch", template: null })]);
   expect(conta()).toBe("2 agentes abertos no motor do Dux.");
 });
 

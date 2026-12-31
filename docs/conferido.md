@@ -8,7 +8,7 @@ Com agentes falsos, em pastas temporárias. Nada disto usou o Dux instalado nem 
 
 O app com o motor, sem a janela e com um Herdr falso ao lado:
 
-- Com a opção desligada, a pasta do motor nem é criada. Ligada, um líder abre no motor, aparece na lista e mostra a tela. Pedir o mesmo líder de novo devolve o que já está aberto. Desligada outra vez, ele continua, e se encerra pelo Dux.
+- Com a opção desligada, a pasta do motor nem é criada. Ligada, um líder abre no motor, aparece na lista e mostra a tela. Pedir o mesmo líder de novo devolve o que já está aberto. Desligada outra vez, ele continua, e se encerra pelo Dux. Quando o último agente termina, o vigia dos scripts e as ligações do Dux com o motor saem em segundos, e não voltam.
 - Trocar de versão com um agente trabalhando, dez vezes seguidas: ele seguiu no mesmo processo, escrevendo sem pular linha. O agente seguinte abriu na versão nova. Ela leu e encerrou o antigo, e só então a versão velha saiu do disco.
 
 As telas, num navegador sem janela, com núcleo falso e dados inventados, em 1280, 640 e 320 px, nos dois temas:
@@ -55,7 +55,7 @@ Os limites, o arquivo de tarefas, a fila e a escolha repetida, com o app compila
 - Copiar a sigla e colar na busca do Dux.
 - A oferta de repetir e dois "Desfazer" juntos, em 1280 e 640 px, com a letra "Muito maior": pelo teclado, nos dois sentidos, nada com foco ficou coberto.
 
-Os testes automáticos do Rust passaram: 342, e mais os 2 que comparam o Dux com uma cópia dos scripts.
+Os testes automáticos do Rust passaram: 372 do app, 23 da conversa com o Herdr e 108 do motor, e mais os 2 que comparam o Dux com uma cópia dos scripts.
 
 ## Na 0.7.0
 

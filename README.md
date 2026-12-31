@@ -59,7 +59,7 @@ O motor do Dux, se você o ligar, usa a pasta `%LOCALAPPDATA%\dux\motor`: os pro
 
 ## Feito em Tauri e Rust, para ser leve
 
-O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **9 MB** (medido na 0.6.0).
+O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **4 MB**, e o programa instalado, cerca de **10 MB** (medidos na 0.7.1).
 
 | Parte | Tecnologia | O que faz |
 |---|---|---|

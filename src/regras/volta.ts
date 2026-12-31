@@ -10,6 +10,8 @@ export const doMotorDoDux = (address: string): boolean => /^d\d+$/.test(address)
 
 /** Um agente que está abrindo já vale como aberto, como em `aberto`, de `projetos.rs`. */
 export const aberto = ({ state }: Terminal): boolean => state === "live" || state === "starting";
+/** Espelho de `VIGIA`, em `motores.rs`: o aviso do Windows que os scripts do time deixam aberto. Não é um agente. */
+export const eVigia = ({ name }: Terminal): boolean => name === "herdr-watch";
 const temDoMotor = (terminais: Terminal[] | null) => !!terminais?.some((t) => aberto(t) && doMotorDoDux(t.address));
 const temDoHerdr = (terminais: Terminal[] | null) => !!terminais?.some((t) => aberto(t) && !doMotorDoDux(t.address));
 

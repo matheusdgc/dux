@@ -41,6 +41,10 @@ pub fn motor_de(address: &str) -> Motor {
     }
 }
 
+/// O nome do aviso do Windows que os scripts do time deixam aberto, um por computador. Não é um agente, e nunca termina
+/// sozinho.
+pub const VIGIA: &str = "herdr-watch";
+
 /// Se a última lista conhecida não tem um agente do Herdr. Numa atualização o `hc` dele some por um instante, e os
 /// agentes continuam.
 pub fn ninguem_no_herdr(lista: &[Terminal]) -> bool {
@@ -155,7 +159,7 @@ async fn arrumar_com(raiz: &Path, versao: &str, hc: &[&OsStr]) {
         let (Some(enderecos), Some(versoes)) = (campo("address"), campo("versao")) else {
             return;
         };
-        if vivos.iter().all(|t| t["name"] == "herdr-watch") {
+        if vivos.iter().all(|t| t["name"] == VIGIA) {
             // Sem mais ninguém, ele não tem o que vigiar.
             for endereco in enderecos {
                 if rodar(hc, &["kill", endereco]).await.is_none() {

@@ -7,7 +7,7 @@ import { useDux } from "../estado/useDux";
 import { nomeDoTerminal, time } from "../regras/espera";
 import { roleName } from "../regras/painel";
 import { estadoLider, liderDe } from "../regras/tarefas";
-import { aberto as estaAberto, doMotorDoDux, responde } from "../regras/volta";
+import { aberto as estaAberto, doMotorDoDux, eVigia, responde } from "../regras/volta";
 import type { Terminal } from "../tipos";
 import { Aviso, AvisoDoLink, Botao, Estado } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
@@ -35,7 +35,9 @@ function CabecalhoDoMotor({ t, aberto, situacao, quem, aoEncerrar }: { t: Termin
   const { erro, limparErro, fazer } = useUmaPorVez(aoEncerrar);
   const foco = useFocoQueFica([]), { aoClicar, recusa } = useCliqueCerto(foco.ref), id = useId();
   const nome = nomeDoTerminal(t, dux.runs ?? []), pergunta = aberto && perguntando;
-  const papeis = pergunta ? (terminais ?? []).filter((p) => p !== t && estaAberto(p) && roleName(p.name) && liderDe(p, terminais!)?.address === t.address).length : 0;
+  // Sem modelo nem nome de papel, é um programa que ele deixou rodando, como um servidor.
+  const conta = (p: Terminal) => p !== t && estaAberto(p) && (p.template || roleName(p.name)) && !eVigia(p) && liderDe(p, terminais!)?.address === t.address;
+  const outros = pergunta ? (terminais ?? []).filter(conta).length : 0;
   const voltou = useRef(false);
   useEffect(() => {
     if (!voltou.current) return;
@@ -64,7 +66,7 @@ function CabecalhoDoMotor({ t, aberto, situacao, quem, aoEncerrar }: { t: Termin
         <div>
           {quem}
           <p id={`${id}-situacao`} className={pergunta ? "so-leitor" : undefined}>{situacao}</p>
-          {pergunta && <p id={`${id}-pergunta`}>Encerrar este agente? O que ele está fazendo para agora.{papeis > 0 && (papeis === 1 ? " O papel dele também para." : ` Os ${papeis} papéis dele também param.`)}</p>}
+          {pergunta && <p id={`${id}-pergunta`}>Encerrar este agente? O que ele está fazendo para agora.{outros > 0 && (outros === 1 ? " O agente que ele abriu também para." : ` Os ${outros} agentes que ele abriu também param.`)}</p>}
           {pergunta && <p role="status">{indo && "Encerrando…"}</p>}
           {pergunta && <p role="alert">{erro}</p>}
         </div>

@@ -26,7 +26,7 @@ use crate::hc::conexao::ErroHc;
 use crate::hc::ligacao::{Ligacao, Nucleo, PRAZO};
 use crate::hc::terminais::{Novidade, Terminal, vigiar};
 use crate::lider::{self, LiderAberto, Motores, NovoLider};
-use crate::motores::{Motor, MotorDux, dito, motor_de, ninguem_no_herdr};
+use crate::motores::{Motor, MotorDux, VIGIA, dito, motor_de, ninguem_no_herdr};
 use crate::volta::{self, ESPERE, TODOS, Trazendo, Volta};
 
 /// O último valor de cada evento, `null` antes do primeiro.
@@ -279,8 +279,12 @@ impl Painel {
             if !chave && (dispensado || !self.motor.em_uso()) {
                 let largar = |c: &mut Contado| (c.seguindo, c.erro) = (false, None);
                 self.mudar_motor(largar, emitir);
-                // O outro lado é do próprio painel: nunca fecha.
-                _ = ligado.changed().await;
+                // Quem encerrou o último agente ainda pode esperar a resposta dela.
+                if timeout(DE_NOVO, ligado.changed()).await.is_err() {
+                    self.motor.ligacao().largar().await;
+                    // O outro lado é do próprio painel: nunca fecha.
+                    _ = ligado.changed().await;
+                }
                 continue;
             }
             dispensado = false;
@@ -328,15 +332,20 @@ impl Painel {
         let na_lista = || {
             let contado = self.contado.lock().unwrap();
             let dux = contado.dux.as_ref().filter(|_| contado.de_pe);
-            dux.map(|l| l.iter().any(aberto))
+            let agente = |t: &Terminal| aberto(t) && t.name.as_deref() != Some(VIGIA);
+            dux.map(|l| l.iter().any(agente))
         };
         loop {
             lista.borrow_and_update();
             if !*ligado.borrow_and_update() {
                 let em_uso = self.motor.em_uso();
                 if em_uso && na_lista() == Some(false) {
-                    // Uma ficha velha, ou a de quem acabou de abrir e a lista ainda não mostra.
+                    // Uma ficha velha, a do vigia, ou a de quem acabou de abrir e a lista ainda não mostra.
                     sleep(DE_NOVO).await;
+                    if !*ligado.borrow_and_update() && na_lista() == Some(false) {
+                        // Encerra o vigia, que ficou sozinho.
+                        self.motor.arrumar().await;
+                    }
                 }
                 if !*ligado.borrow_and_update() && !na_lista().unwrap_or(em_uso) {
                     return;
@@ -2521,15 +2530,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                     .open(dux.join("motor/terminais/d1.json"))
                     .unwrap();
                 ficha.write_all(br#"{"state": "finished"}"#).unwrap();
-                let fechou = async {
-                    // O falso cai sem se despedir: pode ser o fim ou um erro.
-                    let aberta = |e: std::io::Error| e.kind() == std::io::ErrorKind::WouldBlock;
-                    while ligacao.try_read(&mut [0]).is_err_and(aberta) {
-                        ligacao.readable().await.unwrap();
-                    }
-                };
-                let fechou = timeout(Duration::from_secs(20), fechou).await;
-                assert!(fechou.is_ok(), "a ligação continua aberta");
+                assert!(fechou(&ligacao, 20).await, "a ligação continua aberta");
                 let desligada =
                     json!({"ligado": false, "erro": null, "lido": true, "herdr_lido": true});
                 ate("o descanso", || painel.atual().motor == desligada).await;
@@ -2547,6 +2548,58 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             })
             .await;
             drop(rodando);
+        }
+    }
+
+    /// Se o processo do outro lado saiu neste prazo.
+    async fn fechou(ligacao: &tokio::net::TcpStream, segundos: u64) -> bool {
+        let fim = async {
+            // O falso cai sem se despedir: pode ser o fim ou um erro.
+            let aberta = |e: std::io::Error| e.kind() == std::io::ErrorKind::WouldBlock;
+            while ligacao.try_read(&mut [0]).is_err_and(aberta) {
+                ligacao.readable().await.unwrap();
+            }
+        };
+        timeout(Duration::from_secs(segundos), fim).await.is_ok()
+    }
+
+    /// O vigia que os scripts do time abrem não é um agente: sozinho, ele não segura as ligações do Dux.
+    #[tokio::test]
+    async fn so_o_vigia_no_motor_nao_prende_as_ligacoes() {
+        for papel in [false, true] {
+            let pasta = Pasta::nova();
+            let porta = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut watch = vivo("d4");
+            watch["name"] = json!("herdr-watch");
+            let mut lista = vec![vivo("d1"), watch];
+            lista.extend(papel.then(|| vivo("d5")));
+            let mut roteiro = com_vivos(&lista);
+            roteiro["vigia"] = json!(porta.local_addr().unwrap().port());
+            let motor = no_dux(&pasta, roteiro, &["d1", "d4"]);
+            let _rodando = rodando_em(&motor.raiz, "0.7.1");
+            com_motor(&pasta, com_vivos(&[]), motor, async |painel, guarda, _| {
+                ate("os agentes", || enderecos(painel).len() == lista.len()).await;
+                painel.ligacao_de("d1").conexao().await.unwrap();
+                let (eventos, _) = porta.accept().await.unwrap();
+                let (comandos, _) = porta.accept().await.unwrap();
+                let mut lista = lista.clone();
+                lista[0]["state"] = json!("finished");
+                let lista = lista.into_iter().map(terminal).collect();
+                painel.chegou(Motor::Dux, lista, guarda, &|_, _| {});
+                if papel {
+                    assert!(!fechou(&eventos, 12).await && !fechou(&comandos, 1).await);
+                    return;
+                }
+                assert!(fechou(&eventos, 20).await, "a dos eventos continua aberta");
+                assert!(
+                    fechou(&comandos, 20).await,
+                    "a dos comandos continua aberta"
+                );
+                // A ficha dele ainda o diz vivo.
+                let nova = timeout(DE_NOVO + Duration::from_secs(1), porta.accept()).await;
+                assert!(nova.is_err(), "abriu de novo");
+            })
+            .await;
         }
     }
 

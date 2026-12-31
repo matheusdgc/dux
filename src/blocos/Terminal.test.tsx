@@ -1107,10 +1107,15 @@ describe("um agente do motor do Dux", () => {
     expect(tela()).toBe("Este agente não existe mais. Feche este bloco.");
   });
 
-  test("só os papéis dele entram na conta, também os que ainda abrem", async () => {
-    await noMotor({}, [papel("d2"), papel("d3", { state: "starting" }), papel("d4", { name: "ajudante" }), papel("d5", { name: "outro" })]);
+  test("todo agente que ele abriu entra na conta, também um que ainda abre ou que um papel abriu; um servidor e o vigia, não", async () => {
+    await noMotor({}, [
+      papel("d2"), papel("d3", { state: "starting" }),
+      // Sem modelo no config.toml do Codex, o nome dele não é o de um papel conhecido.
+      papel("d4", { name: "login-front-codex", template: "codex-dev" }), papel("d5", { name: "ajudante", template: "claude-dev", parent: "d2" }),
+      papel("d6", { name: "servidor", template: null }), papel("d7", { name: "herdr-watch", template: "claude-dev" }),
+    ]);
     await apertar(encerrar());
-    expect(tela()).toContain("Os 2 papéis dele também param.");
+    expect(tela()).toContain("Os 4 agentes que ele abriu também param.");
   });
 
   test("a pergunta não passa para outro agente que ficou com o mesmo endereço", async () => {
@@ -1130,7 +1135,7 @@ describe("um agente do motor do Dux", () => {
   test("Encerrar pergunta uma vez, com o que para, e o foco fica na pergunta", async () => {
     const { de } = await noMotor({}, [papel("d2"), papel("d3"), papel("d4", { state: "finished" }), papel("d5", { parent: "d9" })]);
     await apertar(encerrar());
-    const pergunta = screen.getByRole("group", { name: `${PERGUNTA} Os 2 papéis dele também param.` });
+    const pergunta = screen.getByRole("group", { name: `${PERGUNTA} Os 2 agentes que ele abriu também param.` });
     expect(document.activeElement).toBe(pergunta);
     expect([...pergunta.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Encerrar", "Voltar"]);
     expect(de("encerrar_terminal")).toEqual([]);
@@ -1139,9 +1144,9 @@ describe("um agente do motor do Dux", () => {
   test("um papel só, e um agente sem papéis", async () => {
     const { emitir } = await noMotor({}, [papel("d2")]);
     await apertar(encerrar());
-    expect(tela()).toContain(`${PERGUNTA} O papel dele também para.`);
+    expect(tela()).toContain(`${PERGUNTA} O agente que ele abriu também para.`);
     await emitir("terminais", [lider()]);
-    expect(tela()).not.toContain("papel");
+    expect(tela()).not.toContain("ele abriu");
   });
 
   test("Esc e Voltar desfazem a pergunta, e o foco volta ao botão", async () => {

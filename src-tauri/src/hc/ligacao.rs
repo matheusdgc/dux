@@ -311,6 +311,13 @@ impl Ligacao {
         Ok(atual.insert(nova).clone())
     }
 
+    /// Fecha a conexão guardada. O próximo pedido abre outra.
+    pub async fn largar(&self) {
+        if let Some(hc) = self.atual.lock().await.take() {
+            hc.derrubar().await;
+        }
+    }
+
     pub async fn chamar(
         &self,
         metodo: &str,

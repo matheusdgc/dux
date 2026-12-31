@@ -40,6 +40,24 @@ async fn ate(o_que: &str, mut serve: impl AsyncFnMut() -> bool) {
     }
 }
 
+/// Se um programa da versão está rodando: um agente, o que o segura ou uma ligação do Dux.
+fn rodando(raiz: &Path) -> bool {
+    let livre = |nome| {
+        let programa = raiz.join("0.7.1").join(nome);
+        fs::File::options().write(true).open(programa).is_ok()
+    };
+    !["hc.exe", "dux-motor.exe"].into_iter().all(livre)
+}
+
+/// Por este tempo, nada disto muda.
+async fn segue(segundos: u64, o_que: &str, serve: impl Fn() -> bool) {
+    let limite = Instant::now() + Duration::from_secs(segundos);
+    while Instant::now() < limite {
+        assert!(serve(), "mudou: {o_que}");
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
 fn versoes(raiz: &Path) -> Vec<String> {
     let pastas = fs::read_dir(raiz).unwrap().flatten();
     let nomes = pastas.map(|p| p.file_name().into_string().unwrap());
@@ -126,12 +144,35 @@ async fn do_comeco_ao_fim(pasta: &Path) {
         let aberto = abrir().await.unwrap();
         assert!(aberto.terminal.starts_with('d') && !aberto.ja_aberto);
         assert_eq!(abrir().await.unwrap().terminal, aberto.terminal);
-        let na_lista = |state: &str| {
+        let esta = |terminal: &str, state: &str| {
             let lista = painel.atual().terminais;
             let mut lista = lista.as_array().into_iter().flatten().cloned();
-            lista.any(|t: Value| t["address"] == *aberto.terminal && t["state"] == state)
+            lista.any(|t: Value| t["address"] == *terminal && t["state"] == state)
         };
+        let na_lista = |state: &str| esta(&aberto.terminal, state);
         assert!(na_lista("live"));
+        // Como o `herdr-role` abre o vigia, e um papel que não cai com o líder.
+        let outro_agente = |nome: &str| {
+            let mut hc = Command::new(raiz.join("0.7.1/hc.exe"));
+            let run = [
+                "run",
+                "--bg",
+                "--json",
+                "--no-parent",
+                "--name",
+                nome,
+                &agente,
+            ];
+            let saida = hc.args(run).output().unwrap();
+            let registro: Value = serde_json::from_slice(&saida.stdout).unwrap();
+            registro["address"].as_str().unwrap().to_owned()
+        };
+        let watch = outro_agente("herdr-watch");
+        let papel = outro_agente("loja-back-claude");
+        ate("os outros", async || {
+            esta(&watch, "live") && esta(&papel, "live")
+        })
+        .await;
         let ligacao = painel.ligacao_de(&aberto.terminal);
         ate("a tela", async || {
             let tela = ligacao.ler_tela(&aberto.terminal, 10).await.unwrap();
@@ -162,6 +203,19 @@ async fn do_comeco_ao_fim(pasta: &Path) {
         assert_eq!(encerrar(aberto.created_ms).await, Ok(()));
         assert_eq!(encerrar(aberto.created_ms).await, Ok(()));
         ate("o fim na lista", async || na_lista("finished")).await;
+
+        // Com um papel vivo, o vigia e as ligações ficam. Sem ninguém além dele, tudo sai, e não volta.
+        segue(12, "o vigia, com um papel vivo", || {
+            esta(&watch, "live") && rodando(&raiz)
+        })
+        .await;
+        let lista = painel.atual().terminais;
+        let mut lista = lista.as_array().unwrap().iter();
+        let ms = lista.find(|t| t["address"] == *papel).unwrap()["created_ms"].as_u64();
+        painel.encerrar_terminal(&papel, ms).await.unwrap();
+        ate("o fim do vigia", async || esta(&watch, "finished")).await;
+        ate("nada do motor rodando", async || !rodando(&raiz)).await;
+        segue(7, "o motor parado", || !rodando(&raiz)).await;
     };
     tokio::select! {
         _ = painel.acompanhar(&guarda, &caixa, &fontes, |_, _| {}) => panic!("parou"),
