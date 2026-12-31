@@ -33,6 +33,8 @@ pub struct BancaMotor {
     /// Tudo do teste: a raiz do motor, a casa do agente e o que ele registrou.
     pub pasta: PathBuf,
     pub raiz: PathBuf,
+    /// A pasta de onde vem o `hc` do teste. Ele não pode sair antes da banca: é quem diz o que há para encerrar.
+    pub versao: &'static str,
     ambiente: Vec<(&'static str, OsString)>,
 }
 
@@ -138,6 +140,7 @@ impl BancaMotor {
         BancaMotor {
             pasta,
             raiz,
+            versao: VERSAO,
             ambiente,
         }
     }
@@ -151,7 +154,7 @@ impl BancaMotor {
     }
 
     pub fn hc_exe(&self) -> PathBuf {
-        self.raiz.join(VERSAO).join("hc.exe")
+        self.raiz.join(self.versao).join("hc.exe")
     }
 
     /// Só o ambiente da banca: nada do da pessoa chega ao motor.
