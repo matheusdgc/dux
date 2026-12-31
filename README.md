@@ -20,7 +20,7 @@ O app usa os times do Dux Herdr. O Dux Herdr funciona sozinho, com o painel do H
 
 ## Feito em Tauri e Rust, para ser leve
 
-O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **4 MB**, e o programa instalado, cerca de **10 MB** (medidos na 0.7.1).
+O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **4 MB**, e o programa instalado, cerca de **10 MB** (medidos na 0.7.2).
 
 | Parte | Tecnologia | O que faz |
 |---|---|---|
@@ -48,7 +48,8 @@ Funciona no Windows 11.
 
 | Versão do app | O que trouxe |
 |---|---|
-| **0.7.1** (atual) | **O motor do próprio Dux, em teste:** com a opção ligada, os líderes novos abrem sem passar pelo núcleo do Herdr. E, em qualquer caso, mudar a pausa de cada modelo, arquivar tarefas e repetir uma escolha em várias tarefas |
+| **0.7.2** (atual) | **A memória dos agentes:** ver se o [ai-memory](https://github.com/akitaonrails/ai-memory), do Akita, está funcionando, e a recomendação para quem não tem |
+| 0.7.1 | **O motor do próprio Dux, em teste:** com a opção ligada, os líderes novos abrem sem passar pelo núcleo do Herdr. E, em qualquer caso, mudar a pausa de cada modelo, arquivar tarefas e repetir uma escolha em várias tarefas |
 | 0.7.0 | **Organizações:** separe os times pessoais dos da empresa. O time inteiro à vista no menu e em Times, com o modelo e o estado de cada um, e as Configurações num lugar só |
 | 0.6.0 | **Começar o dia pelo Dux:** ele liga o núcleo, traz os líderes de volta e abre líderes novos. Visual novo, com Times em lista e detalhe e o menu em árvore |
 | 0.5.1 | um modelo pausado mais atrás na fila não esconde mais quem assume |
@@ -58,6 +59,6 @@ Funciona no Windows 11.
 | 0.2.0 | visual novo, menu lateral, pedidos e times numa tela só, um cartão por tarefa com as fases |
 | 0.1.1 | endereço novo das atualizações |
 | 0.1.0 | primeira versão, com instalador e atualização pelo botão |
-| próxima | ver se a memória dos agentes (ai-memory) está funcionando, e a recomendação para quem não tem |
+| próxima | **o canvas dos times:** cada papel um bloco ligado ao próximo, para ver e montar o time |
 
 Tudo o que mudou está no [histórico de versões](https://github.com/matheusdgc/dux/blob/app/CHANGELOG.md).
