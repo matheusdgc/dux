@@ -904,6 +904,15 @@ p.nao-voltou:empty {
   overflow: auto;
 }
 
+/* O campo de texto do xterm fica onde o cursor estava. Sem o corte, ao diminuir, ele aumentaria a área e a vista desceria. */
+.terminal > .tela > .xterm {
+  overflow: clip;
+}
+
+.terminal > .tela.vendo > .xterm {
+  overflow-x: visible;
+}
+
 /* Um grupo de opções: Aparência, Novo líder, a cor de uma organização. */
 .ajuste {
   border: 0;

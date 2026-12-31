@@ -6,6 +6,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as Xterm } from "@xterm/xterm";
+import { doMotorDoDux } from "../regras/volta";
 import type { Terminal } from "../tipos";
 
 /** Espelho de `hc::sessao::Fim`. */
@@ -59,6 +60,8 @@ interface Interno {
     coreMouseService: { activeProtocol: string };
     _inputHandler: { setModePrivate(params: { length: number; params: number[] }): boolean };
     buffers: { normal: Tela };
+    _syncTextArea(): void;
+    _viewport: { _latestYDisp?: number };
   };
 }
 
@@ -101,8 +104,6 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
   const term = new Xterm({
     scrollback: 5_000,
     altClickMovesCursor: false,
-    // Ao crescer, o xterm não puxa linhas do histórico: o Windows redesenharia por cima delas. Sem `buildNumber`, só isso muda.
-    windowsPty: { backend: "conpty" },
     fontSize,
     // O xterm não lê o CSS: são o `--fundo`, a `--tinta`, a `--borda` e a `--letra-codigo` do escuro, nos dois temas.
     theme: { background: "#08090c", foreground: "#f1f1f3", cursor: "#f1f1f3", cursorAccent: "#08090c", selectionBackground: "#666972" },
@@ -157,11 +158,11 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
   /**
    * O Windows redesenha a tela inteira depois de mudar o tamanho, e a dele começa na mesma linha de antes, ou mais abaixo
    * se o texto não couber. A do xterm tem de começar na mesma: acima dela, o desenho cobriria o histórico; abaixo, repetiria
-   * linhas.
+   * linhas. Num terminal do Herdr só visto, quem redesenha é o Herdr, que desce linhas do histórico como o xterm.
    */
   function redimensionar(cols: number, rows: number) {
     const { active } = term.buffer, tela = interno.buffers.normal;
-    if (active.type !== "normal") return term.resize(cols, rows);
+    if (!term.options.windowsPty?.backend || active.type !== "normal") return term.resize(cols, rows);
     const cursor = () => active.baseY + active.cursorY;
     const ultima = () => {
       let y = active.length - 1;
@@ -182,6 +183,9 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
     tela.ydisp = noFim ? certo : Math.min(tela.ydisp, certo);
     while (tela.lines.length < certo + rows) tela.lines.push(tela.getBlankLine(tela.getNullCell()));
     while (tela.lines.length > certo + rows) tela.lines.pop();
+    // O xterm só leva o campo de texto até o cursor, e a barra até a vista, quando ele mesmo os muda.
+    interno._syncTextArea();
+    interno._viewport._latestYDisp = undefined;
   }
 
   /** Em uso. O xterm solta a seleção quando muda o número de linhas, e o Ctrl+C de quem ia copiar interromperia o agente. */
@@ -285,6 +289,8 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
     fluxo++;
     depois(() => {
       term.reset();
+      // Ao crescer, o xterm não puxa linhas do histórico: o Windows redesenharia por cima delas. Sem `buildNumber`, só isso muda.
+      term.options.windowsPty = ativo || doMotorDoDux(address) ? { backend: "conpty" } : {};
       term.resize(cols, rows);
       fluxoAtivo = ativo;
     });

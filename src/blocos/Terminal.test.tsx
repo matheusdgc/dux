@@ -627,8 +627,14 @@ describe("o Windows redesenha a tela ao mudar o tamanho", () => {
     }
   });
 
-  test.each(casos)("só vendo, %s: cada linha uma vez, na ordem", async (_, linhas, abaixo, tamanhos) => {
-    const { mandar } = await montar();
+  /** Do motor do Dux: só ele manda, a quem só vê, os bytes do Windows como vieram. */
+  const doMotor = () => {
+    const t = front({ address: "d2" });
+    return montar({ lista: [cto, t], alvo: alvoDe(t) });
+  };
+
+  test.each(casos)("só vendo no motor do Dux, %s: cada linha uma vez, na ordem", async (_, linhas, abaixo, tamanhos) => {
+    const { mandar } = await doMotor();
     const conpty = windows(100, 31, abaixo);
     await mandar({ tipo: "tamanho", cols: 100, rows: 31 }, conpty.escrever(linhas));
     for (const [cols, rows] of tamanhos) {
@@ -637,13 +643,34 @@ describe("o Windows redesenha a tela ao mudar o tamanho", () => {
     }
   });
 
-  test("só vendo pelo Herdr, que antes manda a tela dele, com linhas do histórico: nada some nem se repete", async () => {
-    const { mandar } = await montar();
-    const conpty = windows(100, 31), linhas = curtas(200);
-    await mandar({ tipo: "tamanho", cols: 100, rows: 31 }, conpty.escrever(linhas));
-    const doHerdr = "\x1b[!p\x1b[H\x1b[2J" + [...linhas, ""].slice(-42).join("\r\n");
-    await mandar({ tipo: "tamanho", cols: 100, rows: 42 }, doHerdr, conpty.mudar(100, 42));
-    expect(tudo()).toEqual(linhas);
+  /** A quem só vê, o Herdr manda a tela dele, que ao crescer desce com linhas do histórico. */
+  const doHerdr = (linhas: string[], rows: number) => "\x1b[!p\x1b[H\x1b[2J" + [...linhas, ""].slice(-rows).join("\r\n");
+
+  test("ver, usar e voltar a ver no Herdr: cada modo segue o desenho que recebe", async () => {
+    const { mandar, ativarTudo } = await montar();
+    const linhas = curtas(200);
+    const verCrescer = async () => {
+      await mandar({ tipo: "tamanho", cols: 100, rows: 30 }, linhas.join("\r\n") + "\r\n");
+      for (const rows of [20, 45]) {
+        await mandar({ tipo: "tamanho", cols: 100, rows }, doHerdr(linhas, rows));
+        expect(tudo()).toEqual(linhas);
+      }
+    };
+    await verCrescer();
+    const conpty = windows(100, 30);
+    // Um tamanho da observação ainda na fila quando ela acaba.
+    await mandar({ tipo: "tamanho", cols: 100, rows: 25 });
+    await ativarTudo(conpty.escrever(linhas));
+    for (const rows of [20, 45]) {
+      medida.rows = rows;
+      observados.forEach((mudou) => mudou());
+      await passar(200);
+      await mandar(conpty.mudar(100, rows));
+      expect(tudo()).toEqual(linhas);
+    }
+    await mandar({ tipo: "fim", motivo: "caiu", mensagem: "caiu" });
+    await passar(1_500);
+    await verCrescer();
   });
 
   test("quem rolou para cima continua onde estava", async () => {
@@ -657,6 +684,33 @@ describe("o Windows redesenha a tela ao mudar o tamanho", () => {
     await passar(200);
     await mandar(conpty.mudar(100, 42));
     expect(linha(xterm().buffer.active.viewportY)).toBe("linha 50");
+  });
+
+  test("ao diminuir, o campo de texto vai com o cursor, e a barra, com a vista", async () => {
+    // No relógio do teste: o do jsdom já pode estar andando no de verdade.
+    vi.stubGlobal("requestAnimationFrame", (quadro: () => void) => setTimeout(quadro, 16));
+    const { mandar, ativarTudo } = await montar();
+    // O jsdom não mede as letras: 20 px de altura.
+    const { _renderService } = (xterm() as unknown as { _core: { _renderService: object } })._core;
+    vi.spyOn(_renderService as { dimensions: object }, "dimensions", "get").mockImplementation(() => ({
+      css: { cell: { width: 10, height: 20 }, canvas: { width: xterm().cols * 10, height: xterm().rows * 20 } }, device: { cell: {}, char: {}, canvas: {} },
+    }));
+    const conpty = windows(100, 30);
+    await ativarTudo(conpty.escrever(longas(200)));
+    await passar(100);
+    // Quem já rolou uma vez e voltou ao fim.
+    xterm().scrollLines(-3);
+    xterm().scrollLines(3);
+    Object.assign(medida, { cols: 60, rows: 20 });
+    observados.forEach((mudou) => mudou());
+    await passar(200);
+    await mandar(conpty.mudar(60, 20));
+    await passar(100);
+    const { active } = xterm().buffer;
+    expect(campo().style.top).toBe(`${active.cursorY * 20}px`);
+    expect(active.viewportY).toBe(active.baseY);
+    xterm().scrollLines(-3);
+    expect(active.viewportY).toBe(active.baseY - 3);
   });
 
   test("com o histórico cheio, crescer não perde nada do que ainda estava nele", async () => {

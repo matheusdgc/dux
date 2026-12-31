@@ -89,6 +89,8 @@ Isto só vale com a opção **Abrir líderes novos no motor do Dux** ligada, em 
 - Se a última tecla foi cima, baixo, Tab ou outra que pode ter aberto um menu ou trazido um texto antigo, o Dux não aperta Enter: depois dos 60 segundos a mensagem é recusada, e quem mandou é avisado. Isso continua até você enviar, apagar com Ctrl+C ou escrever algo.
 - Se o seu Enter não fez o agente trabalhar (só completou um nome ou abriu um menu como o `/model`), as mensagens esperam 60 segundos sem tecla e entram no que estiver aberto. Com o agente já trabalhando, o Dux não tem como saber disso: se você passar mais de 3 segundos sem digitar depois desse Enter, a mensagem pode se juntar ao seu texto.
 - Se o tamanho do terminal muda enquanto o agente escreve, o Windows às vezes não entrega algumas linhas, e elas não aparecem nem na tela nem em `hc read`. Quando não dá para ter certeza de que um trecho é o mesmo, o Dux o mostra duas vezes, em vez de arriscar perdê-lo.
+- Se você muda o tamanho de um terminal em uso enquanto o agente escreve sem parar, 1 ou 2 linhas em milhares também podem sumir só do bloco. `hc read` tem todas, e fechar e abrir o bloco as traz.
+- Ao estreitar um terminal, linhas com emoji que ficam uma coluna mais largas que a tela podem sumir ou se repetir no bloco: ele conta alguns emojis como uma coluna, e o Windows, como duas. `hc read` tem todas, e fechar e abrir o bloco as traz.
 - Com o computador muito ocupado, o fim da resposta de um agente pode chegar depois do aviso de que ele terminou.
 - O fim da tela de um agente que terminou some depois de um dia. Com o Dux fechado, o texto sai na próxima vez que ele abrir.
 - Um terminal que nunca avisou o estado dele, como um terminal comum, não recebe mensagens de `hc send`: pode haver nele uma pergunta que o Enter aceitaria. A mensagem espera um minuto pelo primeiro aviso e então é recusada, e quem mandou é avisado.
@@ -145,7 +147,7 @@ Isto só vale com a opção **Abrir líderes novos no motor do Dux** ligada, em 
 - Num conjunto de várias perguntas, o painel continua mostrando a primeira. Depois de respondê-la, continue no terminal.
 - Uma pergunta com opções do Antigravity pode aparecer sem os botões. Responda no terminal.
 - Permissões, logins e avisos de confiança se respondem no terminal, de propósito.
-- Ao mudar o tamanho de um terminal, o fim de uma linha longa, cortada pelo alto da tela, pode aparecer duas vezes. Com um programa de tela cheia aberto, algumas linhas de antes dele também. Nada some, e fechar e abrir o bloco tira a repetição.
+- Ao mudar o tamanho de um terminal, o fim de uma linha longa, cortada pelo alto da tela, pode aparecer duas vezes. Se o tamanho mudar com um programa de tela cheia aberto, a tela inteira de antes dele pode se repetir quando ele fechar. Nada some, e fechar e abrir o bloco tira a repetição.
 - No terminal, Ctrl+clique só abre os links que o programa marca como link. Um endereço escrito como texto comum não abre.
 - O Dux liga o Herdr core parado sozinho uma vez só, ao abrir. Depois disso, só o "Tentar de novo" liga.
 - Abrir o Dux de novo enquanto ele ainda está fechando pode não abrir nada. Abra outra vez.
