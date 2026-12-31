@@ -15,6 +15,8 @@ mod ficha;
 #[cfg(windows)]
 mod guardado;
 #[cfg(windows)]
+mod ponte;
+#[cfg(windows)]
 #[path = "../hc/quadro.rs"]
 mod quadro;
 #[cfg(windows)]
@@ -52,6 +54,7 @@ fn main() -> ExitCode {
             let e = segurador::segurar();
             std::process::exit(e.raw_os_error().unwrap_or(1));
         }
+        "connect" => ponte::ligar(),
         "abrir" => serde_json::from_reader(std::io::stdin())
             .map_err(|e| ("invalid_params".to_string(), e.to_string()))
             .and_then(|p| segurador::abrir(p).map_err(|e| segurador::recusa(&e)))

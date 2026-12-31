@@ -345,6 +345,7 @@ impl Sessao {
                         let fim: Value = serde_json::from_slice(dados).unwrap_or_default();
                         return match fim["reason"].as_str() {
                             Some("exited" | "killed") => Motivo::Terminou,
+                            Some("lagged") => Motivo::Atrasou,
                             _ => Motivo::Perdido,
                         };
                     }

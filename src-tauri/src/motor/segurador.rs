@@ -25,7 +25,7 @@ mod entrega;
 use entrega::{Caixa, Colagem, Quem, Recado, SEM_TECLA};
 
 /// Muda quando um lado deixa de entender o outro.
-const PROTOCOLO: u32 = 1;
+pub const PROTOCOLO: u32 = 1;
 /// Passa de qualquer tela, e fica longe do que derruba o terminal do Windows.
 const MAIOR_LADO: u16 = 1000;
 /// O "terminou" pode chegar antes das últimas linhas: quem espera só volta com a saída parada por este tempo.
@@ -212,6 +212,9 @@ struct Terminal {
     escrita: Mutex<()>,
     /// O estado mudou, o disco alcançou a ficha, a fila andou ou ninguém mais espera.
     mudou: Condvar,
+    /// Para quem assiste. Quem está com esta não pega outra trava.
+    novidade: Mutex<Novidade>,
+    novidades: Condvar,
     /// O nome tem um canal só para ele, que ninguém atende: o Windows recusa um segundo dono.
     nome: Mutex<Option<Canal>>,
 }
@@ -411,6 +414,8 @@ fn montar() -> io::Result<(Canal, Arc<Terminal>)> {
         agora: Mutex::new(Agora::novo(f)),
         escrita: Mutex::new(()),
         mudou: Condvar::new(),
+        novidade: Mutex::default(),
+        novidades: Condvar::new(),
         nome: Mutex::new(nome),
     });
     if let Some(pai) = pai {
@@ -506,6 +511,12 @@ enum Op {
     Oi,
     Ficha,
     Saida,
+    /// Fica com o canal até o terminal terminar: a ficha a cada mudança e, com `tela`, o que `saida` manda seguido de
+    /// tudo o que o agente escrever, com cada mudança de tamanho no ponto em que ela aconteceu.
+    Assistir {
+        #[serde(default)]
+        tela: bool,
+    },
     Digitar {
         texto: String,
         #[serde(default)]
@@ -553,9 +564,13 @@ impl Terminal {
             let mut agora = self.agora.lock().unwrap();
             agora.colagem = colagem.ligada;
             agora.ultima_saida = Instant::now();
+            let mut contou = false;
             for achado in achados {
                 match achado {
-                    Achado::Estado(aviso) => agora.aplicar(aviso),
+                    Achado::Estado(aviso) => {
+                        agora.aplicar(aviso);
+                        contou = true;
+                    }
                     // Fila cheia: já há respostas a caminho, e esta não pode parar a leitura.
                     Achado::Pergunta => drop(perguntou.try_send(())),
                 }
@@ -564,9 +579,19 @@ impl Terminal {
             if agora.por_gravar {
                 self.mudou.notify_all();
             }
+            drop(agora);
+            self.avisar_quem_assiste(contou);
         }
         // Sem terminal não há como seguir. No caminho normal o agente já saiu.
         self.console.encerrar();
+    }
+
+    fn avisar_quem_assiste(&self, ficha: bool) {
+        let mut novidade = self.novidade.lock().unwrap();
+        novidade.saidas += 1;
+        novidade.fichas += u64::from(ficha);
+        drop(novidade);
+        self.novidades.notify_all();
     }
 
     fn terminar(&self, codigo: u32) -> ! {
@@ -585,6 +610,7 @@ impl Terminal {
         agora.ajudantes.retain(|a| !em_curso(a.estado));
         agora.por_gravar = true;
         self.mudou.notify_all();
+        self.avisar_quem_assiste(true);
         // Se não der, a ficha se lê como `lost`, que ainda é verdade.
         let (agora, _) = self
             .mudou
@@ -685,7 +711,12 @@ impl Terminal {
         let resposta = match op {
             Ok(Op::Oi) => json!({"protocolo": PROTOCOLO, "versao": ficha::versao()}),
             Ok(Op::Ficha) => self.agora.lock().unwrap().contar()?,
-            Ok(Op::Saida) => return Self::mandar_saida(&self.guardado, quem),
+            Ok(Op::Saida) => {
+                return Self::mandar_saida(&self.guardado, quem, json!({})).map(drop);
+            }
+            Ok(Op::Assistir { tela }) => {
+                return self.demorar(quem, |quem| self.contar_sempre(quem, tela));
+            }
             Ok(Op::Digitar { texto, quem }) => self.digitar(&texto, quem),
             Ok(Op::Entregar(recado)) => {
                 return self.demorar(quem, |quem| Ok(self.entregar(&recado, quem)));
@@ -728,6 +759,7 @@ impl Terminal {
         agora.ficha.labels.extend(labels);
         agora.por_gravar = true;
         self.mudou.notify_all();
+        self.avisar_quem_assiste(true);
         drop(
             self.mudou
                 .wait_timeout_while(agora, ESPERA_DO_DISCO, |a| a.por_gravar),
@@ -735,29 +767,91 @@ impl Terminal {
         json!({})
     }
 
-    /// Um quadro no canal 0 com as contas, e depois, no canal 1, a tela de partida seguida dos bytes.
-    fn mandar_saida(guardado: &Mutex<Guardado>, quem: &mut impl Write) -> io::Result<()> {
-        // Aos pedaços, e solta: quem lê não para o agente nem dobra a memória daqui.
-        let copiar = |g: &Guardado, de: u64, ate: u64| -> io::Result<Vec<u8>> {
-            // Já saiu do começo: quem lê ficou para trás, e pede de novo.
-            let de = de.checked_sub(g.descartados);
-            let de = de.ok_or(io::ErrorKind::BrokenPipe)? as usize;
-            let ate = (ate - g.descartados) as usize;
-            Ok(g.bytes.range(de..ate.min(de + PEDACO)).copied().collect())
-        };
-        let (cabeca, partida, mut pedaco, mut aqui, ate) = {
+    /// Só volta com o terminal terminado, com a ficha do fim. Quem não acompanha perde a vez, e pede de novo.
+    fn contar_sempre(&self, mut quem: &File, com_tela: bool) -> io::Result<Value> {
+        let contar = || self.agora.lock().unwrap().contar();
+        let mut vista = *self.novidade.lock().unwrap();
+        let mut ficha = contar()?;
+        let mut onde = None;
+        if com_tela {
+            let cabeca = json!({"ficha": ficha});
+            onde = Some(Self::mandar_saida(&self.guardado, &mut quem, cabeca)?);
+        } else {
+            mandar(&mut quem, 0, json!({"ficha": ficha}).to_string().into())?;
+        }
+        // A primeira já foi, mas o tamanho pode ter mudado depois dela.
+        let mut mudou = true;
+        loop {
+            // Antes da saída: se o terminal já terminou, o que ainda falta mandar é tudo.
+            let nova = if mudou { contar()? } else { ficha.clone() };
+            if let Some(onde) = &mut onde {
+                Self::mandar_o_resto(&self.guardado, &mut quem, onde)?;
+            }
+            if nova["state"] == json!(Estado::Finished) {
+                return Ok(json!({"ficha": nova}));
+            }
+            if nova != ficha {
+                mandar(&mut quem, 0, json!({"ficha": nova}).to_string().into())?;
+                ficha = nova;
+            }
+            let novidade = self.novidade.lock().unwrap();
+            // Quem não vê a tela não acorda a cada linha.
+            let nada = |n: &mut Novidade| n.fichas == vista.fichas && (!com_tela || *n == vista);
+            let esperou = self.novidades.wait_timeout_while(novidade, RONDA, nada);
+            let nova = *esperou.unwrap().0;
+            mudou = nova.fichas != vista.fichas;
+            vista = nova;
+            if !Canal::ligado(quem) {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+        }
+    }
+
+    /// O que veio depois de `onde`: bytes no canal 1 e, no meio deles, cada tamanho no canal 0.
+    fn mandar_o_resto(
+        guardado: &Mutex<Guardado>,
+        quem: &mut impl Write,
+        (aqui, tamanho): &mut Onde,
+    ) -> io::Result<()> {
+        loop {
+            let (agora, pedaco) = {
+                let g = guardado.lock().unwrap();
+                let (agora, ate) = g.tamanho_em(*aqui);
+                (agora, copiar(&g, *aqui, ate)?)
+            };
+            if agora != *tamanho {
+                mandar(quem, 0, json!({"tamanho": agora}).to_string().into())?;
+                *tamanho = agora;
+            }
+            if pedaco.is_empty() {
+                return Ok(());
+            }
+            for parte in pedaco.chunks(64 * 1024) {
+                mandar(quem, 1, parte.to_vec())?;
+            }
+            *aqui += pedaco.len() as u64;
+        }
+    }
+
+    /// Um quadro no canal 0 com as contas, e depois, no canal 1, a tela de partida seguida dos bytes. Devolve até onde
+    /// foi.
+    fn mandar_saida(
+        guardado: &Mutex<Guardado>,
+        quem: &mut impl Write,
+        mut cabeca: Value,
+    ) -> io::Result<Onde> {
+        let (partida, mut pedaco, mut aqui, ate, tamanho) = {
             let g = guardado.lock().unwrap();
             let partida = g.partida();
             let (aqui, ate) = (g.descartados, g.descartados + g.bytes.len() as u64);
-            let cabeca = json!({
-                "cols": g.cols,
-                "rows": g.rows,
-                "tamanhos": g.tamanhos(),
-                "descartados": g.descartados,
-                "partida": partida.len(),
-                "bytes": partida.len() + g.bytes.len(),
-            });
-            (cabeca, partida, copiar(&g, aqui, ate)?, aqui, ate)
+            cabeca["cols"] = json!(g.cols);
+            cabeca["rows"] = json!(g.rows);
+            cabeca["tamanhos"] = json!(g.tamanhos());
+            cabeca["descartados"] = json!(g.descartados);
+            cabeca["partida"] = json!(partida.len());
+            cabeca["bytes"] = json!(partida.len() + g.bytes.len());
+            let tamanho = g.tamanho_em(ate).0;
+            (partida, copiar(&g, aqui, ate)?, aqui, ate, tamanho)
         };
         mandar(quem, 0, cabeca.to_string().into_bytes())?;
         for parte in partida.chunks(64 * 1024) {
@@ -773,7 +867,7 @@ impl Terminal {
                 pedaco = copiar(&guardado.lock().unwrap(), aqui, ate)?;
             }
         }
-        Ok(())
+        Ok((ate, tamanho))
     }
 
     fn mudar_tamanho(&self, cols: u16, rows: u16) -> Value {
@@ -792,8 +886,34 @@ impl Terminal {
             agora.por_gravar = true;
         }
         self.mudou.notify_all();
+        self.avisar_quem_assiste(true);
         json!({})
     }
+}
+
+/// Quantas vezes o agente escreveu, e quantas a ficha mudou.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Novidade {
+    saidas: u64,
+    fichas: u64,
+}
+
+/// Até que byte da saída alguém já recebeu, e o tamanho do terminal ali.
+type Onde = (u64, (u16, u16));
+
+/// Aos pedaços, para copiar com a trava e mandar sem ela: quem lê não para o agente nem dobra a memória daqui.
+fn copiar(g: &Guardado, de: u64, ate: u64) -> io::Result<Vec<u8>> {
+    // Já saiu do começo: quem lê ficou para trás, e pede de novo.
+    let de = de.checked_sub(g.descartados);
+    let de = de.ok_or(io::ErrorKind::BrokenPipe)? as usize;
+    let ate = ((ate - g.descartados) as usize).min(de + PEDACO);
+    // Em blocos: byte a byte, a trava ficaria presa muito mais tempo.
+    let (a, b) = g.bytes.as_slices();
+    let corte = |n: usize| n.saturating_sub(a.len());
+    let mut copia = Vec::with_capacity(ate - de);
+    copia.extend_from_slice(&a[de.min(a.len())..ate.min(a.len())]);
+    copia.extend_from_slice(&b[corte(de)..corte(ate)]);
+    Ok(copia)
 }
 
 fn mandar(quem: &mut impl Write, canal: u32, dados: Vec<u8>) -> io::Result<()> {
@@ -955,7 +1075,8 @@ mod tests {
         let mandar = |bytes: usize| {
             let g = Mutex::new(Guardado::novo(120, 40));
             g.lock().unwrap().guardar(&vec![b'a'; bytes]);
-            Terminal::mandar_saida(&g, &mut Devagar(&g)).map_err(|e| e.kind())
+            let saida = Terminal::mandar_saida(&g, &mut Devagar(&g), json!({}));
+            saida.map(drop).map_err(|e| e.kind())
         };
         assert_eq!(mandar(PEDACO), Ok(()));
         assert_eq!(mandar(PEDACO + 1), Err(io::ErrorKind::BrokenPipe));

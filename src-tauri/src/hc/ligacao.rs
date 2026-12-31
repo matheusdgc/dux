@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -43,6 +44,7 @@ const MAIS_PERGUNTAS: &str = "Resposta enviada. O agente tem mais perguntas: con
 const PERMISSAO: &str = "Permissão se responde no terminal.";
 
 const LIDER_FECHOU: &str = "Este líder fechou.";
+const NAO_PRONTO: &str = "O líder não está pronto. Veja no terminal.";
 const LIDER_ESPERA: &str = "O líder está esperando você.";
 const ENVIO_INCERTO: &str = "Não deu para saber se o pedido chegou. Confira no terminal.";
 const DEMOROU_A_ABRIR: &str =
@@ -54,6 +56,8 @@ pub struct Nucleo {
     programa: OsString,
     /// O que vem antes do subcomando.
     antes: Vec<String>,
+    /// O motor do Dux não tem um core que possa estar parado: não há o que perguntar antes.
+    sem_core: bool,
 }
 
 impl Nucleo {
@@ -63,8 +67,20 @@ impl Nucleo {
 
     /// Outro programa no lugar do `hc`, para os testes.
     pub fn novo(programa: &str, antes: Vec<String>) -> Nucleo {
-        let programa = programa.into();
-        Nucleo { programa, antes }
+        Nucleo {
+            programa: programa.into(),
+            antes,
+            sem_core: false,
+        }
+    }
+
+    /// O motor do Dux, pelo `hc` dele.
+    pub fn do_motor(hc: PathBuf) -> Nucleo {
+        Nucleo {
+            programa: hc.into(),
+            antes: Vec::new(),
+            sem_core: true,
+        }
     }
 
     /// Uma conexão nova. O `hc connect` liga um core parado, então sem `ligar` só o chama com o
@@ -123,6 +139,9 @@ impl Nucleo {
 
     /// O `hc server status` é o que pergunta pelo core sem ligá-lo.
     async fn status(&self) -> Result<Value, ErroHc> {
+        if self.sem_core {
+            return Ok(Value::Null);
+        }
         let mut status = comando(&self.programa);
         status
             .args(&self.antes)
@@ -484,8 +503,7 @@ impl Ligacao {
                     return Err(recusar(motivo.into()));
                 }
                 _ => {
-                    let motivo = "O líder não está pronto. Veja no terminal.";
-                    return Err(recusar(motivo.into()));
+                    return Err(recusar(NAO_PRONTO.into()));
                 }
             }
             match self.pedir(&hc, "terminal.send", params, PRAZO_ENVIO).await {
@@ -510,7 +528,9 @@ fn nao_digitou(e: &ErroHc) -> Option<String> {
     match kind.as_str() {
         "not_found" | "finished" => Some(LIDER_FECHOU.into()),
         "blocked" => Some(LIDER_ESPERA.into()),
-        "invalid_params" | "cancelled" => Some(e.to_string()),
+        // Só o motor do Dux: o agente ainda não avisou nenhum estado.
+        "not_ready" => Some(NAO_PRONTO.into()),
+        "invalid_params" | "cancelled" | "newer" => Some(e.to_string()),
         _ => None,
     }
 }
@@ -1150,6 +1170,8 @@ mod tests {
     async fn erro_do_hc_ao_mandar() {
         for (kind, estado_do_envio, motivo) in [
             ("blocked", EstadoEnvio::Recusado, LIDER_ESPERA),
+            ("not_ready", EstadoEnvio::Recusado, NAO_PRONTO),
+            ("uncertain", EstadoEnvio::Incerto, ENVIO_INCERTO),
             ("finished", EstadoEnvio::Recusado, LIDER_FECHOU),
             ("not_found", EstadoEnvio::Recusado, LIDER_FECHOU),
             ("cancelled", EstadoEnvio::Recusado, "não deu"),
@@ -1325,6 +1347,7 @@ mod tests {
         let nucleo = Nucleo {
             programa: "nao-existe-dux".into(),
             antes: Vec::new(),
+            sem_core: false,
         };
         let fim = nucleo.conectar(false).await;
         assert!(matches!(fim, Err(ErroHc::NaoEncontrado)), "{:?}", fim.err());

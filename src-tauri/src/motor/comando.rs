@@ -22,17 +22,17 @@ pub type Recusa = (String, String);
 /// Quanto esperar por uma vaga no canal de um segurador ocupado.
 const PRAZO: Duration = Duration::from_secs(10);
 /// O segurador responde a um recado em até 85 s. Depois disto, não responde mais.
-const PRAZO_DO_RECADO: Duration = Duration::from_secs(95);
+pub const PRAZO_DO_RECADO: Duration = Duration::from_secs(95);
 /// Quanto um agente aberto por um modelo tem para ficar pronto.
 const PRAZO_DE_ABRIR: Duration = Duration::from_secs(60);
 /// shortcut: olha as fichas de tempos em tempos, trocar por um aviso do Windows se passar de umas centenas delas.
 const RONDA_DOS_EVENTOS: Duration = Duration::from_millis(300);
 
-fn recusa<T>(kind: &str, mensagem: &str) -> Result<T, Recusa> {
+pub fn recusa<T>(kind: &str, mensagem: &str) -> Result<T, Recusa> {
     Err((kind.to_owned(), mensagem.to_owned()))
 }
 
-fn interno(e: io::Error) -> Recusa {
+pub fn interno(e: io::Error) -> Recusa {
     ("internal".to_owned(), e.to_string())
 }
 
@@ -260,7 +260,7 @@ fn enviar(args: &[String]) -> Result<Value, Recusa> {
 }
 
 /// Um recado, uma vez só. Fora de `uncertain`, um erro é a certeza de que o agente não o recebeu.
-fn entregar(address: &str, pedido: Value, limite: Duration) -> Result<Value, Recusa> {
+pub fn entregar(address: &str, pedido: Value, limite: Duration) -> Result<Value, Recusa> {
     let canal = match ligar(address) {
         Err(e) if acabou(&e) => return recusa("finished", "Este agente já terminou."),
         Err(_) => return recusa("cancelled", "O terminal está ocupado. Nada foi entregue."),
@@ -292,7 +292,7 @@ fn par(texto: &str) -> Result<(String, String), Recusa> {
 }
 
 /// Por endereço ou por nome. Com vários do mesmo nome, o vivo, que é um só; depois, o último.
-fn achar(alvo: &str) -> Result<Ficha, Recusa> {
+pub fn achar(alvo: &str) -> Result<Ficha, Recusa> {
     let achado = ficha::ler_todas()
         .into_iter()
         .filter(|f| f.address == alvo || f.name.as_deref() == Some(alvo))
@@ -310,7 +310,7 @@ pub fn vivo(f: &Ficha) -> bool {
 }
 
 /// O segurador não está mais lá: o terminal acabou, e a ficha diz como.
-fn acabou(e: &io::Error) -> bool {
+pub fn acabou(e: &io::Error) -> bool {
     use io::ErrorKind::*;
     matches!(e.kind(), NotFound | BrokenPipe | UnexpectedEof)
 }
@@ -356,7 +356,7 @@ pub fn pedir_saida(address: &str) -> io::Result<Guardado> {
 }
 
 /// Manda um pedido e entrega cada quadro da resposta a `chegou`, até ele dizer que veio tudo.
-fn conversar(
+pub fn conversar(
     mut canal: File,
     pedido: &Value,
     mut chegou: impl FnMut(Quadro) -> io::Result<bool>,
@@ -385,8 +385,8 @@ fn conversar(
 }
 
 /// A ficha pelo segurador, que sabe também a mensagem e os ajudantes; se ele acabou, a do disco.
-fn mostrar(f: &Ficha) -> Result<Value, Recusa> {
-    let mut v = match pedir(&f.address, &json!({"op": "ficha"})) {
+pub fn mostrar(f: &Ficha) -> Result<Value, Recusa> {
+    let v = match pedir(&f.address, &json!({"op": "ficha"})) {
         Err(e) if acabou(&e) => {
             let mut v = json!(achar(&f.address)?);
             v["records"] = json!({});
@@ -394,6 +394,11 @@ fn mostrar(f: &Ficha) -> Result<Value, Recusa> {
         }
         r => r.map_err(interno)?,
     };
+    Ok(registro(v))
+}
+
+/// O que o segurador conta de si, com o estado num objeto só, como o `hc get` e o app o leem.
+pub fn registro(mut v: Value) -> Value {
     let campos = v.as_object_mut().expect("a ficha é um objeto");
     let estado = campos.remove("status").unwrap_or_default();
     let tipo = campos.remove("status_kind").unwrap_or_default();
@@ -406,11 +411,11 @@ fn mostrar(f: &Ficha) -> Result<Value, Recusa> {
         json!({"state": estado, "kind": tipo, "msg": mensagem})
     };
     campos.insert("status".into(), status);
-    Ok(v)
+    v
 }
 
 /// A tela e até `linhas` acima dela; de quem terminou, o mesmo tanto do que ficou guardado.
-fn ler(f: &Ficha, linhas: usize) -> Result<String, Recusa> {
+pub fn ler(f: &Ficha, linhas: usize) -> Result<String, Recusa> {
     let mut f = f.clone();
     // De novo se ele terminou no meio, ou se escreveu mais depressa do que se leu.
     for _ in 0..3 {
@@ -481,7 +486,7 @@ fn esperar(f: &Ficha, prazo: u64, depois: Option<u64>) -> Result<(Value, i32), R
 }
 
 /// Só volta com o terminal terminado e o nome livre: os scripts abrem outro igual logo depois.
-fn encerrar(f: &Ficha) -> Result<Value, Recusa> {
+pub fn encerrar(f: &Ficha) -> Result<Value, Recusa> {
     let feito = ligar(&f.address).and_then(|c| pedir_por(c, &json!({"op": "encerrar"})));
     match feito {
         // O canal fecha quando o segurador sai, o que pode aparecer como erro.

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, thread, time::Duration};
 
 use serde::{Deserialize, Serialize};
@@ -233,33 +233,53 @@ pub fn ler(address: &str) -> Option<Ficha> {
     serde_json::from_slice(&fs::read(arquivo(address)).ok()?).ok()
 }
 
+/// A marca de cada ficha no disco, sem abrir nenhuma: muda quando a ficha é trocada.
+#[allow(dead_code)] // Os testes incluem este arquivo sem a ponte.
+pub fn marcas() -> io::Result<BTreeMap<String, (SystemTime, u64)>> {
+    let mut marcas = BTreeMap::new();
+    let pasta = match fs::read_dir(terminais(&raiz())) {
+        // Nenhum terminal abriu ainda.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(marcas),
+        p => p?,
+    };
+    for e in pasta {
+        let e = e?;
+        let nome = e.file_name();
+        let address = nome.to_str().and_then(|n| n.strip_suffix(".json"));
+        let numero = address.and_then(|a| a.strip_prefix('d')?.parse::<u64>().ok());
+        if let (Some(address), Some(_)) = (address, numero) {
+            let m = e.metadata()?;
+            marcas.insert(address.to_owned(), (m.modified()?, m.len()));
+        }
+    }
+    Ok(marcas)
+}
+
+/// A ficha, conferida: `Lost` se ela diz viva e o segurador não está mais lá.
+pub fn conferida(address: &str) -> Option<Ficha> {
+    let aberta = |f: &Ficha| matches!(f.state, Estado::Starting | Estado::Live);
+    let f = ler(address)?;
+    if !aberta(&f) || Canal::existe(&canal(&raiz(), address).ok()?) {
+        return Some(f);
+    }
+    // Pode ter terminado entre as duas perguntas: a ficha é gravada antes de o canal sumir.
+    let mut f = ler(address)?;
+    if aberta(&f) {
+        f.state = Estado::Lost;
+        // Ninguém mais trabalha nem espera ali.
+        (f.status, f.status_kind) = (None, None);
+    }
+    Some(f)
+}
+
 /// Todas as fichas inteiras, na ordem dos números.
 pub fn ler_todas() -> Vec<Ficha> {
-    let raiz = raiz();
-    let mut todos: Vec<u64> = numeros(&terminais(&raiz), "json")
+    let mut todos: Vec<u64> = numeros(&terminais(&raiz()), "json")
         .map(Iterator::collect)
         .unwrap_or_default();
     todos.sort_unstable();
-    todos
-        .into_iter()
-        .filter_map(|n| {
-            let address = format!("d{n}");
-            let f = ler(&address)?;
-            if !matches!(f.state, Estado::Starting | Estado::Live)
-                || Canal::existe(&canal(&raiz, &address).ok()?)
-            {
-                return Some(f);
-            }
-            // Pode ter terminado entre as duas perguntas: a ficha é gravada antes de o canal sumir.
-            let mut f = ler(&address)?;
-            if matches!(f.state, Estado::Starting | Estado::Live) {
-                f.state = Estado::Lost;
-                // Ninguém mais trabalha nem espera ali.
-                (f.status, f.status_kind) = (None, None);
-            }
-            Some(f)
-        })
-        .collect()
+    let fichas = todos.into_iter().map(|n| conferida(&format!("d{n}")));
+    fichas.flatten().collect()
 }
 
 #[cfg(test)]

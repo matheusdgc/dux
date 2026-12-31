@@ -222,6 +222,26 @@ impl Guardado {
         achados
     }
 
+    /// O tamanho na posição `aqui`, contada desde o primeiro byte de todos, e até onde ele vale.
+    pub fn tamanho_em(&self, aqui: u64) -> ((u16, u16), u64) {
+        let proxima = self.mudancas.partition_point(|m| m.0 <= aqui);
+        let tamanho = proxima.checked_sub(1).map(|n| self.mudancas[n]);
+        let fim = self.descartados + self.bytes.len() as u64;
+        (
+            tamanho.map_or((self.cols, self.rows), |(_, c, r)| (c, r)),
+            self.mudancas.get(proxima).map_or(fim, |m| m.0),
+        )
+    }
+
+    /// O Windows já redesenhou a tela no último tamanho pedido.
+    pub fn redesenhado(&self) -> bool {
+        if self.mudancas.is_empty() {
+            return true;
+        }
+        let redesenhos = self.redesenhos(self.bytes.len());
+        redesenhos.iter().map(|r| r.usadas).sum::<usize>() == self.mudancas.len()
+    }
+
     pub fn mudar_tamanho(&mut self, cols: u16, rows: u16) {
         let ultimo = self.mudancas.back().map(|m| (m.1, m.2));
         if ultimo.unwrap_or((self.cols, self.rows)) == (cols, rows) {
@@ -240,11 +260,14 @@ impl Guardado {
     }
 }
 
-/// Se `bytes` acaba no meio de um aviso (OSC, DCS e parecidos), um começo que faz o emulador engolir o resto. O `x`
-/// troca o que ele pedia por algo que ninguém atende: um pedaço de cópia não vai para a área de transferência.
+/// Se `bytes` acaba no meio de uma sequência ou de uma letra, um começo ao qual o resto se emenda. Uma cor, uma posição e
+/// uma letra vão como vieram. De um aviso (OSC, DCS e parecidos) vai só o que faz o emulador engolir o resto: o `x`
+/// troca o que ele pedia por algo que ninguém atende, e um pedaço de cópia não vai para a área de transferência.
 fn aberto(bytes: impl DoubleEndedIterator<Item = u8>) -> Vec<u8> {
     // Um ESC encerra qualquer sequência: só importa o que veio depois do último.
     let (mut tipo, mut sino, mut st, mut cancelado) = (None, false, false, false);
+    // Os últimos bytes, de trás para a frente, e se depois do `tipo` só há o que não encerra uma cor ou posição.
+    let (mut fim, mut curta) = (Vec::new(), true);
     for b in bytes.rev() {
         match b {
             0x1b => {
@@ -253,11 +276,19 @@ fn aberto(bytes: impl DoubleEndedIterator<Item = u8>) -> Vec<u8> {
                     Some(b']') => sino,
                     Some(b'P') => st,
                     Some(b'X' | b'^' | b'_') => false,
+                    Some(b'[' | 0x20..=0x2f) if curta && !cancelado => {
+                        fim.push(0x1b);
+                        fim.reverse();
+                        // Um Enter no meio dela já foi feito.
+                        fim.retain(|b| *b == 0x1b || *b >= 0x20);
+                        let letras = fim[1] == b'[' || fim[1..].iter().all(|b| *b < 0x30);
+                        return if letras { fim } else { Vec::new() };
+                    }
                     _ => true,
                 };
                 return match tipo {
                     Some(tipo) if !acabou && !cancelado => vec![0x1b, tipo, b'x'],
-                    _ => Vec::new(),
+                    _ => letra_cortada(fim),
                 };
             }
             0x07 => sino = true,
@@ -265,9 +296,29 @@ fn aberto(bytes: impl DoubleEndedIterator<Item = u8>) -> Vec<u8> {
             0x18 | 0x1a => cancelado = true,
             _ => {}
         }
+        curta &= tipo.is_none_or(|t| t < 0x40);
+        if curta || fim.len() < 4 {
+            fim.push(b);
+        }
         tipo = Some(b);
     }
-    Vec::new()
+    letra_cortada(fim)
+}
+
+/// O começo da letra que ficou pela metade no fim de `fim`, que vem de trás para a frente.
+fn letra_cortada(mut fim: Vec<u8>) -> Vec<u8> {
+    fim.truncate(4);
+    fim.reverse();
+    fim.split_off(letras_inteiras(&fim))
+}
+
+/// Até onde vão as letras inteiras: o que passa daí é o começo de uma, e o resto dela ainda vai chegar.
+pub fn letras_inteiras(bytes: &[u8]) -> usize {
+    let primeiro = bytes.iter().rposition(|b| b & 0xC0 != 0x80).unwrap_or(0);
+    match std::str::from_utf8(&bytes[primeiro..]) {
+        Err(e) if e.error_len().is_none() => primeiro,
+        _ => bytes.len(),
+    }
 }
 
 #[cfg(test)]
@@ -367,6 +418,46 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn emenda_em_qualquer_ponto() {
+        // Cores, posição, tabela de letras, modo, letras de 2, 3 e 4 bytes e um título, com um Enter no meio de uma cor.
+        let saida = "a\x1b[1;31mção\x1b[0m\r\n\x1b[3\r;44m─🚀\x1b[m\x1b(0q\x1b(B\x1b]0;tí\x07b\x1b[?25l\x1b[3;5Hfim\x1b7\x1b[4mx"
+            .as_bytes();
+        let tela = |pedacos: &[&[u8]]| {
+            let mut p = tela::novo(40, 10, 100);
+            pedacos.iter().for_each(|b| tela::alimentar(&mut p, b));
+            p.screen().state_formatted()
+        };
+        for corte in 0..=saida.len() {
+            let (antes, depois) = saida.split_at(corte);
+            let mut g = Guardado::novo(40, 10);
+            g.guardar(antes);
+            let refeita = tela(&[&tela::refazer(&g, 50), depois]);
+            assert_eq!(
+                refeita,
+                tela(&[saida]),
+                "{:?}",
+                String::from_utf8_lossy(antes)
+            );
+        }
+    }
+
+    #[test]
+    fn o_tamanho_em_cada_ponto() {
+        let mut g = Guardado::novo(120, 40);
+        assert_eq!(g.tamanho_em(0), ((120, 40), 0));
+        g.guardar(b"antes");
+        g.mudar_tamanho(100, 30);
+        g.mudar_tamanho(90, 20);
+        g.guardar(b"depois");
+        assert_eq!(g.tamanho_em(0), ((120, 40), 5));
+        assert_eq!(g.tamanho_em(5), ((90, 20), 11));
+        assert_eq!(g.tamanho_em(11), ((90, 20), 11));
+        assert!(!g.redesenhado());
+        g.guardar(&redesenho("depois", "", 20));
+        assert!(g.redesenhado());
     }
 
     #[test]

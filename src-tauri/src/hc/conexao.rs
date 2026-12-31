@@ -41,6 +41,8 @@ impl fmt::Display for ErroHc {
                 "O Herdr core está parado. Clique em \"Tentar de novo\" para ligá-lo."
             ),
             ErroHc::Protocolo(m) => write!(f, "Não deu para falar com o Herdr: {m}"),
+            // Aberto por um motor mais novo do Dux: a mensagem já diz o que fazer.
+            ErroHc::Rpc { kind, mensagem } if kind == "newer" => write!(f, "{mensagem}"),
             ErroHc::Rpc { mensagem, .. } => write!(f, "O Herdr recusou o pedido: {mensagem}"),
             ErroHc::Fechada => write!(f, "A conexão com o Herdr caiu."),
         }

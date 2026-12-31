@@ -50,7 +50,6 @@ pub fn ultimas(texto: &str, linhas: usize) -> &str {
 }
 
 /// O mesmo que `texto`, para um terminal vazio e do mesmo tamanho: as linhas de cima ficam no histórico dele.
-#[allow(dead_code)] // Quem usa é o app.
 pub fn refazer(g: &Guardado, linhas: usize) -> Vec<u8> {
     let (mut acima, mut p) = ler(g, linhas);
     let (daqui, visiveis) = principal(&mut p);
