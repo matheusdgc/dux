@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { Terminal as Xterm } from "@xterm/xterm";
 import { StrictMode } from "react";
@@ -59,7 +60,7 @@ function Ajustes() {
 
 interface Inicio {
   aparencia?: Partial<typeof INICIAL>;
-  lista?: Terminal[];
+  lista?: Terminal[] | null;
   alvo?: ReturnType<typeof alvoDe>;
   abrir?(): unknown;
   ativar?(): unknown;
@@ -73,9 +74,11 @@ async function montar({ aparencia, lista = [cto, front()], alvo = alvoDe(front()
     return abrir ? abrir() : ++ultima;
   };
   const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, terminais: lista, ...estado }, abrir_terminal, ativar });
-  const tela = render(
-    <StrictMode><AparenciaProvider salva={{ ...INICIAL, ...aparencia }}><Ajustes /><DuxProvider responderDepois={{}}><BlocoTerminal params={alvo} api={{ setTitle: () => {} } as never} /></DuxProvider></AparenciaProvider></StrictMode>,
-  );
+  const bloco = (alvo: ReturnType<typeof alvoDe>) =>
+    <StrictMode><AparenciaProvider salva={{ ...INICIAL, ...aparencia }}><Ajustes /><DuxProvider responderDepois={{}}><BlocoTerminal params={alvo} api={{ setTitle: () => {} } as never} /></DuxProvider></AparenciaProvider></StrictMode>;
+  const tela = render(bloco(alvo));
+  /** O mesmo bloco, agora de outro agente. */
+  const trocar = (alvo: ReturnType<typeof alvoDe>) => tela.rerender(bloco(alvo));
   await passar();
   /** O que o Rust manda pelo canal da última sessão aberta. */
   const mandar = async (...mensagens: (string | Aviso)[]) => {
@@ -88,7 +91,7 @@ async function montar({ aparencia, lista = [cto, front()], alvo = alvoDe(front()
     await mandar({ tipo: "ativa" }, paint);
     nucleo.chamadas.length = 0;
   };
-  return { ...nucleo, ...tela, mandar, ativarTudo };
+  return { ...nucleo, ...tela, mandar, ativarTudo, trocar };
 }
 
 test("um líder que ainda não tem o agente diz o mesmo que em Times", async () => {
@@ -1022,7 +1025,7 @@ describe("a saída não é de confiança", () => {
 });
 
 describe("um agente do motor do Dux", () => {
-  const MOTOR = { ligado: true, erro: null, lido: true }, CAIDA = { ok: false, erro: "caiu" };
+  const MOTOR = { ligado: true, erro: null, lido: true, herdr_lido: true }, CAIDA = { ok: false, erro: "caiu" };
   const lider = (t: Partial<Terminal> = {}) => terminal({ address: "d1", name: "cto-horta", template: "cto", status: "working", agente: null, solto: true, created_ms: 7, ...t });
   const papel = (address: string, t: Partial<Terminal> = {}) => terminal({ address, name: `login-${address}-claude`, parent: "d1", solto: true, created_ms: 8, ...t });
   const noMotor = (t: Partial<Terminal> = {}, outros: Terminal[] = [], estado = {}) => montar({ lista: [lider(t), ...outros], alvo: alvoDe(lider(t)), estado: { motor: MOTOR, ...estado } });
@@ -1061,6 +1064,9 @@ describe("um agente do motor do Dux", () => {
   test("com o motor do Dux fora, ele espera a volta", async () => {
     await noMotor({}, [], { motor: { ...MOTOR, erro: "caiu" } });
     expect(tela()).toContain("Reconectando…");
+    expect(encerrar().getAttribute("aria-disabled")).toBe("true");
+    await apertar(encerrar());
+    expect(screen.queryByRole("button", { name: /^Voltar/ })).toBeNull();
   });
 
   test("um que caiu diz que caiu, e um que ainda começa está abrindo", async () => {
@@ -1081,13 +1087,44 @@ describe("um agente do motor do Dux", () => {
     expect(tela()).toBe("Este agente não existe mais. Feche este bloco.");
   });
 
+  test("um bloco salvo dele não espera o Herdr para dizer que ele não existe mais", async () => {
+    await montar({ lista: null, alvo: alvoDe(lider()), estado: { conexao: CAIDA, motor: { ...MOTOR, ligado: false, herdr_lido: false } } });
+    expect(tela()).toBe("Este agente não existe mais. Feche este bloco.");
+  });
+
+  test("um bloco salvo do Herdr, sem ele no computador, também", async () => {
+    await montar({ lista: [], alvo: alvoDe(cto), estado: { conexao: { ok: false, erro: "Sem o hc.", falta: true }, motor: { ...MOTOR, herdr_lido: false } } });
+    expect(tela()).toBe("Este agente não existe mais. Feche este bloco.");
+  });
+
   test("um do Herdr também espera a lista dele, com só a do motor do Dux na tela", async () => {
-    const { emitir } = await montar({ lista: [lider()], alvo: alvoDe(cto), estado: { motor: MOTOR, conexao: CAIDA } });
+    const { emitir } = await montar({ lista: [lider()], alvo: alvoDe(cto), estado: { motor: { ...MOTOR, herdr_lido: false }, conexao: CAIDA } });
     expect(tela()).toBe("Reconectando…");
     await emitir("conexao", conectado);
     expect(tela()).toBe("Abrindo…");
     await emitir("terminais", [lider()]);
+    await emitir("motor", MOTOR);
     expect(tela()).toBe("Este agente não existe mais. Feche este bloco.");
+  });
+
+  test("só os papéis dele entram na conta, também os que ainda abrem", async () => {
+    await noMotor({}, [papel("d2"), papel("d3", { state: "starting" }), papel("d4", { name: "ajudante" }), papel("d5", { name: "outro" })]);
+    await apertar(encerrar());
+    expect(tela()).toContain("Os 2 papéis dele também param.");
+  });
+
+  test("a pergunta não passa para outro agente que ficou com o mesmo endereço", async () => {
+    const outro = lider({ created_ms: 99 });
+    const { trocar } = await noMotor();
+    await apertar(encerrar());
+    expect(tela()).toContain(PERGUNTA);
+    // A lista e o bloco mudam no mesmo desenho: entre um e outro, o de antes não sai da tela.
+    await act(async () => {
+      await emit("dux://terminais", [outro]);
+      trocar(alvoDe(outro));
+    });
+    expect(encerrar().textContent).toBe("Encerrar");
+    expect(tela()).not.toContain(PERGUNTA);
   });
 
   test("Encerrar pergunta uma vez, com o que para, e o foco fica na pergunta", async () => {

@@ -46,7 +46,8 @@ pub struct EstadoAtual {
     pub pedidos: Value,
     /// Os líderes que voltam depois de o núcleo ligar: ver `Volta`.
     pub volta: Value,
-    /// O motor do Dux: `{ligado, erro, lido}`. Com `lido` falso, os terminais dele ainda não estão em `terminais`.
+    /// O motor do Dux: `{ligado, erro, lido, herdr_lido}`. Com `lido` falso, os terminais dele ainda não estão em
+    /// `terminais`; com `herdr_lido`, os do Herdr.
     pub motor: Value,
 }
 
@@ -216,7 +217,12 @@ impl Painel {
         let mut contado = self.contado.lock().unwrap();
         mudar(&mut contado);
         let ligado = *self.motor.ligado.borrow();
-        let valor = json!({"ligado": ligado, "erro": contado.erro, "lido": contado.leu_o_motor()});
+        let valor = json!({
+            "ligado": ligado,
+            "erro": contado.erro,
+            "lido": contado.leu_o_motor(),
+            "herdr_lido": contado.herdr.is_some(),
+        });
         if self.atual().motor != valor {
             self.publicar("dux://motor", valor, |a| &mut a.motor, emitir);
         }
@@ -549,7 +555,7 @@ impl Painel {
 
     /// Com a chave ligada, um Herdr que não está instalado não faz falta.
     fn sem_herdr(&self) -> bool {
-        let falta = self.atual().conexao["erro"] == ErroHc::NaoEncontrado.to_string();
+        let falta = self.atual().conexao["falta"] == true;
         falta && *self.motor.ligado.borrow() && ninguem_no_herdr(&self.terminais.borrow())
     }
 
@@ -794,7 +800,10 @@ impl Painel {
                     self.publicar("dux://conexao", valor, |a| &mut a.conexao, &emitir);
                 }
             }
-            Novidade::Terminais(lista) => self.chegou(Motor::Herdr, lista, guarda, &emitir),
+            Novidade::Terminais(lista) => {
+                self.chegou(Motor::Herdr, lista, guarda, &emitir);
+                self.mudar_motor(|_| {}, &emitir);
+            }
         };
         let espacos = async {
             loop {
@@ -1018,7 +1027,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             painel.tentar_de_novo(Laco::Pausas);
             ate("a leitura só das pausas", || limites() == 4).await;
             let atual = painel.atual();
-            assert_eq!(atual.conexao, json!({"ok": true, "erro": null}));
+            assert_eq!(atual.conexao, json!({"ok": true, "erro": null, "falta": false}));
             assert_eq!(atual.terminais[0]["name"], "cto-loja");
             assert_eq!(guarda.estado().projetos, [&loja, &padaria, sumiu]);
             assert_eq!(conexoes(vistos), [true]);
@@ -1291,7 +1300,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
     /// idade, com o script rodando, e depois dos 5 minutos dele.
     #[tokio::test]
     async fn com_os_lideres_voltando_na_espera_nao_se_abre_um() {
-        let ligado = json!({"ok": true, "erro": null});
+        let ligado = json!({"ok": true, "erro": null, "falta": false});
         let parada = json!({"rodando": false, "ate_ms": 0, "erro": null});
         let rodando = json!({"rodando": true, "ate_ms": 0, "erro": null});
         let mut fins = vec![];
@@ -2228,10 +2237,13 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let _rodando = rodando_em(&motor.raiz, "0.7.1");
         let roteiro = com_vivos(&[vivo("t1")]);
         com_motor(&pasta, roteiro, motor, async |painel, _, _| {
-            let de_pe = json!({"ligado": false, "erro": null, "lido": true});
+            let de_pe = json!({"ligado": false, "erro": null, "lido": true, "herdr_lido": true});
             let os_dois = || enderecos(painel) == ["t1", "d1"];
             ate("os dois", || os_dois() && painel.atual().motor == de_pe).await;
-            assert_eq!(painel.atual().conexao, json!({"ok": true, "erro": null}));
+            assert_eq!(
+                painel.atual().conexao,
+                json!({"ok": true, "erro": null, "falta": false})
+            );
 
             // Com texto, ele não volta sozinho.
             fs::write(dux.join("parado"), "x").unwrap();
@@ -2279,15 +2291,20 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             let _rodando = rodando_em(&motor.raiz, "0.7.1");
             com_motor(&pasta, herdr, motor, async |painel, guarda, _| {
                 ate("o que respondeu", || enderecos(painel) == [primeiro]).await;
-                ate("se já leu o motor", || {
-                    painel.atual().motor["lido"] == lento.is_empty()
+                ate("quem já foi lido", || {
+                    let motor = painel.atual().motor;
+                    motor["lido"] == lento.is_empty() && motor["herdr_lido"] != lento.is_empty()
                 })
                 .await;
                 assert_eq!(guarda.estado().responder_depois.len(), 4);
                 fs::remove_file(&espera).unwrap();
                 ate("os dois", || enderecos(painel) == ["t1", "d1"]).await;
                 assert_eq!(guarda.estado().responder_depois, adiados(&["d1", "t1"]));
-                ate("o fim", || painel.atual().motor["lido"] == true).await;
+                ate("o fim", || {
+                    let motor = painel.atual().motor;
+                    motor["lido"] == true && motor["herdr_lido"] == true
+                })
+                .await;
             })
             .await;
         }
@@ -2384,7 +2401,8 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             };
             let fim = painel.ligar_motor(&guarda, &emitir, true).await;
             assert_eq!(fim.unwrap_err(), motivo);
-            let desligada = json!({"ligado": false, "erro": motivo, "lido": true});
+            let desligada =
+                json!({"ligado": false, "erro": motivo, "lido": true, "herdr_lido": false});
             assert_eq!(*emitidos.borrow(), [desligada]);
             assert!(!guarda.estado().motor_dux);
             assert!(!pasta.join("motor").exists() && registro(&pasta).is_empty());
@@ -2405,7 +2423,8 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             motor,
             async |painel, guarda, _| {
                 ate_sossegar(painel, &pasta).await;
-                let desligada = json!({"ligado": false, "erro": null, "lido": true});
+                let desligada =
+                    json!({"ligado": false, "erro": null, "lido": true, "herdr_lido": true});
                 assert_eq!(painel.atual().motor, desligada);
                 assert!(
                     fs::read_dir(&dux).unwrap().next().is_none(),
@@ -2415,7 +2434,8 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 // Ligada, ele abre na hora; desligada de novo e sem ninguém, a ligação cai.
                 painel.ligar_motor(guarda, &|_, _| {}, true).await.unwrap();
                 ate("a ligação", || {
-                    painel.atual().motor == json!({"ligado": true, "erro": null, "lido": true})
+                    painel.atual().motor
+                        == json!({"ligado": true, "erro": null, "lido": true, "herdr_lido": true})
                 })
                 .await;
                 assert!(Guarda::abrir(pasta.join("estado.json")).estado().motor_dux);
@@ -2486,7 +2506,8 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 };
                 let fechou = timeout(Duration::from_secs(20), fechou).await;
                 assert!(fechou.is_ok(), "a ligação continua aberta");
-                let desligada = json!({"ligado": false, "erro": null, "lido": true});
+                let desligada =
+                    json!({"ligado": false, "erro": null, "lido": true, "herdr_lido": true});
                 ate("o descanso", || painel.atual().motor == desligada).await;
                 let vezes = conexoes();
                 sleep(DE_NOVO + Duration::from_secs(1)).await;
@@ -2598,8 +2619,12 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let herdr = Nucleo::novo("nao-existe-nenhum-hc", vec![]);
         com_falsos_e(&pasta, herdr, motor, |_, _, _| {}, async |painel, guarda, _| {
             let falta = ErroHc::NaoEncontrado.to_string();
-            ate("a falta do Herdr", || painel.atual().conexao["erro"] == falta).await;
+            let conexao = json!({"ok": false, "erro": falta, "falta": true});
+            ate("a falta do Herdr", || painel.atual().conexao == conexao).await;
             ate("o motor", || painel.atual().terminais.is_array()).await;
+            // A lista na tela é só a do motor do Dux.
+            let so_o_dux = json!({"ligado": true, "erro": null, "lido": true, "herdr_lido": false});
+            assert_eq!(painel.atual().motor, so_o_dux);
             let sem_modelos = "Os modelos de líder vêm da pasta de dados do Herdr, e ela não existe neste computador. Instale o Dux Herdr.";
             let abrir = || abrir_cto(painel, guarda, &pasta);
             assert_eq!(abrir().await.unwrap_err(), sem_modelos);
@@ -2637,7 +2662,7 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         let motor = no_dux(&pasta, com_vivos(&[vivo("d1")]), &["d1"]);
         let _rodando = rodando_em(&motor.raiz, "0.7.1");
         com_motor(&pasta, com_vivos(&[]), motor, async |painel, guarda, _| {
-            let de_pe = json!({"ligado": false, "erro": null, "lido": true});
+            let de_pe = json!({"ligado": false, "erro": null, "lido": true, "herdr_lido": true});
             ate("o motor", || {
                 enderecos(painel) == ["d1"] && painel.atual().motor == de_pe
             })
@@ -2661,7 +2686,8 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         com_falsos(&pasta, com_vivos(&[]), async |painel, guarda, _| {
             ate("o motivo", || painel.atual().motor["erro"].is_string()).await;
             painel.ligar_motor(guarda, &|_, _| {}, false).await.unwrap();
-            let desligada = json!({"ligado": false, "erro": null, "lido": true});
+            let desligada =
+                json!({"ligado": false, "erro": null, "lido": true, "herdr_lido": true});
             ate("o descanso", || painel.atual().motor == desligada).await;
         })
         .await;

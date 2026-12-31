@@ -8,9 +8,17 @@ export type SemAgente = "voltando…" | "abrindo…" | "não voltou" | "não avi
 /** Espelho de `motor_de`, em `motores.rs`. Todos os outros endereços são do Herdr. */
 export const doMotorDoDux = (address: string): boolean => /^d\d+$/.test(address);
 
-interface OsDois { conexao: Conexao | null; motor: Motor | null }
-/** Se o motor deste terminal responde; `undefined` antes de se saber. A queda de um não é a do outro. */
-export const responde = (address: string, { conexao, motor }: OsDois): boolean | undefined => (doMotorDoDux(address) ? motor ? motor.erro === null : undefined : conexao?.ok);
+/** Um agente que está abrindo já vale como aberto, como em `aberto`, de `projetos.rs`. */
+export const aberto = ({ state }: Terminal): boolean => state === "live" || state === "starting";
+const temDoMotor = (terminais: Terminal[] | null) => !!terminais?.some((t) => aberto(t) && doMotorDoDux(t.address));
+const temDoHerdr = (terminais: Terminal[] | null) => !!terminais?.some((t) => aberto(t) && !doMotorDoDux(t.address));
+
+interface OsDois { conexao: Conexao | null; motor: Motor | null; semHerdr?: boolean }
+/** Espelho de `sem_herdr`, em `painel.rs`: com a opção ligada, um Herdr que não está no computador não faz falta. Com um agente dele na última lista, é uma atualização. */
+export const semHerdrNoPC = ({ conexao, motor, terminais }: OsDois & { terminais: Terminal[] | null }): boolean => !!motor?.ligado && !!conexao?.falta && !temDoHerdr(terminais);
+
+/** Se o motor deste terminal responde; `undefined` antes de se saber. A queda de um não é a do outro. Um Herdr que não faz falta responde: não há ninguém nele. */
+export const responde = (address: string, { conexao, motor, semHerdr }: OsDois): boolean | undefined => (doMotorDoDux(address) ? motor ? motor.erro === null : undefined : semHerdr || conexao?.ok);
 
 interface Listas { terminais: Terminal[] | null; motor: Motor | null; herdrLido: boolean }
 /** Se o motor deste endereço já disse quem tem. Antes disso, quem falta em `terminais` pode só não ter chegado. */
@@ -18,13 +26,13 @@ export const leu = (address: string, { terminais, motor, herdrLido }: Listas): b
 
 /** O motor do Dux não responde, e há um agente dele, ou não se sabe se há. Sem nenhum, a queda só interessa em Configurações. */
 export const semMotor = ({ motor, terminais }: { motor: Motor | null; terminais: Terminal[] | null }): boolean =>
-  !!motor?.erro && (!motor.lido || !!terminais?.some((t) => t.state === "live" && doMotorDoDux(t.address)));
+  !!motor?.erro && (!motor.lido || temDoMotor(terminais));
 
-/** Espelho de `NaoEncontrado`, em `hc/conexao.rs`. */
-const SEM_HC = "O núcleo do Herdr (hc) não foi encontrado.";
-/** Espelho de `sem_herdr`, em `painel.rs`: com a opção ligada, um Herdr que não está instalado não faz falta. Com um agente dele na última lista, é uma atualização. */
-export const semHerdrNoPC = ({ conexao, motor, terminais }: OsDois & { terminais: Terminal[] | null }): boolean =>
-  !!motor?.ligado && conexao?.ok === false && conexao.erro === SEM_HC && !!terminais && !terminais.some((t) => (t.state === "live" || t.state === "starting") && !doMotorDoDux(t.address));
+/** De quais agentes falar quando um dos dois cai: só dos dele, se há algum do outro. */
+export function dosAgentes(dux: { motor: Motor | null; terminais: Terminal[] | null; herdrCaiu: boolean }): string {
+  const doDux = semMotor(dux);
+  return dux.herdrCaiu && !doDux && temDoMotor(dux.terminais) ? "dos agentes do Herdr" : doDux && !dux.herdrCaiu && temDoHerdr(dux.terminais) ? "dos agentes do motor do Dux" : "dos agentes";
+}
 
 /** O `erro` de quando o script só demora, igual ao de `volta.rs`: ele ainda roda, e o núcleo recusa trazer um líder só. */
 export const DEMORANDO = "O Herdr está demorando para trazer os líderes.";

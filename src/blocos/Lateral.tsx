@@ -10,9 +10,9 @@ import { linhasDeUso } from "../regras/limites";
 import { dicaDaLinha, listaDeTimes, nomeDaLinha } from "../regras/lista";
 import { achaTime, arvore, ramosDosTimes, tipoDoLider } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
-import { semMotor } from "../regras/volta";
+import { responde, semMotor } from "../regras/volta";
 import { useArranjo, useNoArranjo } from "./Arranjo";
-import { Amparo, Aviso, Botao, Contagem, LetraDoProjeto, Sinal, ULTIMO_ESTADO, UmaLinha } from "./comum";
+import { Amparo, Aviso, Botao, Contagem, LetraDoProjeto, Sinal, ultimoEstado, UmaLinha } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { Icone } from "./Icone";
 import { AbrirLider, Andamento } from "./NovoLider";
@@ -73,7 +73,7 @@ function Ramo({ chave, seta, aberto, aoAbrir, item, children }: { chave: string;
 }
 
 function Itens({ faixa }: { faixa: boolean }) {
-  const dux = useDux(), { itens, adiados, runs, terminais, leuTudo, conexao, ctx, limites, erro, erroTarefas, agora, escolhida, orgs } = dux;
+  const dux = useDux(), { itens, adiados, runs, terminais, leuTudo, lendoAgentes, conexao, herdrCaiu, ctx, limites, erro, erroTarefas, agora, escolhida, orgs } = dux;
   const { atual: { menuFoco, menuFechados, ramosFechados }, mudar } = useAparencia();
   const { abrirBloco, novoLider } = useArranjo();
   const { equipes, motivo } = useAbrirLider();
@@ -89,7 +89,7 @@ function Itens({ faixa }: { faixa: boolean }) {
   /** O que a pessoa abriu ou fechou durante cada busca: não é guardado. */
   const [naBusca, setNaBusca] = useState<Record<string, boolean>>({});
   /** Os ramos que existem, também fora da tela. Sem o que os dois motores têm, não se sabe. */
-  const existem = () => new Set(conexao?.ok && leuTudo && todos ? [...ramosDosTimes(todos).values(), ...todos.flatMap((t) => [...t.cartoes, ...t.vistas]).map((c) => c.chave)] : []);
+  const existem = () => new Set(responde("", dux) && leuTudo && todos ? [...ramosDosTimes(todos).values(), ...todos.flatMap((t) => [...t.cartoes, ...t.vistas]).map((c) => c.chave)] : []);
   /** `achado`: a busca o achou por dentro, e o que ela acha tem de estar à vista. */
   const ramo = (chave: string, achado = false) => {
     const fechado = ramosFechados.includes(chave);
@@ -194,14 +194,15 @@ function Itens({ faixa }: { faixa: boolean }) {
           </ul>
           {!faixa && (
             <>
-              {(conexao?.ok === false || semMotor(dux)) && terminais && <p>{ULTIMO_ESTADO}</p>}
+              {(herdrCaiu || semMotor(dux)) && terminais && <p>{ultimoEstado(dux)}</p>}
               {motivo && nos.some((no) => no.time.vaga) && <p id={presos}>{motivo}</p>}
               <p aria-live="polite">{times && busca && !nos.length ? `Nada com esse nome${orgs.na_tela !== null && orgs.lista.length > 1 ? " nesta organização" : ""}.` : ""}</p>
-              {times && !busca && !nos.length && (semProjeto ? <p>Nenhum projeto aqui ainda. Abra um líder no “+” ou mova um projeto em Configurações.</p> : menuFoco
+              {/* Sem um dos dois ter dito quem tem, um convite destes abriria um segundo líder. */}
+              {times && leuTudo && !busca && !nos.length && (semProjeto ? <p>Nenhum projeto aqui ainda. Abra um líder no “+” ou mova um projeto em Configurações.</p> : menuFoco
                 // O botão some com o clique, e o foco vai para o que ele fez.
                 ? <p>Ninguém trabalhando agora. <Botao nome="Ver todos" de="times" aoClicar={() => { completo.current!.focus(); mudar({ menuFoco: false }); }} /></p>
                 : <p>Nenhum time ainda. Abra um líder no “+”.</p>)}
-              {!times && <p>{erroTarefas || erro || (!terminais && conexao?.ok === false) ? naoLeu("Times") : "Lendo…"}</p>}
+              {(!times || (!leuTudo && !busca && !nos.length)) && <p>{erroTarefas || erro || times || (!terminais && conexao?.ok === false && !lendoAgentes) ? naoLeu("Times") : "Lendo…"}</p>}
             </>
           )}
         </Grupo>

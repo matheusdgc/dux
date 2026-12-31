@@ -12,7 +12,7 @@ import { Arranjo } from "./Arranjo";
 
 beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
 
-const DESLIGADO: Motor = { ligado: false, erro: null, lido: true }, LIGADO = { ...DESLIGADO, ligado: true };
+const DESLIGADO: Motor = { ligado: false, erro: null, lido: true, herdr_lido: true }, LIGADO = { ...DESLIGADO, ligado: true };
 const NAO = "Há um hc na pasta bin do seu usuário, e ele passaria na frente do motor do Dux.";
 const dele = (address: string, t: Partial<Terminal> = {}) => terminal({ address, name: `cto-${address}`, template: "cto", agente: null, ...t });
 

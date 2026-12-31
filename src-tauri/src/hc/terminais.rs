@@ -71,6 +71,8 @@ pub enum Novidade {
 pub struct EstadoConexao {
     pub ok: bool,
     pub erro: Option<String>,
+    /// O `hc` não está no computador.
+    pub falta: bool,
 }
 
 /// Um registro `Terminal` do hc. `None` se não tem endereço.
@@ -298,6 +300,7 @@ async fn assinar(
     emitir(Novidade::Conexao(EstadoConexao {
         ok: true,
         erro: None,
+        falta: false,
     }));
     emitir(Novidade::Terminais(terminais.lista()));
     let creditar = |lidos: usize| async move {
@@ -346,6 +349,7 @@ where
         emitir(Novidade::Conexao(EstadoConexao {
             ok: false,
             erro: Some(erro.to_string()),
+            falta: matches!(erro, ErroHc::NaoEncontrado),
         }));
         pedida = timeout(REPETIR, de_novo.notified()).await.is_ok();
     }
@@ -865,7 +869,7 @@ mod tests {
             panic!("esperava o estado da conexão");
         };
         let json = serde_json::to_value(c).unwrap();
-        assert_eq!(json["ok"], false);
+        assert_eq!((&json["ok"], &json["falta"]), (&json!(false), &json!(true)));
         assert!(
             json["erro"]
                 .as_str()

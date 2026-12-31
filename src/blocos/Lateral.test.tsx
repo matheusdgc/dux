@@ -200,6 +200,12 @@ test("passando do teto, saem primeiro os ramos que não existem mais; sem o Herd
   await parado.emitir("conexao", { ok: false, erro: null });
   await clicar("Tarefas: loja (CTO)");
   expect(salvas(parado)[0].ramosFechados).toEqual([PADARIA, ...mortos, LOJA]);
+  cleanup();
+  // Um deles pode ser de um agente do motor do Dux, que ainda não disse quem tem.
+  const semMotor = await montar({ ...cena });
+  await semMotor.emitir("motor", { ligado: true, erro: "Não liga.", lido: false, herdr_lido: true });
+  await clicar("Tarefas: loja (CTO)");
+  expect(salvas(semMotor)[0].ramosFechados).toEqual([PADARIA, ...mortos, LOJA]);
 });
 
 test("a tarefa leva à linha, e o papel ao terminal ou, sem ele, à linha", async () => {

@@ -591,7 +591,7 @@ test("uma leitura que falha, ou que chega fora de ordem, não troca a lista que 
 });
 
 describe("com os líderes novos no motor do Dux", () => {
-  const MOTOR = { ligado: true, erro: null, lido: true }, DIZ = "Abre no motor do Dux, em teste.";
+  const MOTOR = { ligado: true, erro: null, lido: true, herdr_lido: true }, DIZ = "Abre no motor do Dux, em teste.";
   test("a caixa diz onde ele abre, e só com a opção ligada", async () => {
     const nucleo = await montar({ estado: { motor: MOTOR } });
     await abrirCaixa();
@@ -610,7 +610,7 @@ describe("com os líderes novos no motor do Dux", () => {
     expect(preso(botao("Abrir CTO: jardim"))).toBe(false);
   });
   test("sem o Herdr no computador, ele não faz falta: quem recusa é o núcleo", async () => {
-    const SEM_HC = { ok: false, erro: "O núcleo do Herdr (hc) não foi encontrado." };
+    const SEM_HC = { ok: false, erro: "O núcleo do Herdr (hc) não foi encontrado.", falta: true };
     const nucleo = await montar({ terminais: [], estado: { motor: MOTOR, conexao: SEM_HC, volta: null } });
     await abrirCaixa();
     expect(preso(botao("Abrir CTO: jardim"))).toBe(false);

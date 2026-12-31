@@ -7,9 +7,10 @@ import { orgDaPasta } from "../regras/organizacoes";
 import { norm } from "../regras/painel";
 import { nomeNaCaixa, projetosDaCaixa } from "../regras/projetos";
 import { podeTirar } from "../regras/times";
+import { responde, semMotor } from "../regras/volta";
 import { Aparencia } from "./Aparencia";
 import { Atualizacao } from "./Atualizacao";
-import { Botao, LetraDoProjeto, SEM_CONEXAO } from "./comum";
+import { aoAbrirUm, Botao, LetraDoProjeto, SEM_CONEXAO, SEM_MOTOR } from "./comum";
 import "./configuracoes.css";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Motor } from "./Motor";
@@ -102,17 +103,18 @@ function useTirados() {
 }
 
 function Projetos() {
-  const { orgs, conexao } = useDux(), times = useTodosTimes();
+  const dux = useDux(), { orgs, herdrCaiu, leuTudo } = dux, times = useTodosTimes();
   const projetos = useProjetos(), fora = useTirados(), mudar = useMudarProjetos(true), id = useId();
   // O foco de um projeto tirado vai para o "Desfazer"; o do último devolvido, para o título.
   const foco = useFocoQueFica([...fora.map(({ chave }) => chave), "projetos"]);
   return (
     <Parte secao="projetos" foco={foco}>
       <p className="menor">Tirar da lista não mexe na pasta nem nos agentes.</p>
-      {conexao?.ok === false && <p>{SEM_CONEXAO}. Para mover ou tirar um projeto, abra o Herdr.</p>}
+      {herdrCaiu ? <p>{SEM_CONEXAO}. Para mover ou tirar um projeto, abra o Herdr.</p>
+        : !leuTudo && semMotor(dux) && <p>{SEM_MOTOR}. Para mover ou tirar um projeto, espere ele voltar.</p>}
       {mudar.aviso}
       {mudar.desfazer}
-      {!projetos ? <p>Lendo os projetos…</p> : !projetos.length ? <p>Nenhum projeto ainda. Ele aparece quando um líder abre no Herdr.</p> : (
+      {!projetos ? <p>Lendo os projetos…</p> : !projetos.length ? <p>Nenhum projeto ainda. Ele aparece {aoAbrirUm(dux)}</p> : (
         <ul className="linhas" aria-label="Projetos">
           {projetos.map(({ pasta, nome, org, existe }) => {
             const chave = norm(pasta), de = `${nome} e frentes`;
@@ -122,7 +124,7 @@ function Projetos() {
                 <div className="linha">
                   <p className="quem-e"><b>{nome}</b> <span className="menor pasta">{pasta}{!existe && ". Não achei esta pasta."}</span></p>
                   <p className="menor org"><NomeDaOrganizacao org={orgs.lista.find((o) => o.id === org)!} /></p>
-                  {conexao?.ok && (
+                  {responde("", dux) && leuTudo && (
                     <div className="acoes">
                       {orgs.lista.length > 1 && <Mover pasta={pasta} de={de} recusa={mudar.recusaDe(chave)} aoMover={(para) => mudar.mover({ chave, pasta, nome }, para)} />}
                       {times && podeTirar(pasta, times) && <Tirar de={de} aoTirar={() => mudar.tirar(pasta)} />}

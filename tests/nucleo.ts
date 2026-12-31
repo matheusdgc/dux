@@ -9,7 +9,7 @@ export const conectado = { ok: true, erro: null };
 export const semTarefas = { runs: [] };
 export const semLimites = { uso: {}, pendentes: [], pausas: {}, pausas_em: 0, erro: null, erro_pausas: null };
 /** O `estado_atual` de um Dux que já leu tudo e não achou nada. */
-export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites, projetos: [], volta: { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null }, motor: { ligado: false, erro: null, lido: true }, organizacoes: soPessoal };
+export const tudoLido = { conexao: conectado, terminais: [], tarefas: semTarefas, limites: semLimites, projetos: [], volta: { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null }, motor: { ligado: false, erro: null, lido: true, herdr_lido: true }, organizacoes: soPessoal };
 
 /** O que as telas leem assim que aparecem: os papéis, os modelos e os times. */
 const PADRAO: Record<string, unknown> = { papeis_dos_times: papeisLidos(), modelos: [], conferir_modelos: conferidos([]), equipes: [], projetos_tirados: [] };

@@ -56,16 +56,20 @@ export interface EstadoInicial extends EstadoDux {
 export interface Conexao {
   ok: boolean;
   erro: string | null;
+  /** O `hc` do Herdr não está no computador. */
+  falta: boolean;
 }
 
 /** O `dux://motor`: o motor do próprio Dux, em teste. */
 export interface Motor {
   /** Os líderes novos abrem nele. É o que o núcleo tem, e não o que a pessoa clicou. */
   ligado: boolean;
-  /** Por que ele não responde; `null` se responde, ou se não está em uso. Pode vir com `ligado`. */
+  /** Por que ele não responde, também com `ligado`. Com ele desligado e sem nenhum agente, é só o motivo de um clique recusado: não é queda. */
   erro: string | null;
   /** Falso enquanto os agentes dele ainda não estão em `dux://terminais`. */
   lido: boolean;
+  /** Falso enquanto o Herdr ainda não disse quais são os dele, e também se ele não está no computador: ver `semHerdrNoPC`. */
+  herdr_lido: boolean;
 }
 
 /** O `dux://volta`: os líderes que voltam depois de o núcleo ligar. `null` a cada conexão, até se saber: conta como voltando. */

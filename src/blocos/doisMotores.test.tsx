@@ -1,8 +1,8 @@
 /** O Herdr e o motor do Dux ao mesmo tempo: a queda de um, ou a lista dele que não chegou, não muda o que os blocos dizem do outro. */
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { tresBlocos } from "../../tests/arranjo";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { destino, entregou, mensagem, papel, papeisDoTime, papeisLidos, pedido, run, terminal } from "../../tests/exemplos";
+import { destino, duasOrganizacoes, entregou, mensagem, papel, papeisDoTime, papeisLidos, pedido, run, terminal } from "../../tests/exemplos";
 import { conectado, nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { workerFalso } from "../../tests/worker";
 import { AparenciaProvider } from "../estado/aparencia";
@@ -21,7 +21,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const MOTOR = { ligado: true, erro: null, lido: true }, FORA = { ...MOTOR, erro: "O motor parou." }, CAIU = { ok: false, erro: "O Herdr parou." };
+const MOTOR = { ligado: true, erro: null, lido: true, herdr_lido: true }, FORA = { ...MOTOR, erro: "O motor parou." }, CAIU = { ok: false, erro: "O Herdr parou.", falta: false };
+/** O computador não tem o Herdr. */
+const SEM_HC = { ok: false, erro: "O núcleo do Herdr (hc) não foi encontrado.", falta: true }, SO_O_DUX = { conexao: SEM_HC, motor: { ...MOTOR, herdr_lido: false } };
 const lider = (address: string, nome: string, t: Partial<Terminal> = {}) => terminal({ address, name: `cto-${nome}`, template: "cto", status: "blocked", cwd: `C:/projetos/${nome}`, created_ms: AGORA - 3_600_000, agente: address[0] === "d" ? null : "claude", ...t });
 /** A loja é do Herdr, e a horta, do motor do Dux. */
 const loja = lider("t1", "loja"), horta = lider("d1", "horta");
@@ -31,13 +33,13 @@ const tarefa = (nome: string, address: string, objetivo: string) => run({
 const runs = [tarefa("loja", "t1", "Trocar a vitrine"), tarefa("horta", "d1", "Podar a horta")];
 const marca = (t: Terminal) => `${t.address}|${t.created_ms}`;
 
-interface Inicio { terminais?: Terminal[] | null; conexao?: object | null; motor?: object; lista?: PedidoDaCentral[]; para?: string[]; tarefas?: unknown[]; esperando?: boolean }
-async function montar({ terminais = [loja, horta], conexao = conectado, motor = MOTOR, lista = [], para = [], tarefas = runs, esperando = false }: Inicio = {}) {
+interface Inicio { terminais?: Terminal[] | null; conexao?: object | null; motor?: object; lista?: PedidoDaCentral[]; para?: string[]; tarefas?: unknown[]; esperando?: boolean; estado?: object; aparencia?: object }
+async function montar({ terminais = [loja, horta], conexao = conectado, motor = MOTOR, lista = [], para = [], tarefas = runs, esperando = false, estado = {}, aparencia = {} }: Inicio = {}) {
   const nucleo = nucleoFalso({
-    estado_atual: { ...tudoLido, conexao, motor, terminais, tarefas: { runs: tarefas, lido_em: SEG }, pedidos: { lista, rascunho: { texto: "Troque a cor", para }, erro: null } },
+    estado_atual: { ...tudoLido, conexao, motor, terminais, tarefas: { runs: tarefas, lido_em: SEG }, pedidos: { lista, rascunho: { texto: "Troque a cor", para }, erro: null }, ...estado },
     papeis_dos_times: papeisLidos([papeisDoTime({ Construção: ["back"] })]), ler_tela: "", ler_relatorio: "", enviar_pedido: "n0v0", tentar_envio: undefined, falar_do_pedido: undefined,
   });
-  await act(async () => { render(<AparenciaProvider salva={{ ...INICIAL, mapaModelos: false }}><DuxProvider responderDepois={{}}><Arranjo salvo={esperando ? tresBlocos() : null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
+  await act(async () => { render(<AparenciaProvider salva={{ ...INICIAL, mapaModelos: false, ...aparencia }}><DuxProvider responderDepois={{}}><Arranjo salvo={esperando ? tresBlocos() : null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   await passar(0);
   return nucleo;
 }
@@ -113,7 +115,7 @@ describe("antes de um dos dois dizer quem tem", () => {
   const parada = [{ ...runs[0], mtime: SEG - 600 }, { ...runs[1], mtime: SEG - 600 }];
   test.each([
     ["o motor do Dux, que não liga", { terminais: [loja], motor: { ...FORA, lido: false } }, "Podar a horta", "Trocar a vitrine", "loja"],
-    ["o Herdr, fora desde o começo", { terminais: [horta], conexao: CAIU }, "Trocar a vitrine", "Podar a horta", "horta"],
+    ["o Herdr, fora desde o começo", { terminais: [horta], conexao: CAIU, motor: { ...MOTOR, herdr_lido: false } }, "Trocar a vitrine", "Podar a horta", "horta"],
   ] as const)("%s: as tarefas dele não passam por paradas, e as do outro estão na tela", async (_, inicio, dele, outra, nome) => {
     await montar({ ...inicio, terminais: [...inicio.terminais], tarefas: parada });
     const times = await texto("Times");
@@ -179,14 +181,169 @@ test("arquivar precisa dos dois, e diz qual falta", async () => {
   await nucleo.emitir("motor", MOTOR);
   expect(preso(arquivar())).toBe(false);
   // Sem o Herdr no computador não há o que perguntar a ele.
-  await nucleo.emitir("conexao", { ok: false, erro: "O núcleo do Herdr (hc) não foi encontrado." });
+  await nucleo.emitir("conexao", SEM_HC);
   expect([preso(arquivar()), porque(arquivar())]).toEqual([true, "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela."]);
   await nucleo.emitir("terminais", [{ ...horta, status: "idle" }]);
   expect(preso(arquivar())).toBe(false);
+  // Com ele desligado e sem ninguém, o `erro` é só o de um clique recusado.
+  await nucleo.emitir("conexao", conectado);
+  await nucleo.emitir("terminais", [{ ...loja, status: "idle" }]);
+  await nucleo.emitir("motor", { ...FORA, ligado: false });
+  expect(preso(arquivar())).toBe(false);
+  await nucleo.emitir("motor", FORA);
+  expect(preso(arquivar())).toBe(true);
 });
 
 test("com a opção desligada e o motor sem ninguém, nenhum bloco fala dele", async () => {
   await montar({ terminais: [loja], motor: { ligado: false, erro: null, lido: true }, tarefas: [runs[0]] });
   for (const nome of ["Times", "Mapa", "Central"]) expect([nome, /motor/i.test(await texto(nome))]).toEqual([nome, false]);
   expect(menu().queryByText(/motor/i)).toBeNull();
+});
+
+const PROJETOS = ["C:/projetos/loja", "C:/projetos/horta"], NA_LISTA = { projetos: PROJETOS, organizacoes: duasOrganizacoes(null) };
+const projetos = async () => {
+  await abrir("Configurações");
+  return within(document.querySelector<HTMLElement>("[data-secao=projetos]")!);
+};
+const botoes = (onde: Pick<typeof screen, "queryAllByRole">, nome: RegExp) => onde.queryAllByRole("button", { name: nome }).length;
+const rodape = () => document.querySelector(".ligacao")!.parentElement!.textContent;
+
+describe("sem o Herdr no computador, com a opção ligada", () => {
+  const TODOS = ["Times", "Mapa", "Central", "Configurações"], QUEIXA = /Sem conexão|último que se sabia|voltam quando|Lendo as tarefas|Lendo os times|Conectando/;
+
+  test("nenhum bloco fala em conexão perdida, e tudo o que se faz continua lá", async () => {
+    // A da loja é de antes, sem líder registrado.
+    await montar({ ...SO_O_DUX, terminais: [horta], tarefas: [{ ...runs[0], cto: null }, runs[1]], esperando: true, estado: NA_LISTA });
+    expect(screen.getByRole("tabpanel", { name: /esperando você$/i }).textContent).toMatch(/horta/);
+    expect(screen.getByRole("tabpanel", { name: /esperando você$/i }).textContent).not.toMatch(QUEIXA);
+    for (const nome of TODOS) expect([nome, QUEIXA.exec(await texto(nome))?.[0]]).toEqual([nome, undefined]);
+    const times = await texto("Times");
+    expect([times.includes("Trocar a vitrine"), times.includes("Podar a horta")]).toEqual([true, true]);
+    expect(botoes(within(screen.getByRole("tabpanel", { name: "Times" })), /^Mover/)).toBeGreaterThan(0);
+    expect(menu().getByRole("list", { name: "Times" }).textContent).toMatch(/loja.*horta|horta.*loja/);
+    expect(menu().queryByText(QUEIXA)).toBeNull();
+    const lista = await projetos();
+    expect([botoes(lista, /^Mover/), botoes(lista, /^Tirar/)]).toEqual([2, 1]);
+  });
+
+  test("o rodapé diz a que o Dux está ligado, e quem trabalha", async () => {
+    const nucleo = await montar({ ...SO_O_DUX, terminais: [{ ...horta, status: "working" }] });
+    expect([rodape(), document.querySelector<HTMLElement>(".ligacao")!.dataset.ok]).toEqual(["Ligado ao motor do Dux1 agente trabalhando", "true"]);
+    await nucleo.emitir("motor", { ...SO_O_DUX.motor, erro: "O motor parou." });
+    expect([rodape(), document.querySelector<HTMLElement>(".ligacao")!.dataset.ok]).toEqual([SEM_MOTOR, "false"]);
+  });
+
+  test("sem ninguém, cada bloco diz que está vazio e oferece abrir um líder", async () => {
+    await montar({ ...SO_O_DUX, terminais: [], tarefas: [], esperando: true });
+    expect(screen.getByRole("tabpanel", { name: /esperando você$/i }).textContent).toBe("Ninguém esperando você.");
+    expect(menu().getByText("Nenhum time ainda. Abra um líder no “+”.")).toBeTruthy();
+    expect(await texto("Times")).toContain("Nenhum time ainda. Ele aparece quando um líder abre. ");
+    expect(await texto("Mapa")).toContain("Nenhum time aberto. Ele aparece aqui quando um líder abre. ");
+    const central = within(await abrir("Central"));
+    expect(preso(central.getByRole("button", { name: "Novo líder: Central" }))).toBe(false);
+    expect(porque(central.getByRole("button", { name: /^Enviar/ }))).toBe("Nenhum líder aberto.");
+    expect((await projetos()).getByText("Nenhum projeto ainda. Ele aparece quando um líder abre.")).toBeTruthy();
+  });
+
+  test("um pedido a um líder que era do Herdr diz que ele não está aberto", async () => {
+    const enviado = pedido({ id: "ab12", destinos: [destino("ab12", { terminal: "t1", nome: "loja (CTO)", pastas: [PROJETOS[0]], created_ms: loja.created_ms })], mensagens: [mensagem(1, AGORA - 60_000, ["ab12"])] });
+    await montar({ ...SO_O_DUX, terminais: [horta], lista: [enviado], tarefas: [] });
+    expect(await texto("Central")).toContain("não achei este líder aberto");
+  });
+
+  test("se o motor do Dux também não liga, só ele é o problema", async () => {
+    await montar({ conexao: SEM_HC, motor: { ...FORA, lido: false, herdr_lido: false }, terminais: null });
+    for (const nome of ["Times", "Mapa", "Central"]) {
+      const dito = await texto(nome);
+      expect([nome, dito.includes(SEM_MOTOR), dito.includes(SEM_HERDR), /Lendo|Nenhum time/.test(dito)]).toEqual([nome, true, false, false]);
+    }
+    expect(porque(within(await abrir("Central")).getByRole("button", { name: /^Enviar/ }))).toBe(`${SEM_MOTOR}.`);
+    expect(menu().getByText("Não deu para ler agora. Abra Times para tentar de novo.")).toBeTruthy();
+  });
+
+  test.each([
+    ["com a opção desligada", { conexao: SEM_HC, motor: { ...MOTOR, ligado: false }, terminais: [horta] }],
+    ["com um agente do Herdr na última lista, é uma atualização", { conexao: SEM_HC, terminais: [{ ...loja, state: "starting" }, horta] }],
+  ])("%s, a falta dele continua sendo dita", async (_, inicio) => {
+    await montar({ ...inicio, estado: NA_LISTA });
+    for (const nome of ["Times", "Mapa", "Central"]) expect([nome, (await texto(nome)).includes(SEM_HERDR)]).toEqual([nome, true]);
+    expect(rodape()).toContain(SEM_HERDR);
+    const lista = await projetos();
+    expect([botoes(lista, /^Mover/), !!lista.queryByText(/^Sem conexão com o Herdr/)]).toEqual([0, true]);
+  });
+});
+
+test("com a opção desligada, os blocos vazios falam do Herdr, como sempre", async () => {
+  await montar({ terminais: [], tarefas: [], motor: { ...MOTOR, ligado: false } });
+  expect(await texto("Times")).toContain("Ele aparece quando um líder abre no Herdr.");
+  expect(await texto("Mapa")).toContain("Ele aparece aqui quando um líder abre no Herdr.");
+  expect((await projetos()).getByText("Nenhum projeto ainda. Ele aparece quando um líder abre no Herdr.")).toBeTruthy();
+});
+
+describe("com um dos dois fora, e a lista dele nunca lida", () => {
+  test.each([
+    ["o Herdr", { conexao: CAIU, motor: { ...MOTOR, herdr_lido: false } }],
+    ["o motor do Dux", { motor: { ...FORA, lido: false } }],
+  ])("%s: ninguém convida a abrir um segundo líder, nem oferece mover ou tirar", async (_, inicio) => {
+    for (const na_tela of [null, "empresa"]) {
+      await montar({ ...inicio, terminais: [], tarefas: [runs[0]], estado: { ...NA_LISTA, organizacoes: duasOrganizacoes(na_tela) }, aparencia: { menuFoco: na_tela === null } });
+      const barra = [...document.querySelectorAll("nav")].find((n) => n.getAttribute("aria-label") === "Menu")!;
+      expect(barra.textContent).toContain("Não deu para ler agora. Abra Times para tentar de novo.");
+      expect(barra.textContent).not.toMatch(/Nenhum time ainda|Nenhum projeto aqui|Ninguém trabalhando/);
+      expect(await texto("Times")).not.toMatch(/Nenhum time ainda|Nada novo/);
+      expect(botoes(within(screen.getByRole("tabpanel", { name: "Times" })), /^(Mover|Tirar)/)).toBe(0);
+      const lista = await projetos();
+      expect([botoes(lista, /^Mover/), botoes(lista, /^Tirar/), !!lista.queryByText(/^Sem conexão com o/)]).toEqual([0, 0, true]);
+      cleanup();
+    }
+  });
+});
+
+describe("com um dos dois fora e agentes nos dois", () => {
+  test.each([
+    ["Herdr", { conexao: CAIU }],
+    ["motor do Dux", { motor: FORA }],
+  ])("as frases são só dos agentes do %s", async (qual, caiu) => {
+    await montar({ ...caiu, esperando: true });
+    const estado = `O estado dos agentes do ${qual} é o último que se sabia.`, perguntas = `As perguntas dos agentes do ${qual} voltam quando a conexão voltar.`;
+    expect(screen.getByRole("tabpanel", { name: /esperando você$/i }).textContent).toContain(perguntas);
+    for (const nome of ["Times", "Mapa"]) expect([nome, (await texto(nome)).includes(estado), (await texto(nome)).includes(perguntas)]).toEqual([nome, true, true]);
+    expect(menu().getByText(estado)).toBeTruthy();
+  });
+  test("sem agente do motor, ou com os dois fora, elas são de todos", async () => {
+    const nucleo = await montar({ conexao: CAIU, terminais: [loja] }), DE_TODOS = "O estado dos agentes é o último que se sabia.";
+    expect(menu().getByText(DE_TODOS)).toBeTruthy();
+    await nucleo.emitir("terminais", [loja, horta]);
+    await nucleo.emitir("motor", FORA);
+    expect(menu().getByText(DE_TODOS)).toBeTruthy();
+  });
+  test("o rodapé conta quem trabalha no que responde", async () => {
+    const trabalham = [{ ...loja, status: "working" as const }, { ...horta, status: "working" as const }, terminal({ address: "d2", name: "poda-back", status: "working", created_ms: 1 })];
+    const nucleo = await montar({ terminais: trabalham });
+    expect(rodape()).toBe("Ligado ao Herdr3 agentes trabalhando");
+    await nucleo.emitir("conexao", CAIU);
+    expect(rodape()).toBe(`${SEM_HERDR}2 agentes trabalhando`);
+    await nucleo.emitir("conexao", conectado);
+    await nucleo.emitir("motor", FORA);
+    expect(rodape()).toBe("Ligado ao Herdr1 agente trabalhando");
+    // Sem ninguém do motor, o rodapé é o de sempre.
+    await nucleo.emitir("motor", MOTOR);
+    await nucleo.emitir("conexao", CAIU);
+    await nucleo.emitir("terminais", [trabalham[0]]);
+    expect(rodape()).toBe(SEM_HERDR);
+  });
+  test("um que está abrindo também conta", async () => {
+    await montar({ motor: FORA, terminais: [loja, { ...horta, state: "starting" }] });
+    expect(await texto("Times")).toContain(SEM_MOTOR);
+  });
+});
+
+test("marcar um líder não apaga do rascunho quem é de um motor ainda não lido", async () => {
+  const nucleo = await montar({ conexao: CAIU, motor: { ...MOTOR, herdr_lido: false }, terminais: [{ ...horta, status: "idle" }], tarefas: [], para: [marca(loja), "d7|5"] });
+  const central = within(await abrir("Central"));
+  expect(central.getByText("1 líder marcado ainda não apareceu e não vai receber.")).toBeTruthy();
+  await clicar(central.getByRole("checkbox", { name: /^horta/ }));
+  await passar(5_000);
+  // O d7 fechou: o motor dele já disse quem tem.
+  expect(nucleo.de("salvar_rascunho").slice(-1)[0]).toMatchObject({ para: [marca(horta), marca(loja)] });
 });

@@ -326,9 +326,9 @@ export const Recusa = ({ recusa }: { recusa?: { embaixo: boolean } }) =>
 
 /** `emTimes`: a lista já diz que está lendo e que ninguém espera. */
 function situacao(dux: Dux, emTimes?: boolean): string {
-  const { itens, adiados, conexao, terminais, lendoAgentes, runs, limites, erroTarefas, erro, semLer, orgs } = dux;
+  const { itens, adiados, conexao, herdrCaiu, terminais, lendoAgentes, runs, limites, erroTarefas, erro, semLer, orgs } = dux;
   if (itens.length) return `${itens.length} esperando você.`;
-  if (erro || conexao?.ok === false || semMotor(dux) || erroTarefas || limites?.erro) return "";
+  if (erro || herdrCaiu || semMotor(dux) || erroTarefas || limites?.erro) return "";
   // Sem as tarefas, os papéis de um modelo cadastrado ainda não são reconhecidos.
   if (!conexao || !terminais || lendoAgentes || !runs || !limites?.pendentes) return emTimes ? "" : "Lendo…";
   if (semLer) return `Não deu para ler a tela de ${semLer} ${semLer === 1 ? "agente" : "agentes"}. Pode haver pergunta sem aparecer aqui.`;

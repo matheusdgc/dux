@@ -12,7 +12,7 @@ import { leaderType } from "../regras/painel";
 import { semMotor } from "../regras/volta";
 import type { PapelDoTime } from "../tipos";
 import { useArranjo } from "./Arranjo";
-import { Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, PERGUNTAS_VOLTAM, SemConexao, TrazerLider, ULTIMO_ESTADO } from "./comum";
+import { aoAbrirUm, Aviso, Botao, EstadoDoLider, IconeDoEstado, lerDeNovo, LetraDoProjeto, perguntasVoltam, SemConexao, TrazerLider, ultimoEstado } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica, useIrAosPedidos } from "./EsperandoVoce";
 import { chavesDaFila, FilaDoPapel } from "./FilaDoPapel";
 import "./mapa.css";
@@ -180,7 +180,7 @@ export function useUmaPorVez() {
 const doTimeDe = (f: Faixa) => f.etapas.flatMap((e) => e.papeis).flatMap((p) => p.doTime ?? []);
 
 export function Mapa({ api }: IDockviewPanelProps) {
-  const dux = useDux(), { runs, terminais, lendoAgentes, ctx, itens, lideres, conexao, erro, erroTarefas, orgs } = dux;
+  const dux = useDux(), { runs, terminais, lendoAgentes, ctx, itens, lideres, herdrCaiu, erro, erroTarefas, orgs } = dux;
   const { abrirBloco, novoLider } = useArranjo();
   const { atual, mudar } = useAparencia();
   const times = useTodosTimes();
@@ -193,7 +193,7 @@ export function Mapa({ api }: IDockviewPanelProps) {
     [times, runs, semTarefas, terminais, lendoAgentes, ctx, itens, lideres, lidos, orgs],
   );
   const { faixas = [], semTime = [], fechados = 0 } = desenho ?? {};
-  const semConexao = conexao?.ok === false || semMotor(dux);
+  const semConexao = herdrCaiu || semMotor(dux);
 
   const saber = useModelos(aVista, [...new Set(faixas.flatMap(doTimeDe).flatMap((p) => semRepetir(p.fila)))]);
   const gravacao = useUmaPorVez();
@@ -246,10 +246,10 @@ export function Mapa({ api }: IDockviewPanelProps) {
         {semTarefas && <Aviso titulo="Não deu para ler as tarefas" erro={erroTarefas} tentar={lerDeNovo.tarefas} />}
         {erroPapeis && <Aviso titulo="Não deu para ler os papéis dos times" erro={erroPapeis} tentar={reler} />}
         {lidos?.erro_globais && <Aviso titulo="Não deu para ler os papéis que valem para vários times" erro={lidos.erro_globais} tentar={reler} />}
-        {semConexao && <p>{PERGUNTAS_VOLTAM}</p>}
-        {semConexao && desenho && <p>{ULTIMO_ESTADO}</p>}
+        {semConexao && <p>{perguntasVoltam(dux)}</p>}
+        {semConexao && desenho && <p>{ultimoEstado(dux)}</p>}
         {!desenho && !erro && !semConexao && <p>Lendo os times…</p>}
-        {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui quando um líder abre no Herdr. <Botao nome="Novo líder" de="Mapa" aoClicar={novoLider} /></p>}
+        {desenho && !faixas.length && !semConexao && <p>Nenhum time aberto. Ele aparece aqui {aoAbrirUm(dux)} <Botao nome="Novo líder" de="Mapa" aoClicar={novoLider} /></p>}
         {faixas.map((f) => <FaixaDoTime key={f.chave} {...f} leitura={leituraDe(f)} reler={reler} modelos={{ saber, aberto: abertoEm(f)?.role, botao: botaoDaAberta, alternar: (role) => alternar(f.chave, role) }} fila={filaAberta(f)} />)}
         {semTime.length > 0 && (
           <section className="time" data-chave={SEM_TIME} tabIndex={-1} aria-labelledby="sem-time">

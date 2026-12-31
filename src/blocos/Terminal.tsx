@@ -5,8 +5,9 @@ import "@xterm/xterm/css/xterm.css";
 import { useAparencia } from "../estado/aparencia";
 import { useDux } from "../estado/useDux";
 import { nomeDoTerminal, time } from "../regras/espera";
+import { roleName } from "../regras/painel";
 import { estadoLider, liderDe } from "../regras/tarefas";
-import { doMotorDoDux, responde } from "../regras/volta";
+import { aberto as estaAberto, doMotorDoDux, responde } from "../regras/volta";
 import type { Terminal } from "../tipos";
 import { Aviso, AvisoDoLink, Botao, Estado } from "./comum";
 import { Recusa, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
@@ -34,7 +35,7 @@ function CabecalhoDoMotor({ t, aberto, situacao, quem, aoEncerrar }: { t: Termin
   const { erro, limparErro, fazer } = useUmaPorVez(aoEncerrar);
   const foco = useFocoQueFica([]), { aoClicar, recusa } = useCliqueCerto(foco.ref), id = useId();
   const nome = nomeDoTerminal(t, dux.runs ?? []), pergunta = aberto && perguntando;
-  const papeis = pergunta ? (terminais ?? []).filter((p) => p !== t && p.state === "live" && liderDe(p, terminais!)?.address === t.address).length : 0;
+  const papeis = pergunta ? (terminais ?? []).filter((p) => p !== t && estaAberto(p) && roleName(p.name) && liderDe(p, terminais!)?.address === t.address).length : 0;
   const voltou = useRef(false);
   useEffect(() => {
     if (!voltou.current) return;
@@ -127,11 +128,11 @@ function Tela({ t, api }: { t: Terminal; api: IDockviewPanelProps["api"] }) {
 
 /** O endereço pode passar a ser de outro agente quando o core reinicia: só vale com o nome e a hora em que ele nasceu. */
 export function BlocoTerminal({ params, api }: Pick<IDockviewPanelProps<AlvoTerminal>, "params" | "api">) {
-  const { terminais, conexao, motor, herdrLido } = useDux();
+  const { terminais, motor, herdrLido, semHerdr, herdrCaiu } = useDux();
   const { terminal, nome, created_ms } = params, doDux = doMotorDoDux(terminal);
   const t = terminais?.find((t) => t.address === terminal && t.name === nome && t.created_ms !== null && t.created_ms === created_ms);
   if (t) return <Tela key={`${terminal} ${created_ms}`} t={t} api={api} />;
-  // Antes de o motor dele dizer quem tem, quem falta na lista pode só não ter chegado.
-  if (terminais && (doDux ? motor?.lido : herdrLido)) return <p className="bloco" role="status">Este agente não existe mais. Feche este bloco.</p>;
-  return <p className="bloco">{doDux ? motor?.erro ?? "Abrindo…" : conexao?.ok === false ? "Reconectando…" : "Abrindo…"}</p>;
+  // Antes de o motor dele dizer quem tem, quem falta na lista pode só não ter chegado. O do Dux não espera a lista do Herdr.
+  if (doDux ? motor?.lido : semHerdr || (terminais && herdrLido)) return <p className="bloco" role="status">Este agente não existe mais. Feche este bloco.</p>;
+  return <p className="bloco">{doDux ? motor?.erro ?? "Abrindo…" : herdrCaiu ? "Reconectando…" : "Abrindo…"}</p>;
 }

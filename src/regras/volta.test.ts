@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { terminal } from "../../tests/exemplos";
 import type { Terminal, Volta } from "../tipos";
 import { estadoLider, type ContextoTarefa } from "./tarefas";
-import { deAntes, doMotorDoDux, motivoSemAgente, responde, semAgente, voltando } from "./volta";
+import { deAntes, doMotorDoDux, motivoSemAgente, responde, semHerdrNoPC, semAgente, voltando } from "./volta";
 
 const AGORA = 1_766_400_000_000, MIN = 60_000;
 const PARADA: Volta = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
@@ -75,9 +75,15 @@ describe("um líder do motor do Dux", () => {
     expect(motivoSemAgente(["não avisa o estado", "voltando…"])).toBe("Espere o líder voltar.");
   });
   test("a queda de um motor não é a do outro", () => {
-    const motor = (erro: string | null) => ({ ligado: true, erro, lido: true }), herdr = (ok: boolean) => ({ ok, erro: null });
+    const motor = (erro: string | null) => ({ ligado: true, erro, lido: true, herdr_lido: true }), herdr = (ok: boolean) => ({ ok, erro: null, falta: false });
     const os_dois = (ok: boolean, erro: string | null) => ["t1", "d1"].map((a) => responde(a, { conexao: herdr(ok), motor: motor(erro) }));
     expect([os_dois(true, null), os_dois(false, null), os_dois(true, "caiu")]).toEqual([[true, true], [false, true], [true, false]]);
     expect(["t1", "d1"].map((a) => responde(a, { conexao: null, motor: null }))).toEqual([undefined, undefined]);
+  });
+  test("um Herdr que não está no computador só não faz falta com a opção ligada e sem ninguém dele", () => {
+    const motor = { ligado: true, erro: null, lido: true, herdr_lido: false }, conexao = { ok: false, erro: "Sem o hc.", falta: true };
+    const falta = (parte: object = {}) => semHerdrNoPC({ conexao, motor, terminais: null, ...parte });
+    expect([falta(), falta({ terminais: [cto({ address: "d1" }), cto({ state: "finished" })] })]).toEqual([true, true]);
+    expect([falta({ motor: { ...motor, ligado: false } }), falta({ motor: null }), falta({ conexao: { ...conexao, falta: false } }), falta({ conexao: null }), falta({ terminais: [cto()] }), falta({ terminais: [cto({ state: "starting" })] })]).toEqual(Array(6).fill(false));
   });
 });

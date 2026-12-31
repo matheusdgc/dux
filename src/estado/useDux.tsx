@@ -10,7 +10,7 @@ import { cartoesDePedido, type CartaoPedido } from "../regras/pedidos";
 import { retornos } from "../regras/retornos";
 import { comOutras, estadoTarefa, type ContextoTarefa } from "../regras/tarefas";
 import { lideresComNome, times, type Time } from "../regras/times";
-import { deAntes, doMotorDoDux, leu, mesmaVolta, responde, semAgente } from "../regras/volta";
+import { deAntes, leu, mesmaVolta, responde, semAgente, semHerdrNoPC } from "../regras/volta";
 import type { Conexao, Copia, Limites, Motor, NovoDestino, Organizacoes, PausaDoModelo, PedidoDaCentral, Pedidos, Pendente, Run, Terminal, Vivo, Volta } from "../tipos";
 import { FOLGA, leitorDeTelas } from "./leitorDeTelas";
 
@@ -23,9 +23,13 @@ interface Dados {
   conexao: Conexao | null;
   /** Os dos dois motores: ver `leuTudo`. */
   terminais: Terminal[] | null;
-  /** O motor do Dux. O `erro` é só o de uma queda: o de um clique recusado está em `naoLigou`. */
+  /** O motor do Dux. Se ele caiu, ver `semMotor`: o `erro` pode ser só o de um clique recusado. */
   motor: Motor | null;
-  /** O Herdr já disse uma vez quais são os dele: antes disso, um que falta em `terminais` pode existir. */
+  /** O Herdr não está no computador e não faz falta: vale como um Herdr sem ninguém. Ver `semHerdrNoPC`. */
+  semHerdr: boolean;
+  /** O Herdr não responde, e faz falta. */
+  herdrCaiu: boolean;
+  /** O Herdr já disse uma vez quais são os dele, ou não tem nenhum: antes disso, um que falta em `terminais` pode existir. */
   herdrLido: boolean;
   /** O que a pessoa pediu à chave do motor do Dux, até o núcleo responder: pode levar mais de um minuto. Aqui, e não no bloco, que pode fechar antes. */
   motorPedido?: boolean;
@@ -186,7 +190,7 @@ export interface Dux extends Dados, AcoesDosPedidos {
 }
 
 const NADA: Dados = {
-  conexao: null, terminais: null, motor: null, herdrLido: false, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, volta: null, orgs: { lista: [{ id: "pessoal", nome: "Pessoal", cor: 0 }], projetos: {}, na_tela: null }, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
+  conexao: null, terminais: null, motor: null, semHerdr: false, herdrCaiu: false, herdrLido: false, runs: null, todosRuns: null, ausentes: [], lidoEm: null, limites: null, tirados: {}, conhecidos: [], erroTarefas: null, pedidos: null, erroPedidos: null, volta: null, orgs: { lista: [{ id: "pessoal", nome: "Pessoal", cor: 0 }], projetos: {}, na_tela: null }, erro: null, telas: new Map(), perguntas: new Map(), semLer: 0,
 };
 
 /** Os scripts mudam sem o Dux: o que os blocos leem sem perguntar tem de estar lá. */
@@ -211,6 +215,8 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void } & Pick<Dux, "mu
   function publicar(parte: Partial<Dados> = {}) {
     if (!ligado) return;
     dados = { ...dados, ...parte, telas: telas.valores(), perguntas: perguntas.valores(), semLer: telas.semLer() + perguntas.semLer() };
+    const semHerdr = semHerdrNoPC(dados);
+    dados = { ...dados, semHerdr, herdrCaiu: dados.conexao?.ok === false && !semHerdr, herdrLido: semHerdr || dados.motor?.herdr_lido !== false };
     mudou(dados);
   }
   // Sem conexão, cada leitura só chamaria o `hc` para falhar.
@@ -264,14 +270,11 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void } & Pick<Dux, "mu
     return true;
   };
 
-  /** O núcleo guarda no mesmo `erro` o motivo de um clique recusado, mesmo com a ligação de pé. */
-  const semRecusa = (motor: Motor | null, recusa?: string) => (motor && recusa !== undefined && motor.erro === recusa ? { ...motor, erro: null } : motor);
   const ligarMotor: Dux["ligarMotor"] = async (ligado) => {
     if (dados.motorPedido !== undefined) return;
     publicar({ motorPedido: ligado, naoLigou: undefined });
     const naoLigou = await invoke("ligar_motor", { ligado }).then(() => undefined, String);
-    publicar({ motorPedido: undefined, naoLigou, motor: semRecusa(dados.motor, naoLigou) });
-    reagendar();
+    publicar({ motorPedido: undefined, naoLigou });
   };
 
   const receber: Record<string, (valor: never) => void> = {
@@ -281,7 +284,7 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void } & Pick<Dux, "mu
     },
     // Antes de `terminais`: diz de quem pode ser uma lista vazia.
     motor(motor: Motor) {
-      publicar({ motor: semRecusa(motor, dados.naoLigou) });
+      publicar({ motor });
       reagendar();
     },
     tarefas({ runs, ausentes = [], lido_em, erro }: { runs?: Run[]; ausentes?: string[]; lido_em?: number; erro?: string }) {
@@ -297,9 +300,7 @@ function ligar(mudou: (dados: Dados) => void): { parar(): void } & Pick<Dux, "mu
     },
     terminais(terminais: Terminal[]) {
       seguir(terminais);
-      // O Herdr conta a lista dele logo depois de conectar. Sem o motor do Dux em uso, toda lista é do Herdr.
-      const doHerdr = dados.conexao?.ok || terminais.some((t) => !doMotorDoDux(t.address)) || (!dados.motor?.ligado && !terminais.length);
-      publicar({ terminais, herdrLido: dados.herdrLido || doHerdr });
+      publicar({ terminais });
     },
     limites(limites: Limites) {
       const pausas = asPausas(limites);

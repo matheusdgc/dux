@@ -1,12 +1,12 @@
 /** Onde os líderes novos abrem: no Herdr ou, em teste, no motor do próprio Dux. */
 import { useId } from "react";
 import { useDux } from "../estado/useDux";
-import { doMotorDoDux } from "../regras/volta";
+import { aberto, doMotorDoDux } from "../regras/volta";
 
 export function Motor() {
   const { motor, terminais, motorPedido, naoLigou, ligarMotor } = useDux();
   const id = useId(), mudando = motorPedido !== undefined;
-  const abertos = terminais?.filter((t) => doMotorDoDux(t.address) && (t.state === "live" || t.state === "starting")).length ?? 0;
+  const abertos = terminais?.filter((t) => aberto(t) && doMotorDoDux(t.address)).length ?? 0;
   return (
     <>
       <div className="opcoes">

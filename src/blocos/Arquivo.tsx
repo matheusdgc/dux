@@ -8,7 +8,7 @@ import { pastaNaTela } from "../regras/organizacoes";
 import { norm } from "../regras/painel";
 import { chaveDoCartao } from "../regras/tarefas";
 import { listaCortada, MAXIMO_DE_TAREFAS, nomeDoRun, type CartaoTime } from "../regras/times";
-import { semHerdrNoPC } from "../regras/volta";
+import { responde, semMotor } from "../regras/volta";
 import type { Run } from "../tipos";
 import { Aviso, Botao } from "./comum";
 
@@ -122,12 +122,11 @@ export type Arquivo = ReturnType<typeof useArquivo>;
 
 /** No fim do detalhe, longe dos botões que respondem. */
 export function Arquivar({ cartao, arquivo, aoArquivar }: { cartao: CartaoTime; arquivo: Arquivo; aoArquivar(cartao: CartaoTime): void }) {
-  const { terminais, leuTudo, ctx, conexao, motor } = useDux();
+  const dux = useDux(), { terminais, leuTudo, ctx, motor } = dux;
   const id = useId(), lugar = useRef<HTMLDivElement>(null);
   // O núcleo pergunta aos dois: um papel da tarefa pode estar em qualquer um.
-  const semHerdr = semHerdrNoPC({ conexao, motor, terminais });
-  const porque = (conexao?.ok || semHerdr) && motor && (motor.erro || !motor.lido) ? "Sem conexão com o motor do Dux, não dá para saber se alguém trabalha nela."
-    : porqueNaoArquiva(cartao, terminais, ctx, semHerdr || (conexao?.ok === true && leuTudo));
+  const porque = responde("", dux) && motor && (!motor.lido || (motor.ligado && motor.erro) || semMotor(dux)) ? "Sem conexão com o motor do Dux, não dá para saber se alguém trabalha nela."
+    : porqueNaoArquiva(cartao, terminais, ctx, responde("", dux) === true && leuTudo);
   const aviso = arquivo.aviso(cartao.chave), recusou = !!aviso;
   // Ela aparece embaixo do botão, que pode estar no fim do que se vê. Quem volta à tarefa já recusada lê do começo.
   const recusada = useRef(recusou);

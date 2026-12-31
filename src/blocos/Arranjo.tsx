@@ -13,10 +13,11 @@ import { flushSync } from "react-dom";
 import "dockview-react/dist/styles/dockview.css";
 import { AbrirLiderProvider } from "../estado/useAbrirLider";
 import { useDux } from "../estado/useDux";
+import { aberto, doMotorDoDux, responde } from "../regras/volta";
 import "./arranjo.css";
 import { Central } from "./Central";
 import { BotaoAtualizar, DaAtualizacao, useAtualizacao } from "./Atualizacao";
-import { Amparo, Aviso, Botao, SEM_CONEXAO } from "./comum";
+import { Amparo, Aviso, Botao, SEM_CONEXAO, SEM_MOTOR } from "./comum";
 import { Configuracoes, irParaSecao, type Secao } from "./Configuracoes";
 import { EsperandoVoce } from "./EsperandoVoce";
 import { Icone } from "./Icone";
@@ -171,14 +172,17 @@ function Menu({ api, voltarAoInicial }: { api?: DockviewApi; voltarAoInicial(): 
   );
 }
 
-/** A ligação com o Herdr e quantos agentes trabalham. */
+/** A ligação com o Herdr ou, sem ele no computador, com o motor do Dux, e quantos agentes trabalham no que responde. */
 function Ligacao() {
-  const { conexao, terminais } = useDux();
-  const n = (terminais ?? []).filter((t) => t.state === "live" && t.status === "working").length;
+  const dux = useDux(), { conexao, semHerdr, motor, terminais } = dux;
+  const n = (terminais ?? []).filter((t) => t.state === "live" && t.status === "working" && responde(t.address, dux)).length;
+  const doDux = motor?.erro === null, conta = conexao?.ok || (doDux && (semHerdr || terminais?.some((t) => aberto(t) && doMotorDoDux(t.address))));
+  const [ok, diz] = !semHerdr ? [conexao?.ok, !conexao ? "Conectando…" : conexao.ok ? "Ligado ao Herdr" : SEM_CONEXAO]
+    : !doDux ? [false, SEM_MOTOR] : motor?.lido ? [true, "Ligado ao motor do Dux"] : [undefined, "Conectando…"];
   return (
     <>
-      <p className="ligacao" data-ok={conexao?.ok}>{!conexao ? "Conectando…" : conexao.ok ? "Ligado ao Herdr" : SEM_CONEXAO}</p>
-      {conexao?.ok && terminais && <p>{n === 1 ? "1 agente" : `${n || "Nenhum"} ${n ? "agentes" : "agente"}`} trabalhando</p>}
+      <p className="ligacao" data-ok={ok}>{diz}</p>
+      {conta && terminais && <p>{n === 1 ? "1 agente" : `${n || "Nenhum"} ${n ? "agentes" : "agente"}`} trabalhando</p>}
     </>
   );
 }

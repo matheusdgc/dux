@@ -11,11 +11,11 @@ import { pastaNaTela } from "../regras/organizacoes";
 import { norm } from "../regras/painel";
 import { papeisDaLinha, terminalQueSepara, type PapelDaLinha } from "../regras/menu";
 import { alvoDoTime } from "../regras/projetos";
-import { DEMORANDO, doMotorDoDux, semMotor } from "../regras/volta";
+import { DEMORANDO, doMotorDoDux, responde, semMotor } from "../regras/volta";
 import { liderDentro, listaCortada, MAXIMO_DE_TAREFAS, podeTirar, resumo } from "../regras/times";
 import { useArranjo, useNoArranjo } from "./Arranjo";
 import { Arquivadas, noArquivo, useArquivo } from "./Arquivo";
-import { Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, SemConexao, TrazerLider, ULTIMO_ESTADO, UmaLinha, useAlturaPresa } from "./comum";
+import { aoAbrirUm, Aviso, Botao, IconeDoEstado, lerDeNovo, LetraDoProjeto, Novo, SemConexao, TrazerLider, ultimoEstado, UmaLinha, useAlturaPresa } from "./comum";
 import { Detalhe } from "./Detalhe";
 import { desde, Recusa, SobreOsPedidos, useCliqueCerto, useFocoQueFica } from "./EsperandoVoce";
 import { Mover, nomeDaPasta, Tirar, useMudarProjetos } from "./MudarProjetos";
@@ -170,7 +170,7 @@ function Grupo({ time, linhas, vistas, terminal, mostrando, aoMostrar, completo,
 /** Uma lista à esquerda e, ao lado, a linha escolhida inteira. O que chega muda a lista, nunca a escolha, a rolagem ou o foco da pessoa. */
 export function Times({ api, containerApi }: IDockviewPanelProps) {
   const dux = useDux(), {
-    runs, ausentes, terminais, leuTudo, erroTarefas, erro, conexao, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler, orgs, pastas,
+    runs, ausentes, terminais, leuTudo, lendoAgentes, erroTarefas, erro, conexao, herdrCaiu, agora, ultima, naTela, tirados, volta, ctx, marcarVisto, itens, adiados, escolhida, escolher, naoLidas, ler, orgs, pastas,
   } = dux;
   const [marcando, setMarcando] = useState(false);
   const [naoSalvou, setNaoSalvou] = useState<string>();
@@ -184,8 +184,10 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
   const { times: lista } = useTimesDaTela();
   const faltam = ausentes.filter((p) => !(norm(p) in tirados) && pastaNaTela(p, orgs));
   const cortou = !!runs && listaCortada(runs);
-  const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false);
-  const motorCaiu = semMotor(dux), completo = !falhou && leuTudo && conexao?.ok !== false && !motorCaiu && !faltam.length && !cortou;
+  const falhou = erro || erroTarefas || (!terminais && conexao?.ok === false && !lendoAgentes);
+  const motorCaiu = semMotor(dux), completo = !falhou && !herdrCaiu && !motorCaiu && !faltam.length && !cortou;
+  // Um líder aberto na pasta pode ser de quem ainda não disse quem tem.
+  const podeMudar = responde("", dux) && leuTudo;
 
   const { soltos, grupos } = useMemo(() => {
     const { soltos, grupos } = listaDeTimes(lista ?? [], itens, adiados, terminais ?? [], runs ?? []);
@@ -300,7 +302,7 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
           {faltam.map((pasta) => (
             <div key={norm(pasta)} className="cabecalho">
               <p>Não achei a pasta de {nomeDaPasta(pasta)}.</p>
-              {lista && conexao?.ok && podeTirar(pasta, lista) && <Tirar de={`${nomeDaPasta(pasta)} e frentes, pasta que não achei`} aoTirar={() => mudar.tirar(pasta)} />}
+              {lista && podeMudar && podeTirar(pasta, lista) && <Tirar de={`${nomeDaPasta(pasta)} e frentes, pasta que não achei`} aoTirar={() => mudar.tirar(pasta)} />}
             </div>
           ))}
           {erro && <Aviso titulo="A tela não conseguiu falar com o Dux. Feche e abra de novo." erro={erro} />}
@@ -320,11 +322,11 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
             {naoFoi}
           </div>
           {erroTarefas && lista && <p>As tarefas abaixo são da última leitura que deu certo.</p>}
-          {(conexao?.ok === false || motorCaiu) && lista && <p>{ULTIMO_ESTADO}</p>}
+          {(herdrCaiu || motorCaiu) && lista && <p>{ultimoEstado(dux)}</p>}
           {!lista && !falhou && <p>Lendo as tarefas dos times…</p>}
           {lista?.every((t) => !t.lider && !t.cartoes.length) && completo && (
             runs?.some((r) => pastaNaTela(r.project || r.folder, orgs)) ? <p>Nada novo desde a última visita.</p>
-              : !lista.length && <p>Nenhum time ainda. Ele aparece quando um líder abre no Herdr. <Botao nome="Novo líder" de="Times" aoClicar={novoLider} /></p>
+              : !lista.length && <p>Nenhum time ainda. Ele aparece {aoAbrirUm(dux)} <Botao nome="Novo líder" de="Times" aoClicar={novoLider} /></p>
           )}
           {soltos.length > 0 && (
             <section className="time" aria-labelledby="outros-agentes">
@@ -343,8 +345,8 @@ export function Times({ api, containerApi }: IDockviewPanelProps) {
               atual={escolhida}
               escolher={escolherLinha}
               recusa={mudar.recusaDe(g.time.chave)}
-              aoMover={orgs.lista.length > 1 && conexao?.ok && g.time.pasta && !liderDentro(g.time.pasta, terminais ?? []) ? (para) => mudar.mover({ ...g.time, nome: g.time.projeto }, para, i) : undefined}
-              aoTirar={conexao?.ok && g.time.tiravel ? () => mudar.tirar(g.time.pasta) : undefined}
+              aoMover={orgs.lista.length > 1 && podeMudar && g.time.pasta && !liderDentro(g.time.pasta, terminais ?? []) ? (para) => mudar.mover({ ...g.time, nome: g.time.projeto }, para, i) : undefined}
+              aoTirar={podeMudar && g.time.tiravel ? () => mudar.tirar(g.time.pasta) : undefined}
             />
           ))}
           <Arquivadas lista={guardadas} cortou={(runs ?? []).filter((r) => r.archived).length >= MAXIMO_DE_ARQUIVADAS} aberta={arquivoAberto} aoMostrar={() => setArquivoAberto(!arquivoAberto)} arquivo={arquivo} />

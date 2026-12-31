@@ -8,7 +8,7 @@ import { leaderStart, leaderTarget, norm, type AlvoLider } from "../regras/paine
 import { pastaNaTela } from "../regras/organizacoes";
 import { comSemLider, semLider } from "../regras/projetos";
 import type { Time } from "../regras/times";
-import { semHerdrNoPC, voltando } from "../regras/volta";
+import { voltando } from "../regras/volta";
 import type { Equipe, LiderAberto, NovoLider, Terminal } from "../tipos";
 import { useDux, useTodosTimes } from "./useDux";
 
@@ -72,7 +72,7 @@ function deOndeEsta() {
 }
 
 export function AbrirLiderProvider({ children }: { children: ReactNode }) {
-  const { conhecidos, terminais, conexao, motor, herdrLido, volta, agora } = useDux();
+  const { conhecidos, terminais, motor, semHerdr, herdrCaiu, conexao, herdrLido, volta, agora } = useDux();
   const { abrirBloco } = useArranjo();
   const [lidas, setLidas] = useState<Equipe[]>();
   const [naoLeu, setNaoLeu] = useState<string>();
@@ -97,8 +97,7 @@ export function AbrirLiderProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("focus", reler);
   }, [reler]);
 
-  const semHerdr = semHerdrNoPC({ conexao, motor, terminais });
-  const motivo = conexao?.ok === false && !semHerdr ? `${SEM_CONEXAO}.`
+  const motivo = herdrCaiu ? `${SEM_CONEXAO}.`
     : !semHerdr && (!conexao || !terminais || !herdrLido) ? "Conectando ao Herdr…"
     // O núcleo recusaria: ligado, um líder novo não vai ao Herdr sem a pessoa saber.
     : motor?.ligado && motor.erro ? motor.erro
