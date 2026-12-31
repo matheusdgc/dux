@@ -14,8 +14,10 @@ const RESPIRO: Duration = Duration::from_secs(3);
 /// O app desiste de um recado em 90 s e de uma tecla em 20: a resposta chega antes.
 const LIMITE_DO_RECADO: Duration = Duration::from_secs(85);
 const LIMITE_DA_TECLA: Duration = Duration::from_secs(15);
+/// Quanto um recado espera um agente que ainda não avisou nada: pode haver uma pergunta na tela.
+const PRIMEIRO_AVISO: Duration = Duration::from_secs(60);
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Recado {
     texto: String,
     /// Quem manda, se é um agente: o endereço e o nome do terminal dele.
@@ -27,13 +29,19 @@ pub struct Recado {
     /// A primeira mensagem de um agente que ainda abre: espera até isto ele ficar pronto, também se há uma pergunta.
     #[serde(default)]
     pronto_ms: Option<u64>,
-    /// Para os testes, no lugar de `RASCUNHO` e de `PAUSA`.
+    /// O agente não tinha avisado nada quando este recado chegou.
+    #[serde(skip)]
+    abrindo: bool,
+    /// Para os testes, no lugar de `RASCUNHO`, de `PAUSA` e de `PRIMEIRO_AVISO`.
     #[cfg(debug_assertions)]
     #[serde(default)]
     rascunho_ms: Option<u64>,
     #[cfg(debug_assertions)]
     #[serde(default)]
     pausa_ms: Option<u64>,
+    #[cfg(debug_assertions)]
+    #[serde(default)]
+    aviso_ms: Option<u64>,
 }
 
 #[derive(Deserialize, Default, Clone, Copy, PartialEq)]
@@ -60,6 +68,14 @@ impl Recado {
             return Duration::from_millis(ms);
         }
         PAUSA
+    }
+
+    fn primeiro_aviso(&self) -> Duration {
+        #[cfg(debug_assertions)]
+        if let Some(ms) = self.aviso_ms {
+            return Duration::from_millis(ms);
+        }
+        PRIMEIRO_AVISO
     }
 
     /// O mesmo recado, mandado de novo: a marca de quem manda e os espaços nas pontas podem mudar.
@@ -330,26 +346,23 @@ impl Agora {
             return Some(erro("blocked", motivo));
         }
         // `ultimo`, e não o estado: o OpenCode o limpa antes de cada aviso.
-        if self.ultimo.is_none() {
-            let motivo = format!(
-                "Este terminal ainda não avisou o estado dele, e pode haver uma pergunta na tela. Nada foi digitado. \
-                 Confira com hc read {}.",
-                self.ficha.address
-            );
-            return Some(erro("not_ready", &motivo));
-        }
-        if r.se.is_some() && r.se != self.ficha.status {
+        if self.ultimo.is_some() && r.se.is_some() && r.se != self.ficha.status {
             let motivo = "O agente mudou de estado. Nada foi digitado.";
             return Some(erro("status_mismatch", motivo));
         }
         None
     }
 
+    /// O recado espera o agente dizer que ficou pronto. Quem já abre trabalhando recebe como sempre.
+    fn espera_abrir(&self, r: &Recado) -> bool {
+        r.pronto_ms.is_some() || r.abrindo && self.ficha.status.as_deref() != Some("working")
+    }
+
     /// A partir de quando dá para digitar este recado. Nada: o agente ainda não está pronto.
     fn livre(&self, r: &Recado) -> Option<Instant> {
         let c = &self.caixa;
         let mut livre = self.desde;
-        if r.pronto_ms.is_some() {
+        if self.espera_abrir(r) {
             livre = self.pronta(None).filter(|_| self.pronto())?;
         }
         // Um Enter que não abriu turno.
@@ -391,8 +404,13 @@ impl Agora {
                 "O agente está esperando a resposta de uma pergunta.",
             );
         }
-        if r.pronto_ms.is_some() && !self.pronto() {
-            return erro("not_ready", "O agente não avisou que ficou pronto.");
+        if self.espera_abrir(r) && !self.pronto() {
+            let motivo = format!(
+                "O agente não avisou que ficou pronto, e pode haver uma pergunta na tela. Nada foi digitado. Confira \
+                 com hc read {}.",
+                self.ficha.address
+            );
+            return erro("not_ready", &motivo);
         }
         let motivo = "Alguém está digitando neste terminal. Nada foi entregue. Tente de novo.";
         erro("cancelled", motivo)
@@ -406,8 +424,13 @@ impl Terminal {
         if quem == Quem::Pessoa && !texto.is_empty() {
             let mut agora = self.agora.lock().unwrap();
             let (turno, na_pergunta) = (agora.ficha.turn, agora.pergunta().is_some());
+            let abrindo = agora.ultimo.is_none();
             let caixa = &mut agora.caixa;
             caixa.digitou(texto, Instant::now(), turno, na_pergunta);
+            // Antes do primeiro aviso, o Enter respondeu ao que o agente pergunta ao abrir, e não ficou texto na caixa.
+            if let Some(e) = caixa.enter.as_mut().filter(|_| abrindo) {
+                e.da_pessoa = false;
+            }
         }
         let deu = self.console.escrever(texto.as_bytes());
         // O Enter dela pode soltar um recado.
@@ -420,22 +443,28 @@ impl Terminal {
         let Some(texto) = r.montar() else {
             return erro("invalid_params", "Falta o texto da mensagem.");
         };
+        let mut r = r.clone();
         let vez = {
             let mut agora = self.agora.lock().unwrap();
+            r.abrindo = agora.ultimo.is_none();
             agora.senha += 1;
             let senha = agora.senha;
             agora.fila.push_back(senha);
             senha
         };
-        let resposta = self.na_vez(vez, r, &texto, quem);
+        let resposta = self.na_vez(vez, &r, &texto, quem);
         self.agora.lock().unwrap().fila.retain(|v| *v != vez);
         self.mudou.notify_all();
         resposta
     }
 
     fn na_vez(&self, vez: u64, r: &Recado, texto: &str, quem: &File) -> Value {
-        let prazo = r.pronto_ms.map(|ms| ms.min(MAIOR_PRAZO_MS));
-        let limite = Instant::now() + prazo.map_or(LIMITE_DO_RECADO, Duration::from_millis);
+        let prazo = match r.pronto_ms {
+            Some(ms) => Duration::from_millis(ms.min(MAIOR_PRAZO_MS)),
+            None if r.abrindo => r.primeiro_aviso(),
+            None => LIMITE_DO_RECADO,
+        };
+        let limite = Instant::now() + prazo;
         loop {
             // Quem mandou foi embora, e vai achar que nada chegou.
             if !Canal::ligado(quem) {

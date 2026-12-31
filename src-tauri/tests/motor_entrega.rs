@@ -215,10 +215,40 @@ fn sem_aviso_nao_recebe() {
     let a = &b.agente("mudo").address;
     b.ate_mostrar(a, "PRONTO");
     // Pode haver uma pergunta de confiança na tela, e o Enter a aceitaria.
-    let (kind, mensagem) = recusa(&b.hc(&["send", a, "recado"]).output().unwrap());
-    assert_eq!(kind, "not_ready");
-    assert!(mensagem.contains("hc read d1"), "{mensagem}");
+    let antes = Instant::now();
+    let r = entregar(&b, a, "recado", json!({"aviso_ms": 1500}));
+    assert!(antes.elapsed() >= Duration::from_millis(1500));
+    assert_eq!(r["error"]["kind"], "not_ready", "{r}");
+    assert!(r.to_string().contains("hc read d1"), "{r}");
     nada_alem_de(&b, "");
+}
+
+#[test]
+fn quem_ainda_abre_recebe_depois_do_primeiro_aviso() {
+    let b = BancaMotor::nova();
+    let a = &b.agente("confianca-calada").address;
+    b.ate_mostrar(a, "2. No");
+    let hc = b.hc(&["send", a, "recado"]).stdout(Stdio::piped()).spawn();
+    nada_alem_de(&b, "");
+    b.digitar(a, "1\r");
+    let r = resposta(&hc.unwrap().wait_with_output().unwrap());
+    assert_eq!(r["sent"], true, "{r}");
+    nada_alem_de(&b, "1\rrecado\r");
+}
+
+#[test]
+fn quem_abre_perguntando_recusa_na_hora() {
+    let b = BancaMotor::nova();
+    let a = &b.agente("mandado-mudo").address;
+    b.ate_mostrar(a, "PRONTO");
+    thread::scope(|s| {
+        let recado = s.spawn(|| entregar(&b, a, "recado", json!({})));
+        nada_alem_de(&b, "");
+        b.digitar(a, "state=blocked\r");
+        let r = recado.join().unwrap();
+        assert_eq!(r["error"]["kind"], "blocked", "{r}");
+    });
+    nada_alem_de(&b, "state=blocked\r");
 }
 
 #[test]
@@ -232,6 +262,20 @@ fn enter_sem_turno_segura() {
     assert_eq!(r["sent"], true, "{r}");
     assert!(antes.elapsed() >= Duration::from_millis(4900));
     ate_ler(&b, "@src/ma\rrecado\r");
+}
+
+#[test]
+fn resposta_antes_do_primeiro_aviso_nao_segura() {
+    let b = BancaMotor::nova();
+    let a = &b.agente("confianca-calada").address;
+    b.ate_mostrar(a, "2. No");
+    b.digitar(a, "1\r");
+    ate_estado(&b, a, "idle");
+    let antes = Instant::now();
+    let r = entregar(&b, a, "recado", json!({"rascunho_ms": 30000}));
+    assert_eq!(r["sent"], true, "{r}");
+    assert!(antes.elapsed() < Duration::from_secs(20));
+    ate_ler(&b, "1\rrecado\r");
 }
 
 #[test]

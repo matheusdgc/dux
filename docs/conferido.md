@@ -13,6 +13,15 @@ Só o segurador, com agente falso, numa pasta temporária. Nada do Dux o usa ain
 - Matar quem abriu, com tudo o que nasceu dele: o agente seguiu escrevendo, sem pular linha.
 - Dentro de um grupo do Windows que não deixa sair, a ficha avisa, e o terminal cai com o grupo.
 
+Os scripts do time, os mesmos do Herdr e sem mudar uma linha, com agentes falsos e um projeto inventado, três vezes seguidas:
+
+- Um líder chama um papel: ele abre como filho do líder, trabalha, entrega o relatório e avisa. Seis papéis ao mesmo tempo entregaram seis relatórios.
+- O primeiro modelo da fila bate no limite: ele é fechado, e o seguinte termina a tarefa sabendo quem começou.
+- Uma pergunta de confiança ao abrir, com e sem o agente avisar que espera: nada a respondeu sozinho, e depois da resposta da pessoa a tarefa chegou uma vez só.
+- Os caminhos do OpenCode e do Antigravity, e o OpenCode que abre calado com outro modelo.
+- O vigia abre uma vez só, avisa que o líder parou, pergunta quando um papel bate no limite e leva a escolha ao líder.
+- A lista de líderes e a marca da sessão deles. A retomada automática dos líderes sai sem abrir nada: ela depende do núcleo do Herdr, que aqui não existe.
+
 Não conferido: a ficha dizer "solto" fora de qualquer grupo, porque o lugar onde os testes rodaram já prende tudo num; suspender o PC; outra conta do Windows de verdade.
 
 ## Na 0.7.1

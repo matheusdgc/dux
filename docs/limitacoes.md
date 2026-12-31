@@ -85,7 +85,7 @@
 - Um texto que você deixou sem enviar segura as mensagens dos outros agentes por 60 segundos sem tecla. Depois disso ele é enviado sozinho, e a mensagem vai em seguida. Isso só vale se a última tecla foi texto.
 - Se a última tecla foi cima, baixo, Tab ou outra que pode ter aberto um menu ou trazido um texto antigo, o Dux não aperta Enter: depois dos 60 segundos a mensagem é recusada, e quem mandou é avisado. Isso continua até você enviar, apagar com Ctrl+C ou escrever algo.
 - Se o seu Enter não fez o agente trabalhar (só completou um nome ou abriu um menu como o `/model`), as mensagens esperam 60 segundos sem tecla e entram no que estiver aberto. Com o agente já trabalhando, o Dux não tem como saber disso, e a mensagem pode se juntar ao seu texto.
-- Um terminal que nunca avisou o estado dele, como um terminal comum, não recebe mensagens de `hc send`: pode haver nele uma pergunta que o Enter aceitaria.
+- Um terminal que nunca avisou o estado dele, como um terminal comum, não recebe mensagens de `hc send`: pode haver nele uma pergunta que o Enter aceitaria. A mensagem espera um minuto pelo primeiro aviso e então é recusada, e quem mandou é avisado.
 - Se um agente faz uma pergunta no instante em que uma mensagem chega, o texto dela pode ficar na caixa dele, sem ser enviado. Quem mandou recebe o aviso para conferir. Se a mesma mensagem for mandada de novo, o Dux só aperta o Enter.
 
 ## Nos limites
