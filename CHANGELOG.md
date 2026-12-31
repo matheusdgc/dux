@@ -2,6 +2,16 @@
 
 A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto da release.
 
+## 0.7.2
+
+31/12/2026. Veja se a memória dos seus agentes está funcionando. Ela vem do [ai-memory](https://github.com/akitaonrails/ai-memory), um projeto do Akita, com licença MIT, que guarda o que os agentes fazem. Quem assume uma tarefa sabe onde o outro parou.
+
+- **Memória dos agentes,** em Configurações, diz se o ai-memory está funcionando, com a versão dele e quantas anotações esperam para entrar. Se ele está instalado e não responde, a tela diz isso, e o motivo quando há um.
+- **Conferir de novo** pergunta outra vez. Fora desse botão, o Dux só confere quando Configurações vem à frente.
+- **Se você não tem o ai-memory,** a mesma seção diz o que ele dá e mostra os dois comandos para instalar, cada um com **Copiar**. **Ver o projeto** abre a página dele.
+- **Uma recomendação em Novo líder,** só para quem não tem. **Conhecer** leva à seção, e **Agora não** tira a linha. Depois da sua resposta, ela não volta. Abrir um líder depois de ver a linha também conta como resposta.
+- **É opcional.** Sem o ai-memory, nada muda no Dux. O Dux não instala, não liga e não muda nada nele.
+
 ## 0.7.1
 
 31/12/2026. Mude quando um modelo pergunta antes de ser usado, guarde as tarefas que já acabaram e, se quiser, teste o motor do próprio Dux.

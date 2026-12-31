@@ -44,6 +44,8 @@ Dois deles conferem a pausa e o arquivo de tarefas contra o `herdr-uso` e o `her
 cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored copia_do_script
 ```
 
+`AI_MEMORY_CMD` aponta um programa de mentira no lugar do ai-memory, para ver cada estado da seção Memória dos agentes. Ele troca a busca inteira: se o caminho não existir, o Dux diz que não achou o ai-memory, e nunca cai no de verdade. O Dux chama esse programa com `status --json` e só lê `version` e `spool.pending` da resposta. Os testes de `src-tauri/src/dados/memoria.rs` usam programas de mentira, em pastas temporárias. Nenhum roda o ai-memory do computador.
+
 ## O motor do Dux
 
 Fica em `src-tauri/src/motor` e não usa a `dux_lib`: cada terminal é um processo do `dux-motor`, solto do app, que segura o agente e atende por um canal só do usuário. O app conversa com ele pelo mesmo `hc connect` do Herdr. Os testes são os `src-tauri/tests/motor_*.rs`, com agentes falsos, em pastas temporárias.

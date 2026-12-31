@@ -108,6 +108,15 @@ Isto só vale com a opção **Abrir líderes novos no motor do Dux** ligada, em 
 - Se o programa que segura um terminal for encerrado à força bem quando o agente abre outro programa, esse outro pode ficar parado e prender a pasta dele até você encerrá-lo no Gerenciador de Tarefas.
 - O motor do Dux só existe para o Windows.
 
+## Na memória dos agentes
+
+- O Dux não liga nem conserta o ai-memory: só diz como ele está. Se ele parou, o caminho é o próprio ai-memory.
+- "Não respondeu em 20 segundos" pode ser só o computador ocupado. Espere um pouco e use **Conferir de novo**.
+- "Funcionando" quer dizer que o ai-memory respondeu. As anotações podem estar entrando devagar: a linha "esperando para entrar" mostra a fila. Uma fila com agentes trabalhando é normal, porque o ai-memory junta as anotações e as entrega aos poucos. Se ela só cresce, algo está errado.
+- O Dux procura o `ai-memory.exe` no `PATH` e na pasta do instalador oficial. Um ai-memory que só existe no WSL ou no Docker aparece como "Não achei".
+- Se você o instalar com o Dux aberto e por outro caminho, como o Scoop, o Dux pode só achá-lo depois de fechado e aberto.
+- No Windows, o projeto do ai-memory ainda chama o suporte de experimental. O programa dele não é assinado, e um antivírus pode barrá-lo: o projeto conta um caso com o Bitdefender.
+
 ## Nos limites
 
 - A pausa só existe para o Claude, o Antigravity e o Codex. Os outros modelos não têm **Mudar**.

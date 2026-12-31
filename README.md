@@ -4,7 +4,7 @@ O app para trabalhar com os seus times de agentes: você abre o dia, escreve um 
 
 ![Times no Dux, no tema escuro: a lista de tarefas e o detalhe de uma delas, com dados de exemplo](docs/dux.png)
 
-**Versão atual:** 0.7.1. Veja [o que mudou em cada versão](CHANGELOG.md).
+**Versão atual:** 0.7.2. Veja [o que mudou em cada versão](CHANGELOG.md).
 
 ## Instalar
 
@@ -38,12 +38,27 @@ Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. 
 - **Organizações:** no alto do menu, escolha Pessoal, outra que você criar, ou Todas. As telas mostram só a escolhida, e a troca diz quantos pedidos esperam você nas outras. **Mover para**, em Times ou em Configurações, leva um projeto com o líder fechado. Por enquanto, todas usam as contas deste computador.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
 - **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com alguma tarefa à vista, ou clicar em **Marcar como visto**, conta como visita.
-- **Configurações**, no pé do menu, reúne **Aparência**, **Organizações**, **Projetos**, **Motor** e **Atualização**. A aparência muda na hora: tema, cor, letra, tamanho, espaço, cantos, movimento e o tamanho do texto do terminal. **Voltar ao inicial** desfaz.
+- **Configurações**, no pé do menu, reúne **Aparência**, **Organizações**, **Projetos**, **Motor**, **Memória dos agentes** e **Atualização**. A aparência muda na hora: tema, cor, letra, tamanho, espaço, cantos, movimento e o tamanho do texto do terminal. **Voltar ao inicial** desfaz.
 - **Motor do Dux, em teste:** em **Configurações**, **Motor**, a opção **Abrir líderes novos no motor do Dux** faz o próprio Dux abrir e manter os agentes, no lugar do núcleo do Herdr. Ela vem desligada. Os agentes dos dois aparecem juntos em todas as telas, e o terminal de um agente do motor do Dux tem o botão **Encerrar**.
 - **Os blocos** podem ser arrastados, divididos e fechados, com o mouse ou pelo menu **Blocos**. O arranjo fica guardado.
 - **Tirar da lista** esconde um projeto parado. Nada é apagado dele, e ele volta quando um líder abrir ali, ou pelo **Devolver**, em Configurações.
 
 **"Espere um instante e clique de novo."** Os botões que respondem só valem depois de meio segundo parados debaixo do mouse. É para um clique não cair no agente errado quando a lista se mexe. O teclado responde na hora.
+
+## Funciona melhor com o ai-memory
+
+O [ai-memory](https://github.com/akitaonrails/ai-memory), do Akita, guarda o que os agentes fazem, e todos usam a mesma memória. Um agente que troca de modelo, ou volta no dia seguinte, continua de onde o outro parou. É um projeto à parte, de código aberto, com licença MIT.
+
+**É opcional.** Sem ele, o Dux funciona igual. Para instalar, abra o PowerShell e rode um comando de cada vez:
+
+```powershell
+irm https://github.com/akitaonrails/ai-memory/releases/latest/download/install.ps1 | iex
+ai-memory setup
+```
+
+O primeiro instala só para o seu usuário, sem pedir administrador. O segundo mostra o que vai mudar nos seus agentes e pergunta antes. Depois dele, o ai-memory abre sozinho quando você entra no Windows. O que ele guarda fica neste computador, a não ser que você o configure para usar outro servidor ou um modelo de fora. No Windows, o projeto ainda chama o suporte de experimental.
+
+Em **Configurações**, **Memória dos agentes**, o Dux diz se ele está respondendo. O Dux não instala, não liga e não muda nada no ai-memory: só pergunta como ele está.
 
 ## O que ele ainda não faz
 
@@ -53,7 +68,7 @@ Não acrescenta papéis a um time, não cadastra modelos, não muda a versão ne
 
 ## O que ele guarda
 
-Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, as organizações, o que ficou para depois e a aparência; e `pedidos.json`, com os seus pedidos, as respostas e o rascunho. Ele também escreve `~/.config/dux/pedidos.md`, as regras que o líder lê para responder no cartão certo, e, quando você troca um modelo pelo Mapa, a linha `chain:` do arquivo daquele papel. Mudar uma pausa grava o `pausas.json` do Herdr, e arquivar leva a pasta da tarefa para `.herdr/runs/_arquivo`, no mesmo projeto. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se um deles estragar, o Dux guarda uma cópia (`.ruim`), começa do zero e avisa.
+Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, as organizações, o que ficou para depois, a aparência e se você já respondeu à recomendação do ai-memory; e `pedidos.json`, com os seus pedidos, as respostas e o rascunho. Ele também escreve `~/.config/dux/pedidos.md`, as regras que o líder lê para responder no cartão certo, e, quando você troca um modelo pelo Mapa, a linha `chain:` do arquivo daquele papel. Mudar uma pausa grava o `pausas.json` do Herdr, e arquivar leva a pasta da tarefa para `.herdr/runs/_arquivo`, no mesmo projeto. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se um deles estragar, o Dux guarda uma cópia (`.ruim`), começa do zero e avisa.
 
 O motor do Dux, se você o ligar, usa a pasta `%LOCALAPPDATA%\dux\motor`: os programas dele, uma ficha de cada terminal, com o nome, a pasta e o estado, e as últimas 200 linhas da tela de um agente que terminou. Essas linhas podem ter o que você digitou ali, e o Dux as apaga depois de um dia.
 
