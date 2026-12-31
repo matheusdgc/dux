@@ -1,10 +1,23 @@
 # O que foi conferido no Dux
 
-22 a 30/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
+22 a 31/12/2026, Windows 11, hc 0.1.23, com o app compilado em modo debug.
 
-## O motor da 0.7.1, em construção
+## O motor do Dux, na 0.7.1
 
-Só o segurador, com agente falso, numa pasta temporária. Nada do Dux o usa ainda.
+Com agentes falsos, em pastas temporárias. Nada disto usou o Dux instalado nem um agente de verdade.
+
+O app com o motor, sem a janela e com um Herdr falso ao lado:
+
+- Com a opção desligada, a pasta do motor nem é criada. Ligada, um líder abre no motor, aparece na lista e mostra a tela. Pedir o mesmo líder de novo devolve o que já está aberto. Desligada outra vez, ele continua, e se encerra pelo Dux.
+- Trocar de versão com um agente trabalhando, dez vezes seguidas: ele seguiu no mesmo processo, escrevendo sem pular linha. O agente seguinte abriu na versão nova. Ela leu e encerrou o antigo, e só então a versão velha saiu do disco.
+
+As telas, num navegador sem janela, com núcleo falso e dados inventados, em 1280, 640 e 320 px, nos dois temas:
+
+- Com a opção desligada, Times, Mapa, Central e o terminal ficaram com a imagem igual à de antes do motor. Só Configurações muda.
+- Enter segurado e clique duplo em "Encerrar" não encerram; um clique na pergunta, sim.
+- Com um dos dois motores fora, ou sem o Herdr no computador, os agentes do outro continuaram nas telas.
+
+O programa que segura cada terminal:
 
 - Memória, com o programa compilado como na publicação, somando o segurador e o terminal do Windows que vem com ele, sem o agente. Três medidas iguais, com 21 terminais abertos ao mesmo tempo: parado, 1,6 MB cada (4 reservados); com 10 mil linhas guardadas (1,1 MB de texto), 2,7 MB (4,3 reservados). O limite é 10.
 - Memória do segurador sozinho com os 4 MB cheios por um programa de tela cheia, compilado como na publicação: 6 MB reservados, e 7,7 no pico, também com a tela lida várias vezes. Contando também as páginas do Windows que todo programa divide, são 10,6 MB, e 11,4 no pico.
@@ -22,7 +35,7 @@ Os scripts do time, os mesmos do Herdr e sem mudar uma linha, com agentes falsos
 - O vigia abre uma vez só, avisa que o líder parou, pergunta quando um papel bate no limite e leva a escolha ao líder.
 - A lista de líderes e a marca da sessão deles. A retomada automática dos líderes sai sem abrir nada: ela depende do núcleo do Herdr, que aqui não existe.
 
-Não conferido: a ficha dizer "solto" fora de qualquer grupo, porque o lugar onde os testes rodaram já prende tudo num; suspender o PC; outra conta do Windows de verdade.
+Não conferido: o Dux instalado, com o motor ligado, e a atualização pelo botão com agentes nele; um agente de verdade aberto pelo Dux no motor; a ficha dizer "solto" fora de qualquer grupo, porque o lugar onde os testes rodaram já prende tudo num; suspender o PC; outra conta do Windows de verdade.
 
 ## Na 0.7.1
 

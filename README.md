@@ -4,11 +4,11 @@ O app para trabalhar com os seus times de agentes: você abre o dia, escreve um 
 
 ![Times no Dux, no tema escuro: a lista de tarefas e o detalhe de uma delas, com dados de exemplo](docs/dux.png)
 
-**Versão atual:** 0.7.0. Veja [o que mudou em cada versão](CHANGELOG.md).
+**Versão atual:** 0.7.1. Veja [o que mudou em cada versão](CHANGELOG.md).
 
 ## Instalar
 
-1. Instale antes o [Dux Herdr](https://github.com/matheusdgc/dux/blob/main/docs/dux-herdr.md): os times que o app mostra são dele.
+1. Instale antes o [Dux Herdr](https://github.com/matheusdgc/dux/blob/main/docs/dux-herdr.md): os papéis, os modelos e os scripts dos times são dele, também com o motor do Dux ligado.
 2. Baixe o `Dux_<versão>_x64-setup.exe` da [última versão](https://github.com/matheusdgc/dux/releases/latest) e abra. Ele instala só para o seu usuário e não pede administrador.
 3. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e em **Executar assim mesmo**. O instalador ainda não tem o certificado pago da Microsoft.
 
@@ -20,7 +20,7 @@ O app para trabalhar com os seus times de agentes: você abre o dia, escreve um 
 2. Enquanto isso, cada líder diz "voltando…" ou "abrindo…". Se um "não voltou", clique em **Trazer de volta**.
 3. Para abrir outro, clique no **+** ao lado de Times: escolha **CTO**, **CMO** ou **Outra**, o projeto e, se quiser, a primeira tarefa.
 
-Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. Fechar o Dux não fecha os agentes: eles continuam trabalhando.
+Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. Fechar o Dux não fecha os agentes: eles continuam trabalhando. Os líderes abertos no motor do Dux, que está em teste, ainda não voltam depois de reiniciar o computador.
 
 ## Usar
 
@@ -38,7 +38,8 @@ Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. 
 - **Organizações:** no alto do menu, escolha Pessoal, outra que você criar, ou Todas. As telas mostram só a escolhida, e a troca diz quantos pedidos esperam você nas outras. **Mover para**, em Times ou em Configurações, leva um projeto com o líder fechado. Por enquanto, todas usam as contas deste computador.
 - **O terminal de um agente** abre só para ver. Um clique ou uma tecla passa a usá-lo.
 - **"Novo"** marca o que chegou desde a sua última visita. Fechar o Dux com alguma tarefa à vista, ou clicar em **Marcar como visto**, conta como visita.
-- **Configurações**, no pé do menu, reúne **Aparência**, **Organizações**, **Projetos** e **Atualização**. A aparência muda na hora: tema, cor, letra, tamanho, espaço, cantos, movimento e o tamanho do texto do terminal. **Voltar ao inicial** desfaz.
+- **Configurações**, no pé do menu, reúne **Aparência**, **Organizações**, **Projetos**, **Motor** e **Atualização**. A aparência muda na hora: tema, cor, letra, tamanho, espaço, cantos, movimento e o tamanho do texto do terminal. **Voltar ao inicial** desfaz.
+- **Motor do Dux, em teste:** em **Configurações**, **Motor**, a opção **Abrir líderes novos no motor do Dux** faz o próprio Dux abrir e manter os agentes, no lugar do núcleo do Herdr. Ela vem desligada. Os agentes dos dois aparecem juntos em todas as telas, e o terminal de um agente do motor do Dux tem o botão **Encerrar**.
 - **Os blocos** podem ser arrastados, divididos e fechados, com o mouse ou pelo menu **Blocos**. O arranjo fica guardado.
 - **Tirar da lista** esconde um projeto parado. Nada é apagado dele, e ele volta quando um líder abrir ali, ou pelo **Devolver**, em Configurações.
 
@@ -48,11 +49,13 @@ Um time que já existe e está sem líder tem o botão **Abrir CTO** ali mesmo. 
 
 Não acrescenta papéis a um time, não cadastra modelos, não muda a versão nem o esforço deles e não manda notificações: isso continua no Herdr. A lista tem no máximo 8 tarefas ativas, somando todos os projetos. As outras [limitações conhecidas](docs/limitacoes.md) têm página própria.
 
-**A seguir:** o motor próprio do Dux, para não depender do Herdr, primeiro como teste. Depois, contas, limites, papéis e modelos separados por organização.
+**A seguir:** o motor do Dux trazer os líderes de volta e, aos poucos, não depender mais do Herdr. Depois, contas, limites, papéis e modelos separados por organização.
 
 ## O que ele guarda
 
 Dois arquivos em `%APPDATA%\dux`: `estado.json`, com o arranjo dos blocos, a última visita, os projetos conhecidos, as organizações, o que ficou para depois e a aparência; e `pedidos.json`, com os seus pedidos, as respostas e o rascunho. Ele também escreve `~/.config/dux/pedidos.md`, as regras que o líder lê para responder no cartão certo, e, quando você troca um modelo pelo Mapa, a linha `chain:` do arquivo daquele papel. Mudar uma pausa grava o `pausas.json` do Herdr, e arquivar leva a pasta da tarefa para `.herdr/runs/_arquivo`, no mesmo projeto. O Dux não manda nada disso para fora: ele só usa a internet para procurar atualização, no GitHub. Se um deles estragar, o Dux guarda uma cópia (`.ruim`), começa do zero e avisa.
+
+O motor do Dux, se você o ligar, usa a pasta `%LOCALAPPDATA%\dux\motor`: os programas dele, uma ficha de cada terminal, com o nome, a pasta e o estado, e as últimas 200 linhas da tela de um agente que terminou. Essas linhas podem ter o que você digitou ali, e o Dux as apaga depois de um dia.
 
 ## Feito em Tauri e Rust, para ser leve
 
@@ -61,11 +64,12 @@ O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o W
 | Parte | Tecnologia | O que faz |
 |---|---|---|
 | Janela e instalador | **Tauri 2** | abre o app, instala sem administrador e atualiza com assinatura conferida |
-| Motor | **Rust**, com Tokio | conversa com o Herdr, acompanha os arquivos dos times e guarda o que é seu |
+| Por trás das telas | **Rust**, com Tokio | conversa com o Herdr e com o motor do Dux, acompanha os arquivos dos times e guarda o que é seu |
 | Telas | React 19 e TypeScript, com Vite | o menu, a Central, os Times e o Mapa |
 | Blocos | dockview | arrastar, dividir e fechar cada bloco |
 | Terminal | xterm.js | mostrar o terminal de cada agente |
 | Agentes | Herdr core e scripts em Python (Dux Herdr) | manter os agentes vivos, os papéis e a troca de modelo |
+| Motor do Dux, em teste | **Rust**, com vt100 | manter os agentes vivos sem o Herdr core, num programa à parte que continua quando o Dux fecha |
 
 ## Mexer no código
 

@@ -4,7 +4,7 @@ A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto
 
 ## 0.7.1
 
-30/12/2026. Mude quando um modelo pergunta antes de ser usado, e guarde as tarefas que já acabaram, sem sair do Dux.
+31/12/2026. Mude quando um modelo pergunta antes de ser usado, guarde as tarefas que já acabaram e, se quiser, teste o motor do próprio Dux.
 
 - **A pausa de cada modelo,** em Limites. Cada um diz a partir de quanto do limite o Herdr pergunta antes de usá-lo, como "80% nas 5 h, 80% na semana". **Mudar** troca as porcentagens, ou desliga a pergunta, com **Desfazer**. Vale a partir da próxima tarefa, para todas as organizações deste computador.
 - **Arquivar,** no fim de uma tarefa em Times, tira ela da lista. Nada é apagado, e **Desfazer** traz de volta. Com alguém trabalhando nela, o Dux não arquiva e diz quem é.
@@ -12,6 +12,15 @@ A mais nova primeiro. O `publicar.sh` usa a seção de cada versão como o texto
 - **Descer** e **Tirar,** na fila de modelos de um papel, no Mapa. Antes só dava para subir e acrescentar.
 - **Repetir uma escolha.** Se várias tarefas param pelo mesmo motivo e você escolhe um modelo para uma, o Dux oferece **Fazer o mesmo** nas outras. Antes de confirmar, você vê o que acontece em cada uma.
 - **Nada do Herdr é pisado.** Se a pausa, a fila ou a tarefa mudou no painel do Herdr enquanto você decidia, o Dux não grava por cima: ele avisa e mostra como está agora.
+
+O motor do Dux, em teste:
+
+- **O próprio Dux abre e mantém os agentes,** sem passar pelo núcleo do Herdr. A opção fica em **Configurações**, **Motor**: **Abrir líderes novos no motor do Dux**. Ela vem desligada. Os papéis vão junto com o líder, e quem já está aberto continua onde está.
+- **Fechar ou atualizar o Dux não para ninguém.** Os agentes do motor continuam trabalhando, e o Dux novo mostra os que a versão anterior abriu.
+- **Os dois motores numa lista só.** Times, o Mapa, a Central e Esperando você mostram juntos os agentes do Herdr e os do motor do Dux. Se um dos dois cai, os agentes do outro continuam respondendo.
+- **Encerrar,** no terminal de um agente do motor do Dux, fecha o agente e os papéis que ele abriu. O Dux pergunta antes.
+- **Com a opção desligada,** os líderes continuam abrindo no Herdr, como antes.
+- **O que ainda vem do Dux Herdr,** com a opção ligada ou não: os modelos de líder e os scripts dos times. E um líder do motor do Dux ainda não volta sozinho depois de reiniciar o computador. Antes de ligar, leia as [limitações](docs/limitacoes.md).
 
 ## 0.7.0
 

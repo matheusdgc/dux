@@ -24,7 +24,7 @@
 - Até a 0.8, todas usam as contas deste computador. Os limites, os papéis e os modelos são os mesmos em qualquer uma.
 - Elas organizam a tela, e não são uma parede: um agente lê os arquivos que o seu usuário do Windows lê, de qualquer organização.
 - Um projeto que o Dux descobre sozinho, aberto pelo Herdr, entra em Pessoal. Use **Mover para**.
-- O painel do Herdr continua mostrando todos os times juntos.
+- O painel do Herdr continua mostrando todos os times dele juntos.
 - Um líder com tarefas abertas em projetos de organizações diferentes aparece em todas, na Central e no Mapa. Um pedido que o Dux não sabe de que projeto é também.
 - Um terminal já aberto num bloco continua aberto quando você troca de organização.
 - Depois de fechar e abrir o Dux, um retorno que você não viu em outra organização continua na lista, mas sem o "Novo". Se ele já saiu das 8 tarefas mais novas, volta como visto.
@@ -35,6 +35,11 @@
 - O modelo do líder só aparece para Claude, Codex e Antigravity. O de um Antigravity some depois de o núcleo reiniciar.
 - Se você sair do agente e ficar no mesmo terminal, o modelo continua na linha até o Dux se ligar de novo ao Herdr.
 - No menu estreito, "não voltou", "voltando…" e "sem líder" somem quando não cabem junto do nome. Ficam o sinal e o texto com o mouse em cima.
+
+## Ao voltar para a 0.7.0
+
+- Os agentes abertos no motor do Dux continuam trabalhando, mas a 0.7.0 não os mostra. Encerre-os antes de voltar.
+- A opção do motor do Dux e o "Responder depois" dos agentes dele se perdem.
 
 ## Ao voltar para a 0.6.0
 
@@ -72,25 +77,34 @@
 - Um arquivo de papel sem cabeçalho, só de leitura, que é um atalho ou com um nome de modelo mal escrito não é alterado: a tela diz o motivo.
 - Fechar a fila enquanto um disco lento ainda grava esconde o aviso, se der erro. Abra de novo para ver a fila que ficou.
 
-## No motor do Dux, ainda em construção
+## No motor do Dux, em teste
 
-- Mesmo com o motor do Dux ligado, os modelos de líder e os scripts dos times vêm do Dux Herdr. Sem a pasta de dados do Herdr, **Novo líder** diz isso e não abre. Sem os scripts, o Dux também não arquiva tarefas.
-- Se o Herdr sai do computador com um agente dele ainda na última lista que o Dux leu, o Dux não abre líder nem arquiva até o Herdr voltar ou o Dux ser fechado e aberto.
-- Se o computador reiniciar com o motor desligado e um agente ainda aberto nele, esse agente não aparece até você ligar o motor.
-- Com o computador muito ocupado, o fim da resposta de um agente pode chegar depois do aviso de que ele terminou.
-- Em `hc run`, o Git troca o que parece caminho do Linux antes de o programa receber: `/resume` chega como `C:/Program Files/Git/resume`. Acontece também com `rota=/api/login`, `--add-dir=/tmp/x`, `a/b:/c`, `"/x"`, `@/x` e um texto que começa com `(/api/x)`. Uma frase com `/api/login` no meio, um endereço da web e um texto de várias linhas chegam iguais.
-- Um programa aberto por um agente que pede ao Windows para sair do grupo de processos dele (`CREATE_BREAKAWAY_FROM_JOB`) recebe "Acesso negado".
-- Se o programa que segura um terminal for encerrado à força bem quando o agente abre outro programa, esse outro pode ficar parado e prender a pasta dele até você encerrá-lo no Gerenciador de Tarefas.
-- Se o tamanho do terminal muda enquanto o agente escreve, o Windows às vezes não entrega algumas linhas, e elas não aparecem nem na tela nem em `hc read`. Quando não dá para ter certeza de que um trecho é o mesmo, o Dux o mostra duas vezes, em vez de arriscar perdê-lo.
-- Num programa que só entende o mouse no formato antigo (sem SGR), um clique depois da coluna 95 chega errado: o próprio terminal do Windows troca o número da coluna por outro símbolo.
-- Um agente que cai, ou é encerrado à força junto com o programa que segura o terminal dele, não deixa o fim da tela guardado.
-- O fim da tela de um agente que terminou some depois de um dia. Com o Dux fechado, o texto sai na próxima vez que ele abrir.
-- Na última coluna do terminal, um símbolo como ⚠️ aparece estreito em `hc read`.
+Isto só vale com a opção **Abrir líderes novos no motor do Dux** ligada, em Configurações, Motor, ou com um agente aberto por ela.
+
+- Reiniciar, desligar ou sair do Windows encerra os agentes do motor do Dux. Os líderes do Herdr voltam sozinhos, e os do motor ainda não: abra outro no lugar.
+- O painel do Herdr não mostra os times do motor do Dux. Por ele dá para abrir um segundo líder da mesma frente num projeto que já tem um. O Dux confere os dois lados antes de abrir.
+- O aviso "Estes agentes estão trabalhando agora", ao atualizar o Dux Herdr, também não conta os agentes do motor do Dux.
+- Mesmo com o motor do Dux ligado, os modelos de líder e os scripts dos times vêm do Dux Herdr. Sem a pasta de dados do Herdr, **Novo líder** diz isso e não abre. Sem os scripts, o Dux não lê as tarefas nem os limites, e não arquiva.
 - Um texto que você deixou sem enviar segura as mensagens dos outros agentes por 60 segundos sem tecla. Depois disso ele é enviado sozinho, e a mensagem vai em seguida. Isso só vale se a última tecla foi texto.
 - Se a última tecla foi cima, baixo, Tab ou outra que pode ter aberto um menu ou trazido um texto antigo, o Dux não aperta Enter: depois dos 60 segundos a mensagem é recusada, e quem mandou é avisado. Isso continua até você enviar, apagar com Ctrl+C ou escrever algo.
 - Se o seu Enter não fez o agente trabalhar (só completou um nome ou abriu um menu como o `/model`), as mensagens esperam 60 segundos sem tecla e entram no que estiver aberto. Com o agente já trabalhando, o Dux não tem como saber disso, e a mensagem pode se juntar ao seu texto.
+- Se o tamanho do terminal muda enquanto o agente escreve, o Windows às vezes não entrega algumas linhas, e elas não aparecem nem na tela nem em `hc read`. Quando não dá para ter certeza de que um trecho é o mesmo, o Dux o mostra duas vezes, em vez de arriscar perdê-lo.
+- Com o computador muito ocupado, o fim da resposta de um agente pode chegar depois do aviso de que ele terminou.
+- O fim da tela de um agente que terminou some depois de um dia. Com o Dux fechado, o texto sai na próxima vez que ele abrir.
 - Um terminal que nunca avisou o estado dele, como um terminal comum, não recebe mensagens de `hc send`: pode haver nele uma pergunta que o Enter aceitaria. A mensagem espera um minuto pelo primeiro aviso e então é recusada, e quem mandou é avisado.
 - Se um agente faz uma pergunta no instante em que uma mensagem chega, o texto dela pode ficar na caixa dele, sem ser enviado. Quem mandou recebe o aviso para conferir. Se a mesma mensagem for mandada de novo, o Dux só aperta o Enter.
+- Se o computador reiniciar com o motor desligado e um agente ainda aberto nele, esse agente não aparece até você ligar o motor.
+- Desinstalar o Dux não encerra os agentes do motor nem apaga a pasta `%LOCALAPPDATA%\dux\motor`. Encerre os agentes antes de desinstalar, e depois apague a pasta.
+- Em `hc run`, o Git troca o que parece caminho do Linux antes de o programa receber: `/resume` chega como `C:/Program Files/Git/resume`. Acontece também com `rota=/api/login`, `--add-dir=/tmp/x`, `a/b:/c`, `"/x"`, `@/x` e um texto que começa com `(/api/x)`. Uma frase com `/api/login` no meio, um endereço da web e um texto de várias linhas chegam iguais.
+- Um programa que lê o teclado em bytes recebe `��` no lugar de um emoji: é um limite do terminal do Windows. Claude, Codex, Antigravity e OpenCode receberam os emojis certos.
+- Na última coluna do terminal, um símbolo como ⚠️ aparece estreito em `hc read`.
+- Num programa que só entende o mouse no formato antigo (sem SGR), um clique depois da coluna 95 chega errado: o próprio terminal do Windows troca o número da coluna por outro símbolo.
+- Se o Windows não deixa um agente se soltar de quem o abriu, ele fecha junto com o Dux. O terminal dele avisa: "Este agente fecha junto com o Dux."
+- Se o Herdr sai do computador com um agente dele ainda na última lista que o Dux leu, o Dux não abre líder nem arquiva até o Herdr voltar ou o Dux ser fechado e aberto.
+- Um agente que cai, ou é encerrado à força junto com o programa que segura o terminal dele, não deixa o fim da tela guardado.
+- Um programa aberto por um agente que pede ao Windows para sair do grupo de processos dele (`CREATE_BREAKAWAY_FROM_JOB`) recebe "Acesso negado".
+- Se o programa que segura um terminal for encerrado à força bem quando o agente abre outro programa, esse outro pode ficar parado e prender a pasta dele até você encerrá-lo no Gerenciador de Tarefas.
+- O motor do Dux só existe para o Windows.
 
 ## Nos limites
 
