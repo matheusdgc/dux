@@ -8,7 +8,9 @@ import { workerFalso } from "../../tests/worker";
 import { AparenciaProvider } from "../estado/aparencia";
 import { DuxProvider } from "../estado/useDux";
 import { INICIAL } from "../regras/aparencia";
-import type { PedidoDaCentral, Terminal } from "../tipos";
+import type { CartaoTime } from "../regras/times";
+import type { Equipe, PedidoDaCentral, Terminal } from "../tipos";
+import { Arquivar, type Arquivo } from "./Arquivo";
 import { Arranjo } from "./Arranjo";
 import { esquecerEscritas } from "./EscreverPedido";
 
@@ -33,11 +35,11 @@ const tarefa = (nome: string, address: string, objetivo: string) => run({
 const runs = [tarefa("loja", "t1", "Trocar a vitrine"), tarefa("horta", "d1", "Podar a horta")];
 const marca = (t: Terminal) => `${t.address}|${t.created_ms}`;
 
-interface Inicio { terminais?: Terminal[] | null; conexao?: object | null; motor?: object; lista?: PedidoDaCentral[]; para?: string[]; tarefas?: unknown[]; esperando?: boolean; estado?: object; aparencia?: object }
-async function montar({ terminais = [loja, horta], conexao = conectado, motor = MOTOR, lista = [], para = [], tarefas = runs, esperando = false, estado = {}, aparencia = {} }: Inicio = {}) {
+interface Inicio { terminais?: Terminal[] | null; conexao?: object | null; motor?: object; lista?: PedidoDaCentral[]; para?: string[]; tarefas?: unknown[]; esperando?: boolean; estado?: object; aparencia?: object; equipes?: Equipe[] }
+async function montar({ terminais = [loja, horta], conexao = conectado, motor = MOTOR, lista = [], para = [], tarefas = runs, esperando = false, estado = {}, aparencia = {}, equipes = [] }: Inicio = {}) {
   const nucleo = nucleoFalso({
     estado_atual: { ...tudoLido, conexao, motor, terminais, tarefas: { runs: tarefas, lido_em: SEG }, pedidos: { lista, rascunho: { texto: "Troque a cor", para }, erro: null }, ...estado },
-    papeis_dos_times: papeisLidos([papeisDoTime({ Construção: ["back"] })]), ler_tela: "", ler_relatorio: "", enviar_pedido: "n0v0", tentar_envio: undefined, falar_do_pedido: undefined,
+    papeis_dos_times: papeisLidos([papeisDoTime({ Construção: ["back"] })]), ler_tela: "", ler_relatorio: "", enviar_pedido: "n0v0", tentar_envio: undefined, falar_do_pedido: undefined, equipes,
   });
   await act(async () => { render(<AparenciaProvider salva={{ ...INICIAL, mapaModelos: false, ...aparencia }}><DuxProvider responderDepois={{}}><Arranjo salvo={esperando ? tresBlocos() : null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   await passar(0);
@@ -346,4 +348,69 @@ test("marcar um líder não apaga do rascunho quem é de um motor ainda não lid
   await passar(5_000);
   // O d7 fechou: o motor dele já disse quem tem.
   expect(nucleo.de("salvar_rascunho").slice(-1)[0]).toMatchObject({ para: [marca(horta), marca(loja)] });
+});
+
+test("depois do envio, quem ainda não tinha aparecido não chega marcado para o próximo", async () => {
+  const livre = [{ ...loja, status: "idle" as const }, { ...horta, status: "idle" as const }];
+  const nucleo = await montar({ motor: { ...FORA, lido: false }, terminais: [livre[0]], tarefas: [], para: [marca(loja), marca(horta)] });
+  const central = within(await abrir("Central"));
+  await clicar(central.getByRole("button", { name: /^Enviar/ }));
+  expect(nucleo.de("enviar_pedido")).toMatchObject([{ destinos: [{ terminal: "t1" }] }]);
+  await nucleo.emitir("terminais", livre);
+  await nucleo.emitir("motor", MOTOR);
+  const marcado = (nome: RegExp) => central.getByRole<HTMLInputElement>("checkbox", { name: nome }).checked;
+  expect([marcado(/^loja/), marcado(/^horta/)]).toEqual([true, false]);
+  expect(nucleo.de("salvar_rascunho").slice(-1)[0]).toMatchObject({ texto: "", para: [marca(loja)] });
+});
+
+test("um time montado só aparece sem líder depois de os dois dizerem quem tem", async () => {
+  const equipes = [{ pasta: PROJETOS[1], existe: true, time: "# Time", erro: null }];
+  const nucleo = await montar({ motor: { ...FORA, lido: false }, terminais: [loja], tarefas: [runs[0]], estado: NA_LISTA, equipes });
+  const times = () => menu().getByRole("list", { name: "Times" }).textContent;
+  expect(times()).toContain("loja");
+  expect(times()).not.toContain("horta");
+  expect(await texto("Times")).not.toMatch(/horta|Abrir CTO/);
+  await nucleo.emitir("motor", MOTOR);
+  expect(times()).toContain("horta");
+  expect(await texto("Times")).toContain("Abrir CTO");
+});
+
+test("Novo líder espera os dois dizerem quem tem: o do projeto pode já estar aberto", async () => {
+  const equipes = [{ pasta: PROJETOS[1], existe: true, time: "# Time", erro: null }];
+  const nucleo = await montar({ motor: { ...MOTOR, herdr_lido: false }, terminais: [], tarefas: [], estado: NA_LISTA, equipes });
+  await clicar(menu().getByRole("button", { name: "Novo líder: Times" }));
+  const abre = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Abrir CTO: horta" });
+  expect([preso(abre()), porque(abre())]).toEqual([true, "Conectando ao Herdr…"]);
+  await nucleo.emitir("motor", { ...MOTOR, lido: false });
+  expect([preso(abre()), porque(abre())]).toEqual([true, "Ligando o motor do Dux…"]);
+  await nucleo.emitir("motor", MOTOR);
+  expect(preso(abre())).toBe(false);
+});
+
+test.each([
+  ["do Herdr", "Trocar a vitrine", loja, { conexao: CAIU }, { motor: FORA }, SEM_HERDR],
+  ["do motor do Dux", "Podar a horta", horta, { motor: FORA }, { conexao: CAIU }, SEM_MOTOR],
+] as const)("falar com um líder %s só depende do motor dele, também se ele já fechou", async (_, objetivo, dele, caiu, outro, diz) => {
+  const os_dois = [{ ...loja, status: "idle" as const }, { ...horta, status: "idle" as const }], semEle = os_dois.filter((t) => t.address !== dele.address);
+  for (const [estado, terminais, motivo] of [[caiu, os_dois, `${diz}.`], [caiu, semEle, `${diz}.`], [outro, os_dois, "Escreva a mensagem."], [outro, semEle, "O líder deste time está fechado."]] as const) {
+    await montar({ ...estado, terminais: [...terminais] });
+    const times = within(await abrir("Times"));
+    await clicar(times.getAllByRole("button", { name: new RegExp(objetivo) })[0]);
+    expect(porque(times.getByRole("button", { name: /^Enviar/ }))).toBe(motivo);
+    cleanup();
+  }
+});
+
+test("Arquivar espera os dois dizerem quem tem: um papel da tarefa pode estar em qualquer um", async () => {
+  const cartao = { chave: "horta", runs: [{ ...runs[1], roles: [entregou("back", { report_em: SEG - 60 })] }] } as unknown as CartaoTime;
+  const arquivo = { gravando: false, vai: () => false, aviso: () => undefined } as unknown as Arquivo;
+  const nucleo = nucleoFalso({ estado_atual: { ...tudoLido, conexao: conectado, terminais: [horta], motor: { ...MOTOR, herdr_lido: false } } });
+  // Sozinho: em Times, a lista inteira espera antes dele.
+  await act(async () => { render(<DuxProvider responderDepois={{}}><Arquivar cartao={cartao} arquivo={arquivo} aoArquivar={vi.fn()} /></DuxProvider>); });
+  const botao = screen.getByRole("button", { name: /^Arquivar/ });
+  expect([preso(botao), porque(botao)]).toEqual([true, "Sem conexão com o Herdr, não dá para saber se alguém trabalha nela."]);
+  await nucleo.emitir("motor", { ...MOTOR, lido: false });
+  expect([preso(botao), porque(botao)]).toEqual([true, "Sem conexão com o motor do Dux, não dá para saber se alguém trabalha nela."]);
+  await nucleo.emitir("motor", MOTOR);
+  expect(preso(botao)).toBe(false);
 });
