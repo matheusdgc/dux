@@ -20,7 +20,7 @@ O app usa os times do Dux Herdr. O Dux Herdr funciona sozinho, com o painel do H
 
 ## Feito em Tauri e Rust, para ser leve
 
-O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **3 MB**, e o programa instalado, cerca de **9 MB** (medido na 0.7.0).
+O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o WebView2, que já vem no Windows 11, em vez de carregar um navegador inteiro junto. Por isso o instalador tem cerca de **4 MB**, e o programa instalado, cerca de **10 MB** (medidos na 0.7.1).
 
 | Parte | Tecnologia | O que faz |
 |---|---|---|
@@ -29,7 +29,7 @@ O app Dux é construído em **[Tauri 2](https://tauri.app) e Rust**. Ele usa o W
 | Telas | React 19 e TypeScript, com Vite | o menu, a Central, os Times e o Mapa |
 | Blocos | dockview | arrastar, dividir e fechar cada bloco |
 | Terminal | xterm.js | mostrar o terminal de cada agente |
-| Agentes | Herdr core e scripts em Python (Dux Herdr) | manter os agentes vivos, os papéis e a troca de modelo |
+| Agentes | Herdr core, ou o motor do próprio Dux (em teste), e scripts em Python (Dux Herdr) | manter os agentes vivos, os papéis e a troca de modelo |
 
 ## Instalar
 
@@ -48,7 +48,8 @@ Funciona no Windows 11.
 
 | Versão do app | O que trouxe |
 |---|---|
-| **0.7.0** (atual) | **Organizações:** separe os times pessoais dos da empresa. O time inteiro à vista no menu e em Times, com o modelo e o estado de cada um, e as Configurações num lugar só |
+| **0.7.1** (atual) | **O motor do próprio Dux, em teste:** com a opção ligada, os líderes novos abrem sem passar pelo núcleo do Herdr. E, em qualquer caso, mudar a pausa de cada modelo, arquivar tarefas e repetir uma escolha em várias tarefas |
+| 0.7.0 | **Organizações:** separe os times pessoais dos da empresa. O time inteiro à vista no menu e em Times, com o modelo e o estado de cada um, e as Configurações num lugar só |
 | 0.6.0 | **Começar o dia pelo Dux:** ele liga o núcleo, traz os líderes de volta e abre líderes novos. Visual novo, com Times em lista e detalhe e o menu em árvore |
 | 0.5.1 | um modelo pausado mais atrás na fila não esconde mais quem assume |
 | 0.5.0 | **Trocar o modelo pelo Mapa:** quando o limite de um acaba, um clique põe outro no lugar, e o original volta sozinho |
@@ -57,6 +58,6 @@ Funciona no Windows 11.
 | 0.2.0 | visual novo, menu lateral, pedidos e times numa tela só, um cartão por tarefa com as fases |
 | 0.1.1 | endereço novo das atualizações |
 | 0.1.0 | primeira versão, com instalador e atualização pelo botão |
-| próxima | o motor próprio em teste, para abrir líderes sem o Herdr, e mudar as pausas dos modelos e arquivar tarefas pelo app |
+| próxima | ver se a memória dos agentes (ai-memory) está funcionando, e a recomendação para quem não tem |
 
 Tudo o que mudou está no [histórico de versões](https://github.com/matheusdgc/dux/blob/app/CHANGELOG.md).
