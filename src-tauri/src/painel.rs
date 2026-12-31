@@ -311,6 +311,11 @@ impl Painel {
                 () = vigiar(|ligar| ligacao.nucleo.conectar(ligar), &nunca, ao_mudar) => {}
                 () = self.motor_dispensado(&mut ligado) => dispensado = true,
             }
+            let caiu = !self.contado.lock().unwrap().de_pe;
+            if caiu {
+                // A lista é a de antes da queda, e ninguém mais diria que os agentes dela terminaram.
+                self.chegou(Motor::Dux, vec![], guarda, emitir);
+            }
             let largar = |c: &mut Contado| (c.de_pe, c.erro) = (false, None);
             self.mudar_motor(largar, emitir);
         }
@@ -2453,7 +2458,8 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
         .await;
     }
 
-    /// Ele fica ligado até o último agente terminar, e o que terminou continua na lista.
+    /// Ele fica ligado até o último agente terminar, e o que terminou continua na lista. Os que morrem com o próprio
+    /// motor saem dela: ninguém mais diria que terminaram, e a pasta ficaria presa a um líder que não existe.
     #[tokio::test]
     async fn desligada_com_um_agente_ele_continua_na_lista() {
         for caiu in [false, true] {
@@ -2461,11 +2467,25 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
             let dux = pasta.join("dux");
             // Cada `hc connect` fica com uma destas aberta enquanto vive.
             let vigia = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let mut roteiro = com_vivos(&[vivo("d1")]);
+            let loja = pasta.to_str().unwrap();
+            let mut lider = vivo("d1");
+            lider["template"] = json!("cto");
+            lider["cwd"] = json!(loja);
+            let mut roteiro = com_vivos(&[lider]);
             roteiro["vigia"] = json!(vigia.local_addr().unwrap().port());
+            gravar(
+                pasta.join("estado.json"),
+                r#"{"responder_depois": {"d1": 1}}"#,
+            );
+            gravar(
+                pasta.join("core/templates/cto.md"),
+                "---\ncommand: claude\n---\n",
+            );
             let motor = no_dux(&pasta, roteiro, &["d1"]);
             let rodando = rodando_em(&motor.raiz, "0.7.1");
-            com_motor(&pasta, com_vivos(&[]), motor, async |painel, guarda, _| {
+            let mut herdr = com_vivos(&[]);
+            herdr["run"] = json!({});
+            com_motor(&pasta, herdr, motor, async |painel, guarda, _| {
                 ate("o agente", || enderecos(painel) == ["d1"]).await;
                 let (ligacao, _) = vigia.accept().await.unwrap();
                 painel.ligar_motor(guarda, &|_, _| {}, true).await.unwrap();
@@ -2477,18 +2497,22 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 };
                 assert_eq!(conexoes(), 1, "mexeu na ligação");
 
-                let antes = if caiu {
+                let tirar = || painel.tirar_projeto(guarda, &|_, _| {}, loja, 9);
+                assert!(tirar().is_err());
+                let depois = if caiu {
                     // A última lista diz que ele vive, e nada mais vai desmenti-la.
                     fs::write(dux.join("parado"), "x").unwrap();
                     let erro = || painel.atual().motor["erro"].is_string();
                     ate("a queda", erro).await;
-                    ["d1", "live"]
+                    // Pode voltar: até as fichas dizerem que não há ninguém, ele fica.
+                    assert_eq!(enderecos(painel), ["d1"]);
+                    json!([])
                 } else {
                     // A lista chega antes de o fim estar na ficha.
                     let mut fim = vivo("d1");
                     fim["state"] = json!("finished");
                     painel.chegou(Motor::Dux, vec![terminal(fim)], guarda, &|_, _| {});
-                    ["d1", "finished"]
+                    json!([["d1", "finished"]])
                 };
                 sleep(Duration::from_millis(300)).await;
                 let mut ficha = File::options()
@@ -2513,7 +2537,13 @@ print(open(runs).read() if os.path.exists(runs) else json.dumps(sys.argv[1:]))";
                 sleep(DE_NOVO + Duration::from_secs(1)).await;
                 assert_eq!(conexoes(), vezes, "abriu de novo");
                 let atual = painel.atual().terminais;
-                assert_eq!([&atual[0]["address"], &atual[0]["state"]], antes);
+                let na_lista = atual.as_array().unwrap().iter();
+                let na_lista: Vec<_> = na_lista.map(|t| [&t["address"], &t["state"]]).collect();
+                assert_eq!(json!(na_lista), depois);
+                assert_eq!(guarda.estado().responder_depois.is_empty(), caiu);
+                tirar().unwrap();
+                let novo = abrir_cto(painel, guarda, &pasta).await.unwrap();
+                assert_eq!((&*novo.terminal, novo.ja_aberto), ("novo-0", false));
             })
             .await;
             drop(rodando);
