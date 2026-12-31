@@ -5,6 +5,9 @@ import { nucleoFalso } from "../../tests/nucleo";
 import type { Memoria as Lida } from "../tipos";
 import { Memoria } from "./Memoria";
 
+/** Sempre à vista; o vai e vem do dockview está em `Configuracoes.test.tsx`. */
+const api = { isVisible: true, onDidVisibilityChange: () => ({ dispose() {} }) } as unknown as Parameters<typeof Memoria>[0]["api"];
+
 const INTRO = "O ai-memory guarda o que os agentes fazem. Quem assume uma tarefa sabe onde o outro parou.";
 const PROJETO = "https://github.com/akitaonrails/ai-memory";
 const INSTALAR = "irm https://github.com/akitaonrails/ai-memory/releases/latest/download/install.ps1 | iex", LIGAR = "ai-memory setup";
@@ -16,11 +19,11 @@ beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 async function montar(ler_memoria: unknown) {
   const nucleo = nucleoFalso({ ler_memoria });
-  const tela = await act(async () => render(<Memoria />));
+  const tela = await act(async () => render(<Memoria api={api} />));
   return { ...nucleo, ...tela };
 }
 /** Uma conferida que só responde quando o teste manda. */
@@ -84,6 +87,24 @@ test("cada Copiar copia só o comando dele, e diz ao lado se deu certo", async (
   writeText.mockRejectedValueOnce(new Error("não"));
   await clicar(copiar(1));
   expect([writeText.mock.calls[1], doPasso(1)]).toEqual([[LIGAR], "Não copiou"]);
+});
+
+test("copiar de novo logo depois diz de novo, e por mais um segundo e meio", async () => {
+  vi.useFakeTimers();
+  await montar(SEM);
+  const dito = () => screen.getAllByRole("listitem")[0].querySelector("[role=status]")!.textContent, passar = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await clicar(copiar(0));
+  await passar(1000);
+  let copiou!: () => void;
+  writeText.mockReturnValueOnce(new Promise((r) => { copiou = r; }));
+  await clicar(copiar(0));
+  // O mesmo texto só é anunciado se sair antes.
+  expect(dito()).toBe("");
+  await act(async () => copiou());
+  await passar(1400);
+  expect(dito()).toBe("Copiado");
+  await passar(100);
+  expect(dito()).toBe("");
 });
 
 test("Ver o projeto abre o endereço exato e, se não abrir, mostra o endereço", async () => {

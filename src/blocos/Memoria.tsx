@@ -1,10 +1,12 @@
-/** O ai-memory, que é opcional: se ele responde e, sem ele, por que e como instalar. Conferido ao abrir e com um clique. */
+/** O ai-memory, que é opcional: se ele responde e, sem ele, por que e como instalar. Conferido quando a tela vem à frente e com um clique. */
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useId, useState } from "react";
 import type { Memoria as Lida } from "../tipos";
 import { AvisoDoLink, Botao, useCopia } from "./comum";
 import { useFocoQueFica } from "./EsperandoVoce";
+import { useAVista, useUmaPorVez } from "./Mapa";
 
 const PROJETO = "https://github.com/akitaonrails/ai-memory";
 const PASSOS = [
@@ -41,22 +43,21 @@ function Passo({ nome, de, comando }: typeof PASSOS[number]) {
   );
 }
 
-export function Memoria() {
-  const id = useId();
+export function Memoria({ api }: Pick<IDockviewPanelProps, "api">) {
+  const id = useId(), aVista = useAVista(api);
   /** `vez`: a mesma resposta de novo é outro parágrafo, para o leitor de telas dizer. */
   const [dito, setDito] = useState<{ vez: number; frases: string[]; falta?: boolean }>();
-  const [conferindo, setConferindo] = useState(true);
+  const { preso, umaPorVez } = useUmaPorVez(), conferindo = preso || !dito;
   const [naoAbriu, setNaoAbriu] = useState<string>();
-  async function conferir() {
-    setConferindo(true);
+  const conferir = () => umaPorVez(async () => {
     const novo = await invoke<Lida>("ler_memoria").then(
       (lida) => ({ frases: frases(lida), falta: lida.estado === "sem_programa" }),
       (e) => ({ frases: [`Não deu para conferir. ${e}`] }),
     );
     setDito((antes) => ({ ...novo, vez: (antes?.vez ?? 0) + 1 }));
-    setConferindo(false);
-  }
-  useEffect(() => { void conferir(); }, []);
+  });
+  // O dockview monta também o bloco que está atrás de outro, e não o monta de novo quando ele volta à frente.
+  useEffect(() => { if (aVista) conferir(); }, [aVista]);
   // Os "Copiar" somem quando o ai-memory aparece.
   const foco = useFocoQueFica([...(dito?.falta ? ["passos"] : []), "estado"]);
   const espera = conferindo && <span id={id}>Conferindo…</span>;

@@ -1,5 +1,6 @@
 /** Os ajustes do Dux num lugar só: as seções à esquerda e, à direita, todas numa rolagem só. */
 import { invoke } from "@tauri-apps/api/core";
+import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAbrirLider } from "../estado/useAbrirLider";
 import { useDux, useTodosTimes } from "../estado/useDux";
@@ -165,7 +166,7 @@ export function irParaSecao(secao: Secao) {
 /** Quanto o alto de uma seção pode faltar para chegar ao alto da rolagem: as medidas do navegador têm fração. */
 const FOLGA = 8;
 
-export function Configuracoes() {
+export function Configuracoes({ api }: Pick<IDockviewPanelProps, "api">) {
   const [atual, setAtual] = useState<Secao>("aparencia");
   const raiz = useRef<HTMLDivElement>(null), corpo = useRef<HTMLDivElement>(null);
   const { aoClicar, recusa } = useCliqueCerto(raiz);
@@ -191,7 +192,7 @@ export function Configuracoes() {
           <Organizacoes />
           <Projetos />
           <Parte secao="motor" aoLado="em teste"><Motor /></Parte>
-          <Parte secao="memoria"><Memoria /></Parte>
+          <Parte secao="memoria"><Memoria api={api} /></Parte>
           <Parte secao="atualizacao"><Atualizacao /></Parte>
         </div>
       </div>

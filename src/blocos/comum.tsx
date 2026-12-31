@@ -42,7 +42,12 @@ export function useCopia(texto: string, copiou: string) {
     const relogio = setTimeout(() => setCopia(undefined), 1500);
     return () => clearTimeout(relogio);
   }, [copia]);
-  return { copia, copiar: () => navigator.clipboard.writeText(texto).then(() => setCopia(copiou), () => setCopia("Não copiou")) };
+  const copiar = () => {
+    // Sem sair antes, o mesmo texto não seria dito de novo nem ganharia mais tempo.
+    setCopia(undefined);
+    return navigator.clipboard.writeText(texto).then(() => setCopia(copiou), () => setCopia("Não copiou"));
+  };
+  return { copia, copiar };
 }
 
 /** O que acompanha a rolagem tem a altura do texto e da largura: quem rola precisa saber, em `nome`, quanto ele cobre. */

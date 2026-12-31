@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { tresBlocos } from "../../tests/arranjo";
 import { duasOrganizacoes, entregou, run, soPessoal, terminal } from "../../tests/exemplos";
 import { nucleoFalso, tudoLido } from "../../tests/nucleo";
 import { AparenciaProvider } from "../estado/aparencia";
@@ -46,8 +47,8 @@ const devolver = async ({ pasta }: { pasta: string }) => {
   await emit("dux://projetos", projetos);
   await emit("dux://tirados", tirados);
 };
-interface Inicio { organizacoes?: Organizacoes; pastas?: string[]; fora?: string[]; fechada?: boolean; [comando: string]: unknown }
-async function montar({ organizacoes = duasOrganizacoes(), pastas = [LOJA, PADARIA, JARDIM], fora = [], estado = {}, fechada, ...respostas }: Inicio = {}) {
+interface Inicio { organizacoes?: Organizacoes; pastas?: string[]; fora?: string[]; fechada?: boolean; salvo?: unknown; [comando: string]: unknown }
+async function montar({ organizacoes = duasOrganizacoes(), pastas = [LOJA, PADARIA, JARDIM], fora = [], estado = {}, fechada, salvo = null, ...respostas }: Inicio = {}) {
   orgs = organizacoes;
   projetos = pastas;
   escritos = fora;
@@ -58,12 +59,13 @@ async function montar({ organizacoes = duasOrganizacoes(), pastas = [LOJA, PADAR
     mover_projeto: mover, tirar_projeto: tirar, devolver_projeto: devolver, ...respostas,
   });
   await act(async () => {
-    render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
+    render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={salvo} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>);
   });
   if (!fechada) await abrir();
   return nucleo;
 }
-const abrir = () => clicar(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Configurações" }));
+const doMenu = (nome: string) => clicar(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: nome }));
+const abrir = () => doMenu("Configurações");
 const painel = () => screen.getByRole("tabpanel", { name: "Configurações" });
 const bloco = () => within(painel());
 const secao = (nome: string) => within(bloco().getByRole("region", { name: nome }));
@@ -97,13 +99,41 @@ describe("as seções", () => {
     }
   });
 
-  test("dá para ir direto à memória, que só é conferida com Configurações aberta", async () => {
+  test("com Configurações fechada, a memória não é conferida; aberta, irParaSecao leva o foco ao título dela", async () => {
     const nucleo = await montar({ fechada: true });
     expect(nucleo.de("ler_memoria")).toHaveLength(0);
     await abrir();
     expect(nucleo.de("ler_memoria")).toHaveLength(1);
     act(() => irParaSecao("memoria"));
     expect(document.activeElement).toBe(bloco().getByRole("heading", { name: "Memória dos agentes" }));
+  });
+
+  test("a memória é conferida cada vez que Configurações vem à frente, e uma vez só enquanto não responde", async () => {
+    const salvo = tresBlocos(), respostas: ((lida: unknown) => void)[] = [];
+    const folha = (salvo.grid.root.data as { data: { views?: string[] } }[])[1];
+    folha.data.views = ["times", "configuracoes"];
+    salvo.panels.configuracoes = { id: "configuracoes", contentComponent: "configuracoes", title: "Configurações" };
+    const nucleo = await montar({ fechada: true, salvo, ler_memoria: () => new Promise((r) => { respostas.push(r); }) });
+    const vezes = () => nucleo.de("ler_memoria").length, dito = () => secao("Memória dos agentes").getAllByRole("status").map((s) => s.textContent);
+    const responder = (versao: string) => act(async () => respostas[respostas.length - 1]({ estado: "funcionando", versao, esperando: 0 }));
+    // O dockview já montou o bloco, atrás de Times.
+    expect([screen.queryByRole("tab", { name: /Configurações/ }) !== null, vezes()]).toEqual([true, 0]);
+    await abrir();
+    act(() => irParaSecao("memoria"));
+    expect([vezes(), dito()]).toEqual([1, ["Conferindo…", ""]]);
+    await responder("1.0.0");
+    expect(document.activeElement).toBe(bloco().getByRole("heading", { name: "Memória dos agentes" }));
+    await abrir();
+    expect(vezes()).toBe(1);
+    await doMenu("Times");
+    expect(vezes()).toBe(1);
+    await abrir();
+    expect([vezes(), dito()]).toEqual([2, ["Funcionando, versão 1.0.0.", "Conferindo…"]]);
+    await doMenu("Times");
+    await abrir();
+    expect(vezes()).toBe(2);
+    await responder("2.0.0");
+    expect(dito()).toEqual(["Funcionando, versão 2.0.0.", ""]);
   });
 
   test("rolando, a que está à vista fica marcada", async () => {
