@@ -117,6 +117,7 @@ Normal, mouse em cima (`--sobre`; no principal, `--tinta-2`), foco (anel de 2 px
 - As frentes, uma por linha: ícone, nome e uma frase do que faz, a marcada em `--destaque-leve`. "Nome da frente" só em Outra.
 - Cada projeto: quadrado, nome, situação e o botão à direita, que diz o que vai acontecer. "Abrindo…" e a falha ficam na linha do projeto. O motivo de os botões estarem presos aparece uma vez, na linha do título "Projeto".
 - "não achei a pasta" e "não consegui ler o time" ficam sem botão, com o que fazer.
+- **A recomendação do ai-memory**, só para quem não o tem e ainda não respondeu: depois dos projetos e de uma linha fina, uma frase em `--t-detalhe` e `--tinta-2`, com "Conhecer" e "Agora não" quietos no fim dela, ou embaixo, numa caixa estreita. Sem ícone, cor, caixa nem animação. Se ela chega com a caixa já aberta, a caixa cresce só para baixo e nenhum botão sai do lugar. Os dois botões, e abrir um líder com ela à vista, são a resposta: ela não volta. Fechar a caixa não é.
 - Fechada antes da hora, o resultado aparece na barra de baixo: "CTO de horta aberto", com "Abrir terminal", ou por que não abriu. Nunca toma o foco.
 
 ## Central e Esperando você

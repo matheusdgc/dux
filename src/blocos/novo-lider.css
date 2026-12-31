@@ -5,7 +5,9 @@
   border-radius: var(--canto);
   box-sizing: border-box;
   color: var(--tinta);
-  max-height: calc(100% - 2 * var(--e2));
+  /* `--alto`: onde ela estava quando a recomendação chegou. Sem ele, no meio. */
+  margin-top: var(--alto, auto);
+  max-height: calc(100% - var(--alto, var(--e2)) - var(--e2));
   max-width: none;
   overflow: hidden;
   padding: var(--e2) 0 0;
@@ -38,7 +40,10 @@
   height: auto;
   min-height: 0;
   overscroll-behavior: contain;
+  /* Com a folga da barra de rolagem sempre ali, os botões não andam quando ela aparece. */
+  padding-inline-end: var(--e2);
   position: relative;
+  scrollbar-gutter: stable;
 }
 
 .novo-lider > .bloco:focus-visible {
@@ -134,4 +139,24 @@
 /* Os botões ficam no fim da linha. */
 .novo-lider li > button:nth-child(1 of button) {
   margin-inline-start: auto;
+}
+
+/* A recomendação do ai-memory: a frase e os botões quietos no fim dela, ou embaixo, numa caixa estreita. */
+.recomendacao {
+  align-items: center;
+  border-top: var(--traco) solid var(--linha);
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--e1) / 2) var(--e2);
+  padding-top: var(--e2);
+}
+
+.recomendacao > p {
+  flex: 1 1 calc(16rem * var(--tamanho));
+  text-wrap: pretty;
+}
+
+/* Sem fundo, o que se vê é o texto dos botões: ele alinha com a frase e com os botões de cima. */
+.recomendacao > .botoes {
+  margin-inline: calc(-1 * var(--e1));
 }

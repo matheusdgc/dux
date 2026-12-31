@@ -91,6 +91,19 @@ test("diz quando não deu para salvar, e some quando volta a dar", async () => {
   await waitFor(() => expect(screen.queryByText("Não deu para salvar.")).toBeNull());
 });
 
+test("quem já respondeu à recomendação do ai-memory não é perguntado de novo", async () => {
+  const chamados: string[] = [];
+  mockIPC((comando) => {
+    chamados.push(comando);
+    if (comando === "estado_inicial") return { ...vazio, memoria_respondida: true };
+    return aoAbrir(comando) ? {} : comando === "equipes" ? [] : false;
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Novo líder: Times" }));
+  expect(await screen.findByRole("dialog", { name: "Novo líder" })).toBeTruthy();
+  expect(chamados).not.toContain("tem_memoria");
+});
+
 test("um aviso direto na janela tem o espaço de um bloco", () => {
   expect(readFileSync("src/estilo.css", "utf8")).toMatch(/main > \[role="alert"\]:not\(:empty\) \{\s*padding: var\(--e2\) var\(--e3\) 0;/);
 });

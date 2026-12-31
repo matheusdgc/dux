@@ -187,6 +187,10 @@ export interface Dux extends Dados, AcoesDosPedidos {
   /** Os cartões que a pessoa abriu (`true`) ou fechou na Central, por `chave`. Vale enquanto o Dux está aberto. */
   abertos: Record<string, boolean>;
   abrirCartao(chave: string, aberto: boolean): void;
+  /** A pessoa já respondeu à recomendação do ai-memory: ela não volta. */
+  memoriaRespondida: boolean;
+  /** Só a partir de um clique. Se não deu para salvar, vale enquanto o Dux está aberto. */
+  responderMemoria(): void;
 }
 
 const NADA: Dados = {
@@ -387,11 +391,12 @@ const idDoLider = (t: Terminal) => `${t.address}|${t.created_ms}`;
 
 const Contexto = createContext<Dux | null>(null);
 
-/** `responderDepois`, `ultimaVisita` e `emAndamento`: o que o `estado_inicial` trouxe. */
-export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emAndamento: salvas = [], children }: {
+/** `responderDepois`, `ultimaVisita`, `emAndamento` e `memoriaRespondida`: o que o `estado_inicial` trouxe. */
+export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emAndamento: salvas = [], memoriaRespondida: respondida = false, children }: {
   responderDepois: Record<string, number>;
   ultimaVisita?: number | null;
   emAndamento?: string[];
+  memoriaRespondida?: boolean;
   children: ReactNode;
 }) {
   const [dados, setDados] = useState(NADA);
@@ -403,6 +408,7 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const [escolhida, escolher] = useState<string | null>(null);
   const [lidas, setLidas] = useState<Record<string, number>>({});
+  const [memoriaRespondida, setMemoriaRespondida] = useState(respondida);
   const [naoAdiou, setNaoAdiou] = useState<string>();
   const [naoTrocou, setNaoTrocou] = useState<string>();
   const [ultimaEscolha, setUltimaEscolha] = useState<UltimaEscolha | null>(null);
@@ -480,6 +486,10 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
   const mudarPausa = useCallback<Dux["mudarPausa"]>((...mudanca) => nucleo.current!.mudarPausa(...mudanca), []);
   const ligarMotor = useCallback<Dux["ligarMotor"]>((ligado) => nucleo.current!.ligarMotor(ligado), []);
   const abrirCartao = useCallback((chave: string, aberto: boolean) => setAbertos((a) => ({ ...a, [chave]: aberto })), []);
+  const responderMemoria = useCallback(() => {
+    setMemoriaRespondida(true);
+    invoke("responder_memoria").catch(() => {});
+  }, []);
 
   const comAgente = useRef(new Set<string>());
   const dux = useMemo<Dux>(() => {
@@ -571,10 +581,12 @@ export function DuxProvider({ responderDepois: inicial, ultimaVisita = null, emA
       escolher,
       abertos,
       abrirCartao,
+      memoriaRespondida,
+      responderMemoria,
       mudarPausa,
       ...acoesDosPedidos,
     };
-  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, lembrarEscolha, repeticao, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, mudarPausa, ligarMotor, escolherOrganizacao, naoTrocou]);
+  }, [dados, agora, depois, responderDepois, trazerDeVolta, naoAdiou, respostas, escrever, ultimaEscolha, lembrarEscolha, repeticao, voltas, retomarLider, visto, abertura, lidas, ler, escolhida, abertos, abrirCartao, memoriaRespondida, responderMemoria, mudarPausa, ligarMotor, escolherOrganizacao, naoTrocou]);
 
   // Um motivo de antes não vale para um líder que voltou, ou que está voltando, e parou de novo. Um que esta tela ainda não mostrou fica.
   useEffect(() => {

@@ -26,12 +26,12 @@ const cto = terminal({ address: "t1", name: "cto-loja", template: "cto", status:
 const PARADA = { rodando: false, ate_ms: 0, erro: null, nucleo_ms: null };
 const aberto = (l: Partial<LiderAberto> = {}): LiderAberto => ({ terminal: "t9", nome: "cto-jardim", created_ms: AGORA, ja_aberto: false, ...l });
 
-interface Inicio { terminais?: Terminal[]; equipes?: Equipe[] | (() => Promise<Equipe[]>); estado?: object; [comando: string]: unknown }
-async function montar({ terminais = [cto], equipes = [equipe(LOJA, DEV), equipe(JARDIM, DEV), equipe(HORTA)], estado = {}, ...respostas }: Inicio = {}) {
+interface Inicio { respondida?: boolean; terminais?: Terminal[]; equipes?: Equipe[] | (() => Promise<Equipe[]>); estado?: object; [comando: string]: unknown }
+async function montar({ respondida, terminais = [cto], equipes = [equipe(LOJA, DEV), equipe(JARDIM, DEV), equipe(HORTA)], estado = {}, ...respostas }: Inicio = {}) {
   const nucleo = nucleoFalso({
     estado_atual: { ...tudoLido, terminais, projetos: Array.isArray(equipes) ? equipes.map((e) => e.pasta) : [], volta: PARADA, ...estado }, equipes, abrir_lider: aberto(), ler_tela: "", ...respostas,
   });
-  await act(async () => { render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
+  await act(async () => { render(<AparenciaProvider salva={INICIAL}><DuxProvider responderDepois={{}} memoriaRespondida={respondida}><Arranjo salvo={null} aoMudar={vi.fn()} /></DuxProvider></AparenciaProvider>); });
   return nucleo;
 }
 const MAIS = "Novo líder: Times";
@@ -628,5 +628,115 @@ describe("com os líderes novos no motor do Dux", () => {
     await montar({ terminais: [terminal({ ...cto, address: "d1", status: null })], estado: { motor: MOTOR } });
     await abrirCaixa();
     expect(linhas()[0]).toBe("loja: CTO não avisa o estado [Abrir terminal]");
+  });
+});
+
+describe("recomenda o ai-memory uma vez", () => {
+  const FRASE = "Seus agentes podem lembrar do que já fizeram, com o ai-memory. É opcional.";
+  const SEM = { tem_memoria: false }, CONHECER = "Conhecer: ai-memory", AGORA_NAO = "Agora não: ai-memory";
+  const aLinha = () => caixa().queryByText(FRASE);
+  const respondeu = ({ de }: { de(c: string): unknown[] }) => de("responder_memoria").length;
+
+  test("só a quem não o tem, no fim da caixa, com os dois botões quietos", async () => {
+    await montar(SEM);
+    await abrirCaixa();
+    expect(aLinha()!.compareDocumentPosition(caixa().getByRole("list")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect([CONHECER, AGORA_NAO].map((b) => botao(b).dataset.quieto)).toEqual(["true", "true"]);
+  });
+
+  test.each<[string, unknown]>([["quem já o tem", true], ["o núcleo que ainda não respondeu", () => new Promise(() => {})], ["um erro", () => { throw "não deu"; }]])("não com %s", async (_, tem_memoria) => {
+    const { de } = await montar({ tem_memoria });
+    await abrirCaixa();
+    expect([de("tem_memoria").length, aLinha()]).toEqual([1, null]);
+  });
+
+  test("já respondida, nem procura", async () => {
+    const { de } = await montar({ ...SEM, respondida: true });
+    await abrirCaixa();
+    expect([de("tem_memoria").length, aLinha()]).toEqual([0, null]);
+  });
+
+  test("Conhecer responde, fecha a caixa e leva à seção, sem perder a tarefa", async () => {
+    // O jsdom não rola nada.
+    Element.prototype.scrollIntoView ??= () => {};
+    const nucleo = await montar({ ...SEM, ler_memoria: { estado: "sem_programa" } });
+    await abrirCaixa();
+    await escrever(TAREFA, "Fazer o site");
+    await clicar(CONHECER);
+    fechada();
+    expect(respondeu(nucleo)).toBe(1);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Memória dos agentes" }));
+    await abrirCaixa();
+    expect([campo(TAREFA).value, aLinha(), nucleo.de("tem_memoria").length]).toEqual(["Fazer o site", null, 1]);
+  });
+
+  test("Agora não responde e tira a linha, com o foco no título; e ela não volta, nem se não deu para gravar", async () => {
+    const nucleo = await montar({ ...SEM, responder_memoria: () => { throw "O disco está cheio."; } });
+    await abrirCaixa();
+    botao(AGORA_NAO).focus();
+    await clicar(AGORA_NAO);
+    expect([respondeu(nucleo), aLinha(), document.activeElement]).toEqual([1, null, caixa().getByRole("heading", { name: "Novo líder" })]);
+    await clicar("Fechar: Novo líder");
+    await abrirCaixa();
+    expect([aLinha(), nucleo.de("tem_memoria").length]).toEqual([null, 1]);
+  });
+
+  test("fechar a caixa não é resposta: na próxima, ela está lá", async () => {
+    const nucleo = await montar(SEM);
+    await abrirCaixa();
+    await clicar("Fechar: Novo líder");
+    await abrirCaixa();
+    expect([respondeu(nucleo), !!aLinha()]).toEqual([0, true]);
+  });
+
+  test("abrir um líder com ela à vista é resposta; um que não abriu, não", async () => {
+    const nucleo = await montar({ ...SEM, abrir_lider: () => { throw "O disco desta pasta não respondeu."; } });
+    await abrirCaixa();
+    await clicar("Abrir CTO: jardim");
+    expect([respondeu(nucleo), !!aLinha()]).toEqual([0, true]);
+    nucleo.respostas.abrir_lider = aberto();
+    await clicar("Abrir CTO: jardim");
+    fechada();
+    expect(respondeu(nucleo)).toBe(1);
+    await abrirCaixa();
+    expect(aLinha()).toBeNull();
+  });
+
+  test("sem ela à vista, abrir um líder não responde por ninguém: ou não há linha, ou ninguém rolou até ela", async () => {
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    try {
+      const nucleo = await montar({ tem_memoria: true });
+      await abrirCaixa();
+      await clicar("Abrir CTO: jardim");
+      nucleo.respostas.tem_memoria = false;
+      await abrirCaixa();
+      expect(aLinha()).toBeTruthy();
+      await clicar("Abrir CTO: horta");
+      fechada();
+      expect(respondeu(nucleo)).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a que chega com a caixa já aberta não tira o foco, e a caixa só cresce para baixo", async () => {
+    const { responder, dar } = adiada<boolean>();
+    await montar({ tem_memoria: responder });
+    await abrirCaixa();
+    const dialogo = screen.getByRole<HTMLDialogElement>("dialog"), antes = linhas();
+    dialogo.getBoundingClientRect = () => ({ top: window.innerHeight / 4 }) as DOMRect;
+    campo(TAREFA).focus();
+    await dar(false);
+    expect(aLinha()).toBeTruthy();
+    expect([document.activeElement, linhas(), dialogo.style.getPropertyValue("--alto")]).toEqual([campo(TAREFA), antes, "25vh"]);
+  });
+
+  test("uma resposta que chega com a caixa já fechada não faz nada", async () => {
+    const { responder, dar } = adiada<boolean>();
+    await montar({ tem_memoria: responder });
+    await abrirCaixa();
+    await clicar("Fechar: Novo líder");
+    await dar(false);
+    fechada();
   });
 });

@@ -40,7 +40,7 @@ function App() {
       {estado && (
         <Amparo falhou={(e, tentar) => <Aviso titulo="A tela do Dux falhou." erro={e} tentar={tentar} />}>
           <AparenciaProvider salva={estado.aparencia}>
-            <DuxProvider responderDepois={estado.responder_depois} ultimaVisita={estado.ultima_visita} emAndamento={estado.em_andamento}>
+            <DuxProvider responderDepois={estado.responder_depois} ultimaVisita={estado.ultima_visita} emAndamento={estado.em_andamento} memoriaRespondida={estado.memoria_respondida}>
               <Arranjo salvo={estado.arranjo} aoMudar={salvar} />
             </DuxProvider>
           </AparenciaProvider>

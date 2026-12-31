@@ -86,8 +86,8 @@ const FRENTE = "nova-frente";
 const OUTRA = "outra-pasta";
 
 export function NovoLider({ aoFechar }: { aoFechar(): void }) {
-  const { terminais, tirados, ctx, pastas, orgs, motor } = useDux();
-  const { abrirBloco } = useArranjo();
+  const { terminais, tirados, ctx, pastas, orgs, motor, memoriaRespondida, responderMemoria } = useDux();
+  const { abrirBloco, abrirConfiguracoes } = useArranjo();
   const { equipes, lendo, naoLeu, reler, abrindo, motivo } = useAbrirLider();
   const id = useId();
   const caixa = useRef<HTMLDialogElement>(null);
@@ -110,6 +110,25 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
     return () => aberta.close();
   }, []);
   useEffect(reler, [reler]);
+
+  const [semMemoria, setSemMemoria] = useState(false);
+  const recomenda = semMemoria && !memoriaRespondida, recomendacao = useRef<HTMLDivElement>(null), viu = useRef(false);
+  useEffect(() => {
+    if (memoriaRespondida) return;
+    invoke<boolean>("tem_memoria").then((tem) => {
+      if (tem !== false || !caixa.current) return;
+      // A caixa fica no meio da janela: sem prender o alto, a linha que chega moveria todos os botões. Em `vh`, para ela ainda caber se a janela diminuir.
+      caixa.current.style.setProperty("--alto", `${(caixa.current.getBoundingClientRect().top / window.innerHeight) * 100}vh`);
+      setSemMemoria(true);
+    }, () => {});
+  }, [memoriaRespondida]);
+  // Com muitos projetos, ela nasce abaixo do que se vê: quem não rolou até ela não a respondeu.
+  useEffect(() => {
+    if (!recomenda) return;
+    const vigia = new IntersectionObserver((vistos) => { if (vistos.some((v) => v.isIntersecting)) viu.current = true; }, { threshold: 0.5 });
+    vigia.observe(recomendacao.current!);
+    return () => vigia.disconnect();
+  }, [recomenda]);
 
   const varias = orgs.lista.length > 1, organizacao = varias ? orgs.na_tela ?? dela ?? null : null;
   const semOrg = varias && !organizacao;
@@ -166,7 +185,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
     // Um `close` atrasado de outra vez em que ela esteve aberta não conta.
     <dialog ref={caixa} className="novo-lider" aria-labelledby={`${id}-titulo`} onClose={(e) => e.currentTarget.open || aoFechar()}>
       <div className="cabecalho">
-        <h2 id={`${id}-titulo`}>Novo líder</h2>
+        <h2 id={`${id}-titulo`} tabIndex={-1}>Novo líder</h2>
         <Botao nome="Fechar" de="Novo líder" quieto aoClicar={() => caixa.current!.close()} />
       </div>
       <div className="bloco" {...foco} onClickCapture={aoClicar}>
@@ -210,7 +229,7 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
                   <TrazerLider lider={alvo.open} de={nome} />
                   <Botao nome="Abrir terminal" de={nome} quieto aoClicar={() => { caixa.current!.close(); abrirBloco("terminal", alvoDe(alvo.open!)); }} />
                 </>
-              ) : abre && <AbrirLider alvo={alvo} de={nome} tarefa={texto} motivoEm={`${id}-motivo`} aoAbrir={() => { anotar(TAREFA, { texto: "" }); if (tipo === "lider") anotar(FRENTE, { texto: "" }); }} />}
+              ) : abre && <AbrirLider alvo={alvo} de={nome} tarefa={texto} motivoEm={`${id}-motivo`} aoAbrir={() => { anotar(TAREFA, { texto: "" }); if (tipo === "lider") anotar(FRENTE, { texto: "" }); if (viu.current) responderMemoria(); }} />}
               <Andamento alvo={alvo} projeto={chave} />
             </li>
           ))}
@@ -231,6 +250,15 @@ export function NovoLider({ aoFechar }: { aoFechar(): void }) {
             {naoEscolheu && <p role="alert" className="menor nao-voltou">{naoEscolheu}</p>}
           </li>
         </ul>
+        {recomenda && (
+          <div className="recomendacao" ref={recomendacao}>
+            <p id={`${id}-memoria`} className="menor">Seus agentes podem lembrar do que já fizeram, com o ai-memory. É opcional.</p>
+            <div className="botoes">
+              <Botao nome="Conhecer" de="ai-memory" quieto porque={`${id}-memoria`} aoClicar={() => { responderMemoria(); caixa.current!.close(); abrirConfiguracoes("memoria"); }} />
+              <Botao nome="Agora não" de="ai-memory" quieto aoClicar={() => { caixa.current!.querySelector("h2")!.focus(); responderMemoria(); }} />
+            </div>
+          </div>
+        )}
       </div>
       <Recusa recusa={recusa} />
     </dialog>

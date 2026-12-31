@@ -42,6 +42,8 @@ export interface EstadoDux {
   /** Como a pasta de cada um dos `tirados` estava escrita em `projetos`. Só o Rust usa. */
   tirados_escritos: Record<string, string>;
   responder_depois: Record<string, number>;
+  /** A pessoa já respondeu à recomendação do ai-memory. */
+  memoria_respondida: boolean;
   /** O que veio do arquivo, ainda por conferir: ver `normalizar`. */
   aparencia?: unknown;
 }
