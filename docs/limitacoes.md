@@ -145,6 +145,7 @@ Isto só vale com a opção **Abrir líderes novos no motor do Dux** ligada, em 
 - Num conjunto de várias perguntas, o painel continua mostrando a primeira. Depois de respondê-la, continue no terminal.
 - Uma pergunta com opções do Antigravity pode aparecer sem os botões. Responda no terminal.
 - Permissões, logins e avisos de confiança se respondem no terminal, de propósito.
+- Ao mudar o tamanho de um terminal, o fim de uma linha longa, cortada pelo alto da tela, pode aparecer duas vezes. Com um programa de tela cheia aberto, algumas linhas de antes dele também. Nada some, e fechar e abrir o bloco tira a repetição.
 - No terminal, Ctrl+clique só abre os links que o programa marca como link. Um endereço escrito como texto comum não abre.
 - O Dux liga o Herdr core parado sozinho uma vez só, ao abrir. Depois disso, só o "Tentar de novo" liga.
 - Abrir o Dux de novo enquanto ele ainda está fechando pode não abrir nada. Abra outra vez.

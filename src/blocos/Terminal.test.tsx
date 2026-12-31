@@ -554,6 +554,127 @@ describe("o tamanho do texto", () => {
   });
 });
 
+describe("o Windows redesenha a tela ao mudar o tamanho", () => {
+  /** A tela do Windows: só o que cabe nela, sem histórico. Reproduz os bytes gravados do ConPTY de verdade. */
+  function windows(cols: number, rows: number, abaixo: string[] = []) {
+    let fileiras: { texto: string; segue: boolean }[] = [];
+    const quebrar = (textos: string[]) => textos.flatMap((t) =>
+      (t.match(new RegExp(`.{1,${cols}}`, "g")) ?? [""]).map((texto, i, todas) => ({ texto, segue: i < todas.length - 1 })));
+    const cortar = () => { fileiras = fileiras.slice(-rows); };
+    const cursor = () => `\x1b[${fileiras.length - abaixo.length};1H\x1b[?25h`;
+    return {
+      escrever(textos: string[]) {
+        fileiras = quebrar([...textos, "", ...abaixo]);
+        cortar();
+        return [...textos, "", ...abaixo].join("\r\n") + cursor();
+      },
+      mudar(c: number, r: number) {
+        const inteiras: string[] = [];
+        let emenda = false;
+        for (const { texto, segue } of fileiras) {
+          if (emenda) inteiras[inteiras.length - 1] += texto;
+          else inteiras.push(texto);
+          emenda = segue;
+        }
+        [cols, rows] = [c, r];
+        fileiras = quebrar(inteiras);
+        cortar();
+        const tela = [...fileiras, ...Array(rows - fileiras.length).fill({ texto: "", segue: false })];
+        return "\x1b[?25l\x1b[H" + tela.map(({ texto, segue }, i) => texto + (segue ? "" : "\x1b[K" + (i < rows - 1 ? "\r\n" : ""))).join("") + cursor();
+      },
+    };
+  }
+  /** Do começo do histórico ao fim da tela, com as linhas quebradas emendadas. */
+  const tudo = () => {
+    const { active } = xterm().buffer, linhas: string[] = [];
+    for (let y = 0; y < active.length; y++) {
+      const texto = active.getLine(y)!.translateToString(true);
+      if (active.getLine(y)!.isWrapped) linhas[linhas.length - 1] += texto;
+      else linhas.push(texto);
+    }
+    while (linhas[linhas.length - 1] === "") linhas.pop();
+    return linhas;
+  };
+  const curtas = (n: number) => Array.from({ length: n }, (_, i) => `linha ${i}`);
+  /** Cada uma toma duas fileiras em menos de 90 colunas, e nenhuma fica cortada no alto da tela. */
+  const longas = (n: number) => curtas(n).map((l) => `${l} `.padEnd(90, "x"));
+  const RODAPE = ["entrada", "rodape 1", "rodape 2"];
+
+  type Caso = [nome: string, linhas: string[], abaixo: string[], tamanhos: [number, number][]];
+  const casos: Caso[] = [
+    ["cresce", curtas(200), [], [[100, 42]]],
+    ["diminui e cresce", curtas(200), [], [[100, 20], [100, 42], [100, 55]]],
+    ["muda a largura e cresce", curtas(200), [], [[70, 31], [70, 42], [100, 42], [100, 50]]],
+    ["muda a largura das linhas longas e cresce", longas(200), [], [[70, 31], [70, 43], [100, 43], [100, 50]]],
+    ["muda as duas de uma vez, com linhas longas", longas(200), [], [[60, 45], [110, 25], [80, 49]]],
+    ["pouco cheio, cresce", curtas(8), [], [[100, 42]]],
+    ["pouco cheio, diminui e cresce", curtas(20), [], [[100, 12], [100, 42], [70, 50]]],
+    ["com texto abaixo do cursor, diminui e cresce", curtas(200), RODAPE, [[100, 20], [100, 42]]],
+  ];
+
+  test.each(casos)("em uso, %s: cada linha uma vez, na ordem", async (_, linhas, abaixo, tamanhos) => {
+    medida.rows = 31;
+    const { mandar, ativarTudo } = await montar();
+    const conpty = windows(100, 31, abaixo);
+    await ativarTudo(conpty.escrever(linhas));
+    for (const [cols, rows] of tamanhos) {
+      Object.assign(medida, { cols, rows });
+      observados.forEach((mudou) => mudou());
+      await passar(200);
+      expect([xterm().cols, xterm().rows]).toEqual([cols, rows]);
+      await mandar(conpty.mudar(cols, rows));
+      expect(tudo()).toEqual([...linhas, ...(abaixo.length ? ["", ...abaixo] : [])]);
+    }
+  });
+
+  test.each(casos)("só vendo, %s: cada linha uma vez, na ordem", async (_, linhas, abaixo, tamanhos) => {
+    const { mandar } = await montar();
+    const conpty = windows(100, 31, abaixo);
+    await mandar({ tipo: "tamanho", cols: 100, rows: 31 }, conpty.escrever(linhas));
+    for (const [cols, rows] of tamanhos) {
+      await mandar({ tipo: "tamanho", cols, rows }, conpty.mudar(cols, rows));
+      expect(tudo()).toEqual([...linhas, ...(abaixo.length ? ["", ...abaixo] : [])]);
+    }
+  });
+
+  test("só vendo pelo Herdr, que antes manda a tela dele, com linhas do histórico: nada some nem se repete", async () => {
+    const { mandar } = await montar();
+    const conpty = windows(100, 31), linhas = curtas(200);
+    await mandar({ tipo: "tamanho", cols: 100, rows: 31 }, conpty.escrever(linhas));
+    const doHerdr = "\x1b[!p\x1b[H\x1b[2J" + [...linhas, ""].slice(-42).join("\r\n");
+    await mandar({ tipo: "tamanho", cols: 100, rows: 42 }, doHerdr, conpty.mudar(100, 42));
+    expect(tudo()).toEqual(linhas);
+  });
+
+  test("quem rolou para cima continua onde estava", async () => {
+    const { mandar, ativarTudo } = await montar();
+    const conpty = windows(100, 30);
+    await ativarTudo(conpty.escrever(curtas(200)));
+    // O jsdom não mede as letras, e a rolagem pela barra não anda.
+    (xterm() as unknown as { _core: { _bufferService: { scrollLines(n: number): void } } })._core._bufferService.scrollLines(50 - xterm().buffer.active.viewportY);
+    medida.rows = 42;
+    observados.forEach((mudou) => mudou());
+    await passar(200);
+    await mandar(conpty.mudar(100, 42));
+    expect(linha(xterm().buffer.active.viewportY)).toBe("linha 50");
+  });
+
+  test("com o histórico cheio, crescer não perde nada do que ainda estava nele", async () => {
+    const { mandar, ativarTudo } = await montar();
+    const conpty = windows(100, 30), linhas = curtas(6_000);
+    await ativarTudo(conpty.escrever(linhas));
+    for (const [cols, rows] of [[100, 20], [70, 42]]) {
+      Object.assign(medida, { cols, rows });
+      observados.forEach((mudou) => mudou());
+      await passar(200);
+      await mandar(conpty.mudar(cols, rows));
+    }
+    const restou = tudo();
+    expect(restou.length).toBeGreaterThan(5_000);
+    expect(restou).toEqual(linhas.slice(-restou.length));
+  });
+});
+
 describe("outra janela muda o tamanho", () => {
   /** Em uso, com a lista já no tamanho que este bloco mandou. */
   async function emUso(paint?: string) {

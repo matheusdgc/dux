@@ -42,12 +42,23 @@ const SO_ATIVAM = [ENTER, "\x1b\r", " "];
 const MODOS_MOUSE = [9, 1000, 1002, 1003, 1005, 1006, 1015, 1016];
 const MODO_FOCO = 1004;
 
+/** O histórico e a tela, que começa na linha `ybase`. */
+interface Tela {
+  ybase: number;
+  ydisp: number;
+  y: number;
+  lines: { length: number; maxLength: number; push(linha: unknown): void; pop(): void };
+  getNullCell(): unknown;
+  getBlankLine(cor: unknown): unknown;
+}
+
 /** O que o xterm não expõe. Se mudar numa versão nova, nada é digitado; por isso a versão é fixa. */
 interface Interno {
   _core: {
     coreService: { onUserInput(ouvir: () => void): void };
     coreMouseService: { activeProtocol: string };
     _inputHandler: { setModePrivate(params: { length: number; params: number[] }): boolean };
+    buffers: { normal: Tela };
   };
 }
 
@@ -90,6 +101,8 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
   const term = new Xterm({
     scrollback: 5_000,
     altClickMovesCursor: false,
+    // Ao crescer, o xterm não puxa linhas do histórico: o Windows redesenharia por cima delas. Sem `buildNumber`, só isso muda.
+    windowsPty: { backend: "conpty" },
     fontSize,
     // O xterm não lê o CSS: são o `--fundo`, a `--tinta`, a `--borda` e a `--letra-codigo` do escuro, nos dois temas.
     theme: { background: "#08090c", foreground: "#f1f1f3", cursor: "#f1f1f3", cursorAccent: "#08090c", selectionBackground: "#666972" },
@@ -141,10 +154,40 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
     return m && m.cols && m.rows ? { cols: m.cols, rows: m.rows } : undefined;
   }
 
+  /**
+   * O Windows redesenha a tela inteira depois de mudar o tamanho, e a dele começa na mesma linha de antes, ou mais abaixo
+   * se o texto não couber. A do xterm tem de começar na mesma: acima dela, o desenho cobriria o histórico; abaixo, repetiria
+   * linhas.
+   */
+  function redimensionar(cols: number, rows: number) {
+    const { active } = term.buffer, tela = interno.buffers.normal;
+    if (active.type !== "normal") return term.resize(cols, rows);
+    const cursor = () => active.baseY + active.cursorY;
+    const ultima = () => {
+      let y = active.length - 1;
+      while (y > cursor() && !active.getLine(y)!.translateToString(true)) y--;
+      return y;
+    };
+    let topo = active.baseY;
+    // shortcut: a linha cortada pelo alto da tela fica inteira no histórico, e o Windows repete na tela o fim dela.
+    if (cols !== term.cols) while (topo < active.length - 1 && active.getLine(topo)!.isWrapped) topo++;
+    const marca = term.registerMarker(topo - cursor()), abaixo = ultima() - cursor();
+    term.resize(cols, rows);
+    const fim = Math.max(ultima(), cursor() + abaixo);
+    const certo = Math.min(Math.max(marca.line, fim + 1 - rows), tela.lines.maxLength - rows);
+    marca.dispose();
+    const noFim = tela.ydisp === tela.ybase;
+    tela.y = Math.min(Math.max(cursor() - certo, 0), rows - 1);
+    tela.ybase = certo;
+    tela.ydisp = noFim ? certo : Math.min(tela.ydisp, certo);
+    while (tela.lines.length < certo + rows) tela.lines.push(tela.getBlankLine(tela.getNullCell()));
+    while (tela.lines.length > certo + rows) tela.lines.pop();
+  }
+
   /** Em uso. O xterm solta a seleção quando muda o número de linhas, e o Ctrl+C de quem ia copiar interromperia o agente. */
   function mudarTamanho({ cols, rows }: Tamanho) {
     const antes = term.getSelectionPosition();
-    term.resize(cols, rows);
+    redimensionar(cols, rows);
     if (!antes || term.hasSelection()) return;
     const { start, end } = antes;
     term.select(start.x, start.y, (end.y - start.y) * cols + end.x - start.x);
@@ -224,7 +267,7 @@ export function ligarTerminal(area: HTMLElement, { address, created_ms }: Termin
       else {
         const { cols, rows } = mensagem;
         doCore = true;
-        depois(() => term.resize(cols, rows));
+        depois(() => redimensionar(cols, rows));
       }
     };
     sessao = invoke<number>("abrir_terminal", { terminal: address, criadoMs: created_ms, ...daLista, observar: true, saida });
