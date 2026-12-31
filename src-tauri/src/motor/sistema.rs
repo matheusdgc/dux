@@ -840,12 +840,17 @@ pub mod falso {
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// `solto` não tem terminal, e `parado` não começa. O resto do nome é o modo dele.
+    /// `solto` não tem terminal, `proprio` tem um só dele, sem janela, e `parado` não começa. O resto do nome é o modo
+    /// dele.
     pub fn abrir_filho(programa: &Path, nome: &str) -> io::Result<u32> {
         let mut c = Command::new(programa);
         let mut marcas = 0;
-        if nome.starts_with("solto") {
-            marcas |= DETACHED_PROCESS;
+        if nome.starts_with("solto") || nome == "proprio" {
+            marcas |= if nome == "proprio" {
+                CREATE_NO_WINDOW
+            } else {
+                DETACHED_PROCESS
+            };
             c.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());

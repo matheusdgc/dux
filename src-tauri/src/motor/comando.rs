@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use serde_json::{Value, json};
@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::abrir::{Opcoes, abrir, daqui};
 use super::ficha::{self, Estado, Ficha};
 use super::guardado::Guardado;
+use super::ponte::como_acabou;
 use super::quadro::{Decodificador, Quadro, Tipo, codificar};
 use super::sistema::{self, Canal};
 use super::{segurador, tela};
@@ -460,11 +461,23 @@ fn listar(todos: bool) -> Value {
 
 /// Prazo vencido não é erro: o agente segue trabalhando. Quem terminou devolve o código do programa.
 fn esperar(f: &Ficha, prazo: u64, depois: Option<u64>) -> Result<(Value, i32), Recusa> {
-    let prazo_ms = prazo.saturating_mul(1000);
-    let pedido = json!({"op": "esperar", "prazo_ms": prazo_ms, "depois_do_turno": depois});
-    let v = match pedir(&f.address, &pedido) {
-        Err(e) if acabou(&e) => json!(achar(&f.address)?),
-        r => r.map_err(interno)?,
+    let comeco = Instant::now();
+    let v = loop {
+        let passou = comeco.elapsed().as_millis() as u64;
+        let falta = prazo.saturating_mul(1000).saturating_sub(passou);
+        let pedido = json!({"op": "esperar", "prazo_ms": falta, "depois_do_turno": depois});
+        match pedir(&f.address, &pedido) {
+            // Um canal que fecha não diz que o turno acabou. Ou o terminal caiu, ou se espera de novo.
+            Err(e) if acabou(&e) => {
+                let fim = como_acabou(&f.address).is_some();
+                if fim || falta == 0 {
+                    let mut v = json!(achar(&f.address)?);
+                    v["esgotou"] = json!(!fim);
+                    break v;
+                }
+            }
+            r => break r.map_err(interno)?,
+        }
     };
     let (motivo, codigo) = if v["state"] == "finished" || v["state"] == "lost" {
         (

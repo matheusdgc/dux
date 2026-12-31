@@ -1,11 +1,12 @@
 //! O `hc` do motor, chamado como os scripts do time o chamam, de fora e de dentro dos terminais.
 #![cfg(windows)]
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 mod motor;
 
 use motor::ficha::{Estado, Ficha};
+use motor::quadro::{Decodificador, Quadro, Tipo, codificar};
 use motor::sistema::{self, Canal, prova};
 use motor::{BancaMotor, PRAZO, ate, git, recusa, resposta};
 
@@ -327,6 +329,29 @@ fn filho_cai_com_o_pai_que_caiu() {
     b.ate_terminar(&filho);
 }
 
+#[test]
+fn canal_que_fecha_nao_e_o_fim_do_pai() {
+    let b = BancaMotor::nova();
+    let mut canal = Canal::criar(&b.canal("d99")).unwrap();
+    let mut pedido: Value = serde_json::from_slice(&b.pedido(&b.linha_do_agente())).unwrap();
+    pedido["parent"] = json!("d99");
+    let saida = b.abrir_por(b.comando(b.hc_exe()), pedido.to_string().as_bytes());
+    let filho: Ficha = serde_json::from_value(resposta(&saida)).unwrap();
+    // O pai larga a conversa duas vezes e continua lá. Só o filho liga aqui, e ele volta.
+    let voltou = thread::spawn(move || {
+        drop(canal.aceitar().unwrap());
+        drop(canal.aceitar().unwrap());
+        (canal.aceitar().unwrap(), canal)
+    });
+    ate("o filho voltar", || {
+        assert!(prova::vivo(filho.processo), "o pai não saiu");
+        voltou.is_finished().then_some(())
+    });
+    assert_eq!(b.ficha(&filho.address).state, Estado::Live);
+    drop(voltou.join().unwrap());
+    b.ate_terminar(&filho);
+}
+
 /// Chama o `hc` como a ferramenta de terminal de um agente: um processo dele, num grupo que acaba com ela.
 fn numa_ferramenta(b: &BancaMotor, hc: &Command) -> (Output, prova::Grupo) {
     let mut preso = Command::new(git().join("bin/sh.exe"))
@@ -564,6 +589,75 @@ fn esperar_de_cada_jeito() {
     }
     let saida = b.hc(&["wait", "conta", "--timeout", "logo"]).output();
     assert_eq!(recusa(&saida.unwrap()).0, "invalid_params");
+}
+
+/// Um `hc wait` de 3 s cujo segurador caiu. No lugar dele, um canal que fecha cada conversa depois de `atender`, e some
+/// um instante depois da última.
+fn esperar_por_quem_caiu(
+    mut atender: impl FnMut(&mut File) -> bool + Send,
+) -> (String, Option<i32>) {
+    let b = BancaMotor::nova();
+    let f = mandado(&b, "papel");
+    motor::matar(f.processo);
+    let nome = b.canal(&f.address);
+    let canal = ate("o canal livre", || Canal::criar(&nome).ok());
+    let basta = AtomicBool::new(false);
+    thread::scope(|s| {
+        s.spawn(|| {
+            // Aqui dentro, para o nome sumir no fim.
+            let mut canal = canal;
+            loop {
+                let seguir = atender(&mut canal.aceitar().unwrap());
+                if !seguir || basta.load(Ordering::Relaxed) {
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(200));
+        });
+        let mut hc = b.hc(&["wait", "papel", "--timeout", "3"]);
+        let saida = hc.output().unwrap();
+        basta.store(true, Ordering::Relaxed);
+        // Solta quem ainda espera uma conversa.
+        let _ = Canal::ligar(&nome, PRAZO);
+        let texto = String::from_utf8(saida.stdout).unwrap();
+        (texto.trim_end().to_owned(), saida.status.code())
+    })
+}
+
+#[test]
+fn espera_cortada_nao_e_turno_acabado() {
+    let caiu = r#"{"reason":"exit","status":null,"terminal":"d1","turn":0}"#;
+    assert_eq!(esperar_por_quem_caiu(|_| false), (caiu.into(), Some(1)));
+
+    // Continua lá: a espera segue, com o que falta do prazo.
+    let mut vezes = 0;
+    let r = esperar_por_quem_caiu(|quem| {
+        vezes += 1;
+        if vezes == 1 {
+            return true;
+        }
+        let mut pedaco = [0; 4096];
+        let n = quem.read(&mut pedaco).unwrap();
+        let mut pedido = Decodificador::default();
+        let pedido = pedido.alimentar(&pedaco[..n]).unwrap().remove(0);
+        let pedido: Value = serde_json::from_slice(&pedido.dados).unwrap();
+        assert!(pedido["prazo_ms"].as_u64().unwrap() < 3000, "{pedido}");
+        let resposta = Quadro {
+            canal: 0,
+            tipo: Tipo::Data,
+            dados: br#"{"state":"live","status":"done","turn":4}"#.to_vec(),
+        };
+        quem.write_all(&codificar(&resposta)).unwrap();
+        // Até ele ler e sair.
+        let _ = quem.read(&mut pedaco);
+        false
+    });
+    let parou = r#"{"reason":"status","status":"done","terminal":"d1","turn":4}"#;
+    assert_eq!(r, (parou.into(), Some(0)));
+
+    // Quem sempre fecha não segura a espera além do prazo.
+    let venceu = r#"{"reason":"timeout","status":"idle","terminal":"d1","turn":0}"#;
+    assert_eq!(esperar_por_quem_caiu(|_| true), (venceu.into(), Some(0)));
 }
 
 #[test]

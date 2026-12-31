@@ -567,7 +567,7 @@ fn fim_de(address: &str) -> Recusa {
 }
 
 /// O que houve com um terminal cujo canal fechou. Nada: ele continua lá, e quem fechou foi o segurador.
-fn como_acabou(address: &str) -> Option<Value> {
+pub fn como_acabou(address: &str) -> Option<Value> {
     let lost = json!({"reason": "lost"});
     // O canal some um instante depois de fechar, e uma ficha que agora não se lê pode logo dizer como foi.
     let limite = Instant::now() + Duration::from_millis(500);

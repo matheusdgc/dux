@@ -249,7 +249,7 @@ pub fn rodar() -> io::Result<()> {
             }
         }
         // Quem se soltou do terminal, e quem não quer sair quando ele fecha.
-        "solto" => loop {
+        "solto" | "proprio" => loop {
             thread::sleep(Duration::from_secs(60));
         },
         "lento" | "lento-2" => sistema::falso::ao_fechar(0),

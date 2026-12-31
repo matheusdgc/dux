@@ -378,7 +378,15 @@ impl Agora {
             }
         }
         if let Some(e) = c.enter {
-            livre = livre.max(e.hora + if parado.is_some() { RESPIRO } else { PAUSA });
+            let espera = if parado.is_some() {
+                RESPIRO
+            } else if e.da_pessoa {
+                // Com o agente trabalhando não se vê se este Enter enviou, e ela pode ainda estar no meio do texto.
+                SEM_TECLA
+            } else {
+                PAUSA
+            };
+            livre = livre.max(e.hora + espera);
         }
         Some(livre)
     }

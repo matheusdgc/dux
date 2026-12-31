@@ -265,6 +265,29 @@ fn enter_sem_turno_segura() {
 }
 
 #[test]
+fn enter_que_nao_envia_com_o_agente_trabalhando() {
+    let b = BancaMotor::nova();
+    let a = &agente(&b, "mandado").address;
+    do_xterm(&b, a, "state=working\r");
+    ate_estado(&b, a, "working");
+    let mut tudo = "state=working\rcorrija @arq".to_owned();
+    b.digitar(a, "corrija @arq");
+    thread::scope(|s| {
+        let envio = s.spawn(|| entregar(&b, a, "recado", json!({})));
+        nada_alem_de(&b, &tudo);
+        // Só completa o nome, e o texto dela continua na caixa.
+        b.digitar(a, "\r");
+        tudo += "\r";
+        nada_alem_de(&b, &tudo);
+        b.digitar(a, " e teste\r");
+        let enter = Instant::now();
+        assert_eq!(envio.join().unwrap()["sent"], true);
+        assert!(enter.elapsed() >= Duration::from_millis(2900));
+    });
+    ate_ler(&b, &(tudo + " e teste\rrecado\r"));
+}
+
+#[test]
 fn resposta_antes_do_primeiro_aviso_nao_segura() {
     let b = BancaMotor::nova();
     let a = &b.agente("confianca-calada").address;

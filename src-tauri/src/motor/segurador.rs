@@ -476,7 +476,9 @@ fn ate_o_pai_sair(pai: &str) {
         match ligado {
             Ok(mut canal) => {
                 let _ = canal.read(&mut [0]);
-                return;
+                // A conversa também acaba com o pai vivo. Se ele saiu, a próxima volta não acha o canal.
+                drop(canal);
+                thread::sleep(Duration::from_millis(100));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => return,
             Err(_) => thread::sleep(RONDA),

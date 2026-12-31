@@ -35,7 +35,7 @@ fn familia<const N: usize>(b: &BancaMotor, filhos: [&str; N]) -> (Ficha, [u32; N
 }
 
 fn comeca(filho: &str) -> bool {
-    !filho.starts_with("solto") && !filho.contains("parado")
+    !filho.starts_with("solto") && !filho.contains("parado") && filho != "proprio"
 }
 
 /// Encerra e diz quanto o segurador levou para sair.
@@ -48,15 +48,26 @@ fn encerrar(b: &BancaMotor, f: &Ficha) -> Duration {
 
 #[test]
 fn quem_se_soltou_continua() {
+    let levou = continua("solto");
+    assert!(levou < Duration::from_secs(10), "{levou:?}");
+}
+
+#[test]
+fn quem_tem_outro_terminal_continua() {
+    continua("proprio");
+}
+
+/// Diz quanto o fim levou.
+fn continua(filho: &str) -> Duration {
     let b = BancaMotor::nova();
     // Dois que não querem sair gastam o prazo todo: o Windows espera uns 5 s por cada um.
-    let (f, [solto, lento, preso]) = familia(&b, ["solto", "lento", "lento-2"]);
+    let (f, [solto, lento, preso]) = familia(&b, [filho, "lento", "lento-2"]);
     let levou = encerrar(&b, &f);
     let (soltos, lentos) = (prova::vivo(solto), [lento, preso].map(prova::vivo));
     matar(solto);
     assert!(soltos, "o que se soltou morreu junto");
     assert_eq!(lentos, [false; 2]);
-    assert!(levou < Duration::from_secs(10), "{levou:?}");
+    levou
 }
 
 #[test]
